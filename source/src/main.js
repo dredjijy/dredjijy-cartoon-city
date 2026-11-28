@@ -1563,8 +1563,8 @@ function updatePlayerCar(dt) {
   o.position.y += (gy - o.position.y) * Math.min(1, dt * 12);
   player.pos.copy(o.position);
   // camera trails behind the car
-  if (Math.abs(car.speed) > 1 && !dragging && document.pointerLockElement !== renderer.domElement) {
-    let d = h - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.yaw += d * Math.min(1, dt * 2.5);
+  if (!dragging) { // locked behind the car: when it turns, the camera turns with it
+    let d = h - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.yaw += d * Math.min(1, dt * (Math.abs(car.speed) > 0.5 ? 6 : 3));
   }
 }
 function updatePlayerFoot(dt) {
