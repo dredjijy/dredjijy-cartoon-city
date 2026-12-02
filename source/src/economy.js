@@ -183,3 +183,68 @@ export function selfCheck() {
   if (Object.keys(PNJ_COMPANIES).length !== 4) err.push('entreprises PNJ : ' + Object.keys(PNJ_COMPANIES).length);
   return err;
 }
+
+// =====================================================================
+// Phase 3 — fabrication manuelle et programmée (GDD §18.1, §18.2)
+// =====================================================================
+// Employés : salaire par jour de jeu, formation 0..3 (chaque niveau = +15 % de vitesse de fabrication)
+export const EMPLOYEE = { salaryPerDay: 60, trainCost: [300, 600, 1200], trainBonus: 0.15, maxLevel: 3 };
+export const ROLES = { fabrication: 'Ouvrier de fabrication', chauffeur: 'Chauffeur' };
+
+// consomme les matières d'une série (stock matières d'abord, puis produits de la même usine utilisés comme matière)
+function consume(co, pid, n) {
+  const own = companyProducts(co);
+  for (const [m, q] of Object.entries(PRODUCTS[pid].recipe)) {
+    let need = q * n; const a = Math.min(need, co.stockRaw[m] || 0); if (a) { co.stockRaw[m] -= a; if (!co.stockRaw[m]) delete co.stockRaw[m]; need -= a; }
+    if (need && own.includes(m)) { co.stockProd[m] -= need; if (!co.stockProd[m]) delete co.stockProd[m]; }
+  }
+}
+export function speedOf(co) { // le meilleur ouvrier affecté accélère la fabrication
+  const w = (co.employees || []).filter(e => e.role === 'fabrication'); return 1 + Math.max(0, ...w.map(e => e.level * EMPLOYEE.trainBonus));
+}
+// lance une série : vérifie les matières, les retire, démarre le chrono (minutes de jeu)
+export function startProduction(co, pid, n, auto = false) {
+  if (co.production) return { ok: false, why: 'Une fabrication est déjà en cours' };
+  const c = canMake(co, pid, n); if (!c.ok) return { ok: false, why: 'Matières insuffisantes', miss: c.miss };
+  consume(co, pid, n);
+  const total = PRODUCTS[pid].minutes * n / speedOf(co);
+  co.production = { pid, n, total, left: total, auto };
+  return { ok: true };
+}
+export const hasWorker = (co) => (co.employees || []).some(e => e.role === 'fabrication');
+// programmation par le PNJ : produit + quantité par série + mode automatique
+export function setAuto(co, pid, batch, on) {
+  if (on && !hasWorker(co)) return { ok: false, why: 'Il faut un ouvrier de fabrication' };
+  if (!companyProducts(co).includes(pid)) return { ok: false, why: 'Produit non fabriqué par cette usine' };
+  co.auto = { pid, batch: Math.max(1, batch | 0), on: !!on }; return { ok: true };
+}
+// avance la fabrication de dm minutes de jeu ; renvoie les événements (série terminée, arrêt faute de matières)
+export function tickProduction(co, dm) {
+  const ev = [];
+  let guard = 0;
+  while (dm > 0 && guard++ < 1000) {
+    const p = co.production;
+    if (!p) {
+      if (co.auto && co.auto.on && hasWorker(co)) { const r = startProduction(co, co.auto.pid, co.auto.batch, true); if (!r.ok) { co.auto.on = false; ev.push({ type: 'stop', pid: co.auto.pid, why: r.why }); break; } continue; }
+      break;
+    }
+    const d = Math.min(dm, p.left); p.left -= d; dm -= d;
+    if (p.left <= 1e-6) { addStockProd(co, p.pid, p.n); co.production = null; co.made = (co.made || 0) + p.n; ev.push({ type: 'done', pid: p.pid, n: p.n, auto: p.auto }); }
+  }
+  return ev;
+}
+function addStockProd(co, id, n) { co.stockProd[id] = (co.stockProd[id] || 0) + n; }
+// employés : embauche / formation / salaires (payés sur la trésorerie de l'entreprise)
+export function hire(co, role, name) { co.employees = co.employees || []; const e = { id: 'e' + Date.now().toString(36) + co.employees.length, name, role, level: 0 }; co.employees.push(e); return e; }
+export function fire(co, id) { co.employees = (co.employees || []).filter(e => e.id !== id); if (!hasWorker(co) && co.auto) co.auto.on = false; }
+export function train(co, id) {
+  const e = (co.employees || []).find(e => e.id === id); if (!e) return { ok: false, why: 'Employé introuvable' };
+  if (e.level >= EMPLOYEE.maxLevel) return { ok: false, why: 'Formation maximale' };
+  const cost = EMPLOYEE.trainCost[e.level]; if (co.cash < cost) return { ok: false, why: 'Trésorerie insuffisante (' + cost + ' $)' };
+  co.cash -= cost; e.level++; return { ok: true, cost };
+}
+export function paySalaries(co, days) { // renvoie le montant payé ; si la trésorerie ne suffit pas, l'automatique s'arrête
+  const n = (co.employees || []).length; if (!n) return { paid: 0 };
+  const due = n * EMPLOYEE.salaryPerDay * days; const paid = Math.min(due, Math.max(0, co.cash)); co.cash -= paid;
+  if (paid < due && co.auto) co.auto.on = false; return { paid, short: paid < due };
+}
