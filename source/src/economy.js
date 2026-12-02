@@ -420,3 +420,20 @@ export function makeZones(n) { return Array.from({ length: n }, (_, i) => ({ i, 
 export function claimZone(zones, who, nowS, dur) { if (zones.some(z => z.by === who)) return zones.find(z => z.by === who); const z = zones.find(z => !z.by || z.until <= nowS); if (!z) return null; z.by = who; z.until = nowS + dur; return z; }
 export function releaseZones(zones, nowS) { const freed = []; for (const z of zones) if (z.by && z.until <= nowS) { freed.push(z.by); z.by = null; } return freed; }
 export const zonesFree = (zones, nowS) => zones.filter(z => !z.by || z.until <= nowS).length;
+
+// =====================================================================
+// Phase 7 — missions de ressources au comptoir général (GDD §20.7.1, §20.8)
+// =====================================================================
+export const RES_MISSION_DEST = ['Chantier de la ville', 'Usine de mobilier', 'Usine d’assemblage automobile', 'Station-service', 'Entrepôt logistique'];
+export function newResMission(nowMin, rnd = Math.random) {
+  const ids = Object.keys(RAW), res = ids[Math.floor(rnd() * ids.length)], total = 10 * Math.round(6 + rnd() * 30); // 60 à 360 unités
+  const dest = RES_MISSION_DEST[Math.floor(rnd() * RES_MISSION_DEST.length)];
+  const pay = Math.round(total * RAW[res].p * (0.5 + rnd() * 0.3) + 80);
+  return { id: 'r' + nowMin.toString(36) + Math.floor(rnd() * 1e6).toString(36), res, total, taken: 0, delivered: 0, load: 0, dest, pay, deadline: nowMin + 600 + Math.round(total * 4) };
+}
+// chargement au comptoir : selon la capacité disponible du véhicule, déduit du reste à prendre
+export function resLoad(m, capacity) { if (m.load) return { ok: false, why: 'Déjà chargé : ' + m.load }; const n = Math.min(capacity, m.total - m.taken); if (n <= 0) return { ok: false, why: 'Tout a déjà été chargé' }; m.taken += n; m.load = n; return { ok: true, n }; }
+// déchargement à destination ; mission validée uniquement quand toute la quantité est livrée
+export function resUnload(m, nowMin) { if (!m.load) return { ok: false, why: 'Rien à décharger' }; m.delivered += m.load; const n = m.load; m.load = 0; if (m.delivered >= m.total) return nowMin > m.deadline ? { ok: false, done: true, late: true } : { ok: true, done: true, pay: m.pay }; return { ok: true, n, left: m.total - m.delivered }; }
+// groupe : répartit les quantités selon la capacité de chaque véhicule participant (le reste revient au suivant)
+export function splitByCapacity(total, capacities) { const out = []; let left = total; for (const c of capacities) { const n = Math.min(c, left); out.push(n); left -= n; } return { parts: out, left }; }
