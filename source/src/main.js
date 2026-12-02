@@ -1016,17 +1016,19 @@ const WORLD = { R: 1500, play: 1330, seaZ: 1330, beachZ: 1230, desertX: -760, ri
   forests: [{ n: 'Forêt du Nord-Ouest', rect: [-690, -1140, -510, -1010], depot: [-600, -990] }, { n: 'Forêt du Nord', rect: [370, -1125, 530, -985], depot: [450, -1133] },
     { n: 'Forêt de l’Est', rect: [975, 335, 1105, 505], depot: [1128, 420] }, { n: 'Forêt du Sud', rect: [-600, 905, -440, 1040], depot: [-520, 1075] }],
   // aerodromes (GDD §19.5: planes link the cities): runway strip along X, centre given
-  airfields: [{ c: 'Ville Principale', x: 480, z: -620, big: true }, { c: 'Ville Nord', x: 280, z: -1225 }, { c: 'Ville Ouest', x: -1000, z: -140 }, { c: 'Ville Est', x: 1000, z: -130 }, { c: 'Ville Portuaire', x: 260, z: 955 }],
+  airfields: [{ c: 'Ville Principale', x: 480, z: -620, big: true, tiles: 4 }, { c: 'Ville Nord', x: 360, z: -1225, tiles: 2 }, { c: 'Ville Ouest', x: -980, z: -140, tiles: 2 }, { c: 'Ville Est', x: 980, z: -130, tiles: 2 }, { c: 'Ville Portuaire', x: 260, z: 955, tiles: 2 }],
   // main airport (user airport pack): access road from the east edge of the main city (z = lineX(1)) across the ring, big car park in front of the terminal
-  airport: { gate: [420, -364], via: [[480, -364], [480, -452]], rect: [390, -640, 560, -452] },
+  airport: { gate: [420, -364], via: [[480, -364], [480, -452]], rect: [200, -648, 760, -452], air: [200, -648, 760, -530] }, // air: fenced airside (runway + apron), from the back of the terminal
   quarries: [{ n: 'Carrière de pierre', res: ['pierre', 'fer'], rect: [-1080, -500, -920, -340], road: [[-1146, -420], [-1080, -420]], ground: 0xbcaaa4 },
     { n: 'Carrière de sable', res: ['sable', 'cuivre', 'argent'], rect: [-1080, 540, -920, 700], road: [[-1146, 620], [-1080, 620]], ground: 0xe3cc8f },
     { n: 'Carrière d’argile', res: ['argile', 'or'], rect: [1080, -700, 1220, -540], road: [[958, -620], [1080, -620]], ground: 0xb07a52 }] };
 // every zone rectangle (villages: around the end of their road) for scenery, map and checks
+const RWY = 135; // one pack runway piece once scaled
+const airRect = (a) => [a.x - a.tiles * RWY / 2 - 12, a.z - 22, a.x + a.tiles * RWY / 2 + 12, a.z + 34];
 function worldZones() { const W = WORLD, z = [];
   for (const v of W.villages) { const [a, b] = v.road.slice(-2), L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, s = [b[0] - ux * 190, b[1] - uz * 190];
     z.push({ k: 'village', n: v.n, v, rect: [Math.min(s[0], b[0]) - 40, Math.min(s[1], b[1]) - 40, Math.max(s[0], b[0]) + 40, Math.max(s[1], b[1]) + 40] }); }
-  for (const a of W.airfields) if (!a.big) z.push({ k: 'air', n: 'Aérodrome ' + a.c, rect: [a.x - 80, a.z - 22, a.x + 80, a.z + 30] });
+  for (const a of W.airfields) if (!a.big) z.push({ k: 'air', n: 'Aérodrome ' + a.c, rect: airRect(a) });
   z.push({ k: 'air', n: 'Aéroport', rect: W.airport.rect });
   z.push({ k: 'farm', n: W.farm.n, rect: W.farm.rect }); for (const f of W.forests) z.push({ k: 'forest', n: f.n, rect: f.rect, f }); for (const q of W.quarries) z.push({ k: 'quarry', n: q.n, rect: q.rect, q });
   return z; }
@@ -1146,6 +1148,12 @@ function harvestZone(rect, list) { const [a, b, c, d] = rect;
 const airfields = []; const FLIGHT = 80;
 const APS = 0.5; // the airport pack is modelled big (tower 100 m): half size fits the city scale
 function apPut(name, x, z, rot, solid = false, sc = APS) { if (!proto[name]) return null; put._raw = 1; put(name, x, 0, z, rot, sc); put._raw = 0; if (solid) propCollider(name, x, z, rot, sc); return name; }
+function chainFence(pts) { // chain-link fence of the user pack along a polyline (colliders on each panel)
+  const CH = proto.FN_Barbed ? 'FN_Barbed' : null, sc = CH ? 2.6 / proto.FN_Barbed.bb.max.y : 1, plen = CH ? (proto.FN_Barbed.bb.max.x - proto.FN_Barbed.bb.min.x) * sc : 2, FN = CH || pickExisting(['Fence_1_D_1', 'Fence_1_B_1']) || 'Fence_1_A_3';
+  for (let i = 0; i + 1 < pts.length; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / plen)), rot = Math.atan2(-(bz - az), bx - ax);
+    for (let k = 0; k < n; k++) { const s = (k + 0.5) / n, x = ax + (bx - ax) * s, z = az + (bz - az) * s; put._raw = 1; put(FN, x, 0, z, rot, CH ? sc : 1); put._raw = 0; const h = Math.abs(bx - ax) > Math.abs(bz - az) ? [L / n / 2, 0.15] : [0.15, L / n / 2]; propCols.push([x - h[0], z - h[1], x + h[0], z + h[1]]); } }
+}
+function runway(a, tiles) { for (let k = 0; k < tiles; k++) apPut('AP_LandingTrack1Straight', a.x - (tiles - 1) * RWY / 2 + k * RWY, a.z, Math.PI / 2); }
 function buildMainAirport(a) { // terminal facing the car park (south), apron, runway along X north of it
   const A = WORLD.airport; NOGREEN.push(A.rect); const [x0, z0, x1, z1] = A.rect;
   zoneGround([x0, z0, x1, z1], 0x8fa39a);
@@ -1157,14 +1165,17 @@ function buildMainAirport(a) { // terminal facing the car park (south), apron, r
   groundSign('🅿️ Parking de l’aéroport', '#1565c0', 480, -454, 0, 0.09);
   // terminal (two modules side by side, front = local +X turned to the south), control tower, hangar
   apPut('AP_07Modulo1', 462.5, -515.5, -Math.PI / 2, true); apPut('AP_07Modulo2', 497.6, -514.5, -Math.PI / 2, true);
-  apPut('AP_02ControlTower', 545, -520, 0, true); apPut('AP_04Hangar', 408, -530, Math.PI / 2, true);
+  apPut('AP_02ControlTower', 545, -520, 0, true); apPut('AP_04Hangar', 395, -568, Math.PI / 2, true);
   // apron: planes nose to the terminal, jet bridges, stairs, bus, baggage trucks, fire truck, containers
   apPut('AP_182Airplane', 455, -568, -Math.PI / 2, true); apPut('AP_183Airplane', 505, -566, -Math.PI / 2, true);
   apPut('AP_06Tunnel', 462, -537, Math.PI / 2); apPut('AP_06Tunnel', 505, -537, Math.PI / 2);
   apPut('AP_03AirplaneStairs', 520, -560, 0); apPut('AP_20PassengerBus', 530, -548, 0, true); apPut('AP_211BaggageTruck', 440, -548, 0, true); apPut('AP_212BaggageTruck', 478, -552, Math.PI, true); apPut('AP_19Firetruck', 548, -560, 0, true);
   for (let k = 0; k < 5; k++) apPut('AP_05Container' + (k ? k + 1 : ''), 420 + k * 3, -556, 0, true);
   // runway (pack straight track, 135 m once scaled) along X
-  apPut('AP_LandingTrack1Straight', 480, -620, Math.PI / 2);
+  runway(a, a.tiles);
+  // fenced airside: runway + apron closed by the chain-link fence, joined to the back corners of the terminal (nobody walks onto the runway)
+  const [fx0, fz0, fx1, fz1] = A.air; chainFence([[445, fz1], [fx0, fz1], [fx0, fz0], [fx1, fz0], [fx1, fz1], [516, fz1]]);
+  airCargo(a.c, 404, -478, Math.PI / 2);
   groundSign('✈️ Aéroport de Cartoon City', '#0277bd', 480, -503, 0, 0.09);
 }
 function buildAirfields() { // main city: full airport; other cities: pack runway + small tower, a pack airliner parked at the runway end, a counter
@@ -1172,13 +1183,33 @@ function buildAirfields() { // main city: full airport; other cities: pack runwa
   WORLD.airfields.forEach((a, k) => {
     let pos, nm = PL[k % Math.max(1, PL.length)], sc = APS;
     if (a.big) { buildMainAirport(a); pos = new THREE.Vector3(480, 0, -500); }
-    else { NOGREEN.push([a.x - 80, a.z - 22, a.x + 80, a.z + 30]);
-      if (proto.AP_LandingTrack1Straight) apPut('AP_LandingTrack1Straight', a.x, a.z, Math.PI / 2); else { flat(210, 20, a.x, 0.06, a.z, asphaltMat); }
-      apPut('AP_02ControlTower', a.x + 40, a.z + 24, 0, true, 0.3); pos = new THREE.Vector3(a.x - 50, 0, a.z + 18); groundSign('✈️ Aérodrome · ' + a.c, '#0277bd', a.x - 30, a.z + 18, 0, 0.08); }
+    else {
+      const [rx0, rz0, rx1, rz1] = airRect(a); NOGREEN.push([rx0, rz0, rx1, rz1]); runway(a, a.tiles);
+      chainFence([[rx0, rz0 + 4], [rx1, rz0 + 4], [rx1, a.z + 18], [rx0, a.z + 18], [rx0, rz0 + 4]]); // runway fully fenced
+      apPut('AP_02ControlTower', a.x + 40, a.z + 26, 0, true, 0.3); pos = new THREE.Vector3(a.x - 50, 0, a.z + 24); groundSign('✈️ Aérodrome · ' + a.c, '#0277bd', a.x - 30, a.z + 27, 0, 0.08);
+      airCargo(a.c, a.x + 10, a.z + 27, 0); }
     if (!nm) { nm = PL0[k % PL0.length]; sc = 1; }
-    let o = null; if (nm) { o = makeObject(nm); o.scale.setScalar(sc); o.position.set(a.x - 55, 0.1, a.z); o.rotation.y = /^AP_/.test(nm) ? 0 : 0; scene.add(o); }
+    let o = null; if (nm) { o = makeObject(nm); o.scale.setScalar(sc); o.position.set(a.x - a.tiles * RWY / 2 + 25, 0.1, a.z); o.rotation.y = /^AP_/.test(nm) ? 0 : 0; scene.add(o); }
     const mk = makeMarker(0x29b6f6, 6); mk.position.copy(pos);
     const af = { ...a, pos, mk, plane: o, home: o && o.position.clone() }; airfields.push(af); jobSpots.push({ kind: 'air', def: { label: a.big ? '✈️ Aéroport' : '✈️ Aérodrome' }, pos, mk, air: af }); });
+}
+// ---- air freight (GDD: stocks are per city): drop goods at the airport depot, pay, collect them at the depot of the destination city
+const airDepots = [];
+function airCargo(c, x, z, rot) {
+  ['AP_05Container', 'AP_05Container2', 'AP_05Container3'].forEach((n, i) => apPut(n, x - Math.sin(rot) * 5 + Math.cos(rot) * (i - 1) * 2.6, z - Math.cos(rot) * 5 - Math.sin(rot) * (i - 1) * 2.6, rot, true)); // containers behind the counter
+  if (proto.Kiosk_1_B) put('Kiosk_1_B', x, 0, z, rot); flat(9, 12, x + Math.sin(rot) * 9, 0.08, z + Math.cos(rot) * 9, new THREE.MeshStandardMaterial({ color: 0x1e88e5, roughness: 0.9, transparent: true, opacity: 0.5 }));
+  const pos = new THREE.Vector3(x + Math.sin(rot) * 3, 0, z + Math.cos(rot) * 3), mk = makeMarker(0x1e88e5, 6); mk.position.copy(pos); groundSign('📦 Fret aérien', '#1565c0', x + Math.sin(rot) * 9, z + Math.cos(rot) * 9 + 7, 0, 0.09);
+  const d = { c, pos, mk }; airDepots.push(d); jobSpots.push({ kind: 'aircargo', def: { label: '📦 Fret aérien' }, pos, mk, ac: d });
+}
+const AIR_FEE = (n) => 30 + n * 3;
+function airCargoMenu(d) {
+  const A = L.airc || (L.airc = {}), S = A[d.c] || (A[d.c] = ECO.newStore(10)), stock = Object.entries(S.items);
+  const rows = [{ sep: '📦 Stock au fret de ' + d.c + ' : ' + (stock.map(([r, q]) => q + ' ' + ECO.itemName(r)).join(', ') || 'vide') }];
+  for (const [r, q] of Object.entries(J.inv)) if (q > 0) rows.push({ t: '⬇️ Déposer ' + q + ' ' + ECO.itemName(r), fn: () => { const n = ECO.storeIn(S, r, J.inv[r]); J.inv[r] -= n; if (!J.inv[r]) delete J.inv[r]; banner(n ? n + ' déposés' : 'Fret plein (10 emplacements)', 1200); } });
+  for (const [r, q] of stock) rows.push({ t: '⬆️ Reprendre ' + q + ' ' + ECO.itemName(r), fn: () => { const n = Math.min(q, INV_MAX - invCount()); ECO.takeFrom(S, r, n); J.inv[r] = (J.inv[r] || 0) + n; banner(n ? n + ' repris' : 'Inventaire plein', 1200); } });
+  const tot = stock.reduce((a, [, q]) => a + q, 0);
+  for (const b of airDepots) if (b !== d) rows.push({ t: '✈️ Expédier tout vers ' + b.c + ' — ' + AIR_FEE(tot) + ' $', dis: !tot, fn: () => { if (!payMoney(AIR_FEE(tot))) return; const T = A[b.c] || (A[b.c] = ECO.newStore(10)); let left = 0; for (const [r, q] of Object.entries(S.items)) { const n = ECO.storeIn(T, r, q); ECO.takeFrom(S, r, n); left += q - n; } phoneNotify('✈️ Fret aérien', 'Marchandises arrivées au fret de ' + b.c + (left ? ' (' + left + ' restées ici : dépôt d’arrivée plein)' : '')); } });
+  openMenu('📦 Fret aérien · ' + d.c, rows, 'Les stocks ne sont pas partagés entre les villes : l’avion transporte tes marchandises vers le fret d’une autre ville.');
 }
 let FL = null;
 function flightMenu(af) {
@@ -1187,7 +1218,7 @@ function flightMenu(af) {
 }
 function updateFlight(dt) {
   if (!FL) return; FL.t += dt; const p = FL.from.plane, k = Math.min(1, FL.t / 4);
-  p.position.x = FL.from.home.x + 130 * k * k; p.position.y = FL.from.home.y + Math.max(0, (k - 0.6) * 70); p.rotation.z = 0; 
+  const run = FL.from.tiles * RWY - 60; p.position.x = FL.from.home.x + run * k * k; p.position.y = FL.from.home.y + Math.max(0, (k - 0.7) * 90); p.rotation.z = 0; 
   if (FL.t > 4) { p.position.copy(FL.from.home); const to = FL.to; FL = null; player.onBus = null; player.ch.o.visible = true; const v = new THREE.Vector3(to.pos.x + 3, 0, to.pos.z + 2); collide(v, 0.6); player.pos.set(v.x, groundY(v.x, v.z), v.z);
     GT.min += 45; banner('🛬 Arrivé : ' + to.c, 1800); phoneNotify('✈️ Vol', 'Atterrissage à ' + to.c); }
 }
@@ -1274,7 +1305,7 @@ function buildWorld() {
     if (LOGS.length && Math.random() < 0.5) { const x = gx2 + rr(-30, 30), z = gz2 + rr(-30, 30); if (free(x, z)) put(pick(LOGS), x, 0, z, rr(0, 6.28), 1.5); } }
   for (let i = 0; i < 90; i++) { const x = rr(W.desertX + 40, W.play - 30), z = rr(-W.play + 30, W.beachZ - 50); if (free(x, z)) { const n = pick(['RockFormation_1', 'RockFormation_2', 'RockFormation_3', 'N_Rock_10_1_A', 'N_Rock_11_1_A', 'N_Rock_12_2_A', 'N_Rock_14_1_A', 'Rock_1_A', 'Rock_2_A', 'Rock_3_A'].filter(q => proto[q])); if (n) put(n, x, 0, z, rr(0, 6.28), rr(1, 2.5)); } }
   // desert scenery: sand hills and rock formations of the packs
-  for (let i = 0; i < 160; i++) { const x = rr(-W.play + 30, W.desertX - 40), z = rr(-W.play + 30, W.beachZ - 60); if (Math.abs(z - lineX(8)) < 20 || Math.hypot(x - C.ouest[0], z - C.ouest[1]) < 190) continue; const n = pick(['SandHill_1_1', 'RockFormation_1', 'RockFormation_2', 'RockFormation_3']); if (proto[n]) put(n, x, 0, z, rr(0, 6.28), rr(2, 5)); }
+  for (let i = 0; i < 160; i++) { const x = rr(-W.play + 30, W.desertX - 40), z = rr(-W.play + 30, W.beachZ - 60); if (Math.abs(z - lineX(8)) < 20 || Math.hypot(x - C.ouest[0], z - C.ouest[1]) < 190 || nearRoad(x, z, 12) || ZR.some(([a, b, c, d]) => x > a - 20 && x < c + 20 && z > b - 20 && z < d + 20)) continue; const n = pick(['SandHill_1_1', 'RockFormation_1', 'RockFormation_2', 'RockFormation_3']); if (proto[n]) put(n, x, 0, z, rr(0, 6.28), rr(2, 5)); }
 }
 function environment() {
   buildWorld();
@@ -2599,6 +2630,7 @@ function jobAction() {
     if (s.kind === 'farm' && J.job === 'fermier' && J.inv.legumes) { sellAll(['legumes']); return true; }
     if (s.kind === 'depot') { if (!car) depotMenu(s.dep); return !car; }
     if (s.kind === 'air') { if (!car) flightMenu(s.air); return !car; }
+    if (s.kind === 'aircargo') { if (!car) menu(() => airCargoMenu(s.ac)); return !car; }
     if (s.def.garage) { if (car) { if (payMoney(20)) { car.hp = 100; car.speed = 0; banner('🔧 Véhicule réparé (−20 $)', 1600); } } else buyCar(s); return true; }
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') {
       J.task.stage = 'go'; J.task.mks = J.task.list.map(d => { const m = makeMarker(0x8d6e63, 20); m.position.set(d.x, SW, d.z); return m; });
@@ -2753,6 +2785,7 @@ function jobPrompt() {
     if (s.def.garage) return player.inCar ? 'E : réparer / laver le véhicule' : 'E : acheter une voiture de sport (250 $)';
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') return 'E : charger les colis';
     if (s.kind === 'farm' && J.job === 'fermier' && J.inv.legumes) return 'E : vendre ' + J.inv.legumes + ' légumes';
+    if (s.kind === 'aircargo') return player.inCar ? 'Fret aérien : descends du véhicule' : 'E : fret aérien';
     if (s.kind === 'air') return player.inCar ? 'Aérodrome : descends du véhicule' : 'E : prendre un vol';
     if (s.kind === 'depot') return player.inCar ? 'Dépôt : descends du véhicule' : 'E : dépôt (' + s.dep.name + ')';
     const jb = s.def.job; if (jb && !player.inCar) return J.job === jb ? 'E : quitter le métier ' + JOBS[jb].label : 'E : devenir ' + JOBS[jb].label;
@@ -6269,6 +6302,13 @@ function start() {
           const af = airfields.find(a => a.big); o.counter = af && [Math.round(af.pos.x), Math.round(af.pos.z)]; o.dist = af && Math.round(af.pos.distanceTo(player.pos));
           callTaxi(cityAt(player.pos.x, player.pos.z)); n = 0; while (TX && TX.stage === 'come' && n < 8000) { step(); n++; } o.back = TX && TX.stage; o.taxiAt = TX && [Math.round(TX.obj.position.x), Math.round(TX.obj.position.z)]; taxiEnd();
           console.log('AIRTAXI ' + JSON.stringify(o)); })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'aircargo') {
+        game.on = true; window.PENDING = (async () => { const o = { depots: airDepots.map(d => d.c) }; M.money = 500; J.inv = { bois: 6, fer: 2 }; const d = airDepots[0]; player.pos.copy(d.pos); step(); o.prompt = jobPrompt(); jobAction();
+          const clk = (re) => { const b = [...document.querySelectorAll('#menu button')].find(b => re.test(b.textContent)); if (b) b.click(); return !!b; };
+          o.dep1 = clk(/Déposer 6/); o.dep2 = clk(/Déposer 2/); o.ship = clk(/Expédier tout vers Ville Nord/); closeMenu(); o.here = L.airc[d.c].items; o.nord = L.airc['Ville Nord'] && L.airc['Ville Nord'].items; o.money = M.money;
+          // fence: try to walk from the parking straight onto the runway
+          player.pos.set(300, 0, -500); for (let i = 0; i < 400; i++) { keys.add('KeyW'); player.heading = Math.PI; step(); } keys.delete('KeyW'); o.walkZ = Math.round(player.pos.z); o.blocked = player.pos.z > -532;
+          console.log('AIRC ' + JSON.stringify(o)); })().catch(e => console.log('ERR ' + e.stack));
       } else if (auto === 'zones') {
         game.on = true; const o = { villages: WORLD.villages.map(v => ({ n: v.n, doors: doors.filter(d => d.village === v.n).map(d => d.type + (d.service ? ':' + d.service : '')).join(' ') })), plots: plots.length, depots: depots.map(d => d.name), nodes: {} };
         for (const n of nodes) o.nodes[n.res] = (o.nodes[n.res] || 0) + 1;
