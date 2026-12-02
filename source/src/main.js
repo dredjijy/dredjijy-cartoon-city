@@ -1015,10 +1015,25 @@ function ribbon(pts, w, mat, y = 0.03, closed = false) { // flat strip following
 }
 const roadMat = new THREE.MeshStandardMaterial({ color: 0x3d4047, roughness: 0.95 }), lineMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.8 }), yelMat = new THREE.MeshStandardMaterial({ color: 0xf5c518, roughness: 0.8 });
 const WORLD_ROADS = [];
-function road(pts, closed = false, w = 11) { // asphalt + edge lines + dashed centre line
-  ribbon(pts, w, roadMat, 0.03, closed); WORLD_ROADS.push({ pts, closed, w });
-  const P = closed ? pts.concat([pts[0]]) : pts;
-  for (let i = 0; i + 1 < P.length; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1], L = Math.hypot(bx - ax, bz - az); for (let s = 2; s < L - 2; s += 9) { const t0 = s / L, t1 = Math.min(1, (s + 4.5) / L); ribbon([[ax + (bx - ax) * t0, az + (bz - az) * t0], [ax + (bx - ax) * t1, az + (bz - az) * t1]], 0.25, yelMat, 0.05); } }
+// road tiles of the Roads pack (8 x 8 m, running along local Z), sunk so their surface is at ground level
+const TILE_Y = -0.39;
+function tileRun(pts, closed, name, off = 0) { // lays tiles along a polyline (offset sideways by `off`), returns nothing
+  const P = closed ? pts.concat([pts[0]]) : pts; put._raw = 1;
+  for (let i = 0; i + 1 < P.length; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, rot = Math.atan2(ux, uz);
+    const n = Math.max(1, Math.round(L / 7.9)), st = L / n; for (let k = 0; k < n; k++) { const s = st * (k + 0.5); put(name, ax + ux * s + uz * off, TILE_Y, az + uz * s - ux * off, rot, 1, 1); } }
+  put._raw = 0;
+}
+function road(pts, closed = false) { // two-way country road (Road_A_2: one lane each way) on a dark underlay that fills the joints of curves
+  ribbon(pts, 8, roadMat, 0.01, closed); WORLD_ROADS.push({ pts, closed, w: 8 }); tileRun(pts, closed, 'Road_A_2');
+}
+function highway(pts) { // dual carriageway: 2 lanes each way (Road_A_1), grass median (RoadMid), guard rails (RoadBarier_2)
+  ribbon(pts, 19, roadMat, 0.01); WORLD_ROADS.push({ pts, closed: false, w: 19, hw: true });
+  tileRun(pts, false, 'Road_A_1', -5.5); tileRun(pts, false, 'Road_A_1', 5.5);
+  const P = pts; put._raw = 1;
+  for (let i = 0; i + 1 < P.length; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, rot = Math.atan2(ux, uz);
+    for (let s = 2; s < L - 2; s += 4) put('RoadMid_1_A', ax + ux * s, TILE_Y + 0.02, az + uz * s, rot);
+    for (let s = 3; s < L - 3; s += 6) for (const sd of [-1, 1]) { const x = ax + ux * s + uz * 9.7 * sd, z = az + uz * s - ux * 9.7 * sd; put('RoadBarier_2_A_1', x, 0, z, rot); propCols.push([x - 0.3, z - 0.3, x + 0.3, z + 0.3]); } }
+  put._raw = 0;
 }
 const curve = (ctrl, n = 12) => { const out = []; for (let i = 0; i + 1 < ctrl.length; i++) { const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(ctrl.length - 1, i + 2)]; for (let k = 0; k < n; k++) { const s = k / n, s2 = s * s, s3 = s2 * s; out.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * s + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * s2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * s3))); } } out.push(ctrl[ctrl.length - 1]); return out; };
 function buildWorld() {
@@ -1033,27 +1048,50 @@ function buildWorld() {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.computeVertexNormals();
   const g = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })); g.receiveShadow = true; g.userData.terrain = 1; g.userData.dyn = 1; scene.add(g); // vertex-coloured: kept out of the static merge (which drops colours)
   // sea (south) and lakes, river from Lac Nord to the sea
-  const water = new THREE.MeshStandardMaterial({ color: 0x2f8fd8, roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.92 });
+  const water = new THREE.MeshStandardMaterial({ color: 0x2f8fd8, roughness: 0.25, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(S, 900), water); sea.rotation.x = -Math.PI / 2; sea.position.set(0, 0.02, W.seaZ + 450); scene.add(sea);
-  for (const [, x, z, r] of W.lakes) { const l = new THREE.Mesh(new THREE.CircleGeometry(r, 48), water); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.04, z); l.scale.set(1, 0.75, 1); scene.add(l);
-    const sh = new THREE.Mesh(new THREE.CircleGeometry(r + 6, 48), new THREE.MeshStandardMaterial({ color: 0xe9d9a8, roughness: 1 })); sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.02, z); sh.scale.set(1, 0.75, 1); scene.add(sh); }
+  for (const [, x, z, r] of W.lakes) { const l = new THREE.Mesh(new THREE.CircleGeometry(r, 48), water); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.16, z); l.scale.set(1, 0.75, 1); scene.add(l);
+    const sh = new THREE.Mesh(new THREE.CircleGeometry(r + 6, 48), new THREE.MeshStandardMaterial({ color: 0xe9d9a8, roughness: 1 })); sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.1, z); sh.material.polygonOffset = true; sh.material.polygonOffsetFactor = -2; sh.material.polygonOffsetUnits = -2; sh.scale.set(1, 0.75, 1); scene.add(sh); }
   ribbon(curve([[-380, -600], [-520, -380], [-470, -80], [-600, 200], [-660, 330], [-560, 700], [-330, 980], [-170, W.seaZ + 40]], 10), 16, water, 0.05);
   // main roads: ring around the central city with 4 exits (roundabouts) and 4 axes to the cities, outer road through the villages
-  const R0 = W.ringR, ring = []; for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2; ring.push([Math.cos(a) * R0, Math.sin(a) * R0]); } road(ring, true, 12);
+  const R0 = W.ringR, ring = []; for (let i = 0; i < 96; i++) { const a = i / 96 * Math.PI * 2; ring.push([Math.cos(a) * R0, Math.sin(a) * R0]); } road(ring, true);
   const ax = lineX(8); // city avenue continuing outside
   road([[ax, -HALF], [ax, -R0]]); road([[ax, HALF], [ax, R0]]); road([[-HALF, ax], [-R0, ax]]); road([[HALF, ax], [R0, ax]]);
-  const C = W.cities; road([[ax, -R0], [ax * 0.5, -760], [C.nord[0], C.nord[1] + 150]]); road([[ax, R0], [ax * 0.5, 780], [C.port[0], C.port[1] - 140]]);
-  road([[-R0, ax], [-760, ax * 0.5], [C.ouest[0] + 150, C.ouest[1]]]); road([[R0, ax], [760, ax * 0.5], [C.est[0] - 150, C.est[1]]]);
-  road(curve([[C.nord[0] + 160, C.nord[1]], [700, -1000], [C.est[0], C.est[1] - 160]]));
-  road(curve([[C.est[0], C.est[1] + 160], [900, 800], [C.port[0] + 170, C.port[1]]]));
-  road(curve([[C.port[0] - 170, C.port[1]], [-850, 900], [C.ouest[0], C.ouest[1] + 160]]));
-  road(curve([[C.ouest[0], C.ouest[1] - 160], [-800, -900], [C.nord[0] - 160, C.nord[1]]]));
+  // motorways (dual carriageway) from the ring to the 4 cities: straight, no junction on the way except the motorway exits added with the villages
+  const C = W.cities; highway([[ax, -R0 - 6], [ax, C.nord[1] + 150]]); highway([[ax, R0 + 6], [ax, C.port[1] - 140]]);
+  highway([[-R0 - 6, ax], [C.ouest[0] + 150, ax]]); highway([[R0 + 6, ax], [C.est[0] - 150, ax]]);
+  // outer road linking neighbouring cities (through the villages): few long straight sections, it only meets the cities
+  road([[C.nord[0] + 160, C.nord[1]], [760, -1150], [C.est[0], C.est[1] - 160]]);
+  road([[C.est[0], C.est[1] + 160], [1150, 760], [C.port[0] + 170, C.port[1]]]);
+  road([[C.port[0] - 170, C.port[1]], [-1150, 1120], [C.ouest[0], C.ouest[1] + 160]]);
+  road([[C.ouest[0], C.ouest[1] - 160], [-1150, -760], [C.nord[0] - 160, C.nord[1]]]);
   // tolls just outside the ring on the 4 axes (barrier + kiosk from the city pack)
-  for (const [x, z, dx, dz] of [[ax, -R0 - 40, 0, -1], [ax, R0 + 40, 0, 1], [-R0 - 40, ax, -1, 0], [R0 + 40, ax, 1, 0]]) {
+  for (const [x, z, dx, dz] of [[ax, -R0 - 60, 0, -1], [ax, R0 + 60, 0, 1], [-R0 - 60, ax, -1, 0], [R0 + 60, ax, 1, 0]]) {
     const lot = { x, z, toll: true, label: 'Péage' }; W.tolls.push(lot); const rot = dz ? Math.PI / 2 : 0, px = dz ? 1 : 0, pz = dz ? 0 : 1;
-    makeGate(x - px * 5.5, z - pz * 5.5, dz ? Math.PI / 2 : 0, lot); makeGate(x + px * 5.5, z + pz * 5.5, dz ? -Math.PI / 2 : Math.PI, lot);
-    if (proto.Kiosk_1_A) put('Kiosk_1_A', x - px * 8.5, 0, z - pz * 8.5, rot);
+    for (const sd of [-1, 1]) { const cx2 = x + px * 5.5 * sd, cz2 = z + pz * 5.5 * sd; makeGate(cx2 - px * 4, cz2 - pz * 4, dz ? Math.PI / 2 : 0, lot); makeGate(cx2 + px * 4, cz2 + pz * 4, dz ? -Math.PI / 2 : Math.PI, lot); }
+    if (proto.Kiosk_1_A) for (const sd of [-1, 1]) put('Kiosk_1_A', x + px * 12.5 * sd, 0, z + pz * 12.5 * sd, rot);
   }
+  const nearRoad = (x, z, m) => WORLD_ROADS.some(r => { const P = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let i = 0; i + 1 < P.length; i++) { const [ax2, az2] = P[i], [bx, bz] = P[i + 1], vx = bx - ax2, vz = bz - az2, t2 = Math.max(0, Math.min(1, ((x - ax2) * vx + (z - az2) * vz) / (vx * vx + vz * vz))); if (Math.hypot(x - ax2 - vx * t2, z - az2 - vz * t2) < r.w / 2 + m) return true; } return false; });
+  W.nearRoad = nearRoad;
+  const free = (x, z) => Math.abs(x) > HALF + 30 || Math.abs(z) > HALF + 30 ? !nearRoad(x, z, 8) && z < W.beachZ - 30 && !W.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 15) && !Object.values(C).some(([cx2, cz2]) => Math.hypot(x - cx2, z - cz2) < 200) : false;
+  const has = n => proto[n] ? n : proto[n + '_'] ? n + '_' : null, fam = (p, k) => Array.from({ length: 8 }, (_, i) => has(p + (i + 1))).filter(Boolean);
+  const TREES = ['Tree_A_', 'Tree_B_', 'Tree_C_', 'Tree_D_', 'Tree_E_', 'Tree_F_'].flatMap(p => fam(p)).concat(['N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC'].filter(n => proto[n]));
+  const CONIF = ['N_Conifer_Tree_2_DH'].filter(n => proto[n]);
+  const UNDER = ['Bush_1_A_1', 'Bush_1_A_2', 'Bush_1_A_3', 'Bush_1_B_1', 'Bush_1_B_2', 'Bush_1_B_3', 'Bush_1_C_1', 'Bush_1_C_2', 'Bush_1_C_3', 'Bush_2_A_1', 'Bush_2_A_2', 'Bush_2_B_1', 'Bush_2_B_2'].filter(n => proto[n]);
+  const FLOW = ['Flowers_1_A', 'Flowers_1_B', 'Flowers_1_C', 'Flowers_2_A', 'Flowers_2_B', 'Flowers_3_A', 'Flowers_3_B', 'Flowers_4_B', 'Flowers_4_C', 'Flower_1_A', 'Flower_1_B', 'Flower_1_C'].filter(n => proto[n]);
+  const GRASS = ['Grass_A_', 'Grass_B_', 'Grass_C_', 'Grass_D_', 'Grass_E_'].flatMap(p => fam(p).slice(0, 5));
+  const LOGS = ['N_Wooden_Log_1_1_A', 'N_Wooden_Log_1_2_A'].filter(n => proto[n]);
+  console.log('SCEN trees ' + TREES.length + ' conif ' + CONIF.length + ' bush ' + UNDER.length + ' flow ' + FLOW.length + ' grass ' + GRASS.length + ' logs ' + LOGS.length + ' boat ' + !!proto.I_Boat);
+  // conifers along the mountain foot (north band)
+  if (CONIF.length) for (let i = 0; i < 260; i++) { const x = rr(W.desertX + 40, W.play - 40), z = rr(-W.play + 20, -W.play + 160); if (free(x, z)) put(CONIF[0], x, 0, z, rr(0, 6.28), rr(1.4, 2.4)); }
+  // meadows: bushes, flowers, grass tufts
+  for (let i = 0; i < 700; i++) { const x = rr(W.desertX + 40, W.play - 30), z = rr(-W.play + 30, W.beachZ - 40); if (!free(x, z)) continue; const r = Math.random(), L2 = r < 0.4 ? GRASS : r < 0.75 ? UNDER : FLOW; if (L2.length) put(pick(L2), x, 0, z, rr(0, 6.28), rr(1, 1.8)); }
+  // boats moored on the lakes
+  if (proto.I_Boat) for (const [, lx, lz, lr] of W.lakes) for (let i = 0; i < 2; i++) { const a = rr(0, 6.28); put('I_Boat', lx + Math.cos(a) * lr * 0.8, 0.16, lz + Math.sin(a) * lr * 0.75 * 0.8, a, 2); }
+  for (let k = 0; k < 70; k++) { const gx2 = rr(W.desertX + 60, W.play - 40), gz2 = rr(-W.play + 40, W.beachZ - 60), n = Math.round(rr(6, 22)); // groves
+    for (let i = 0; i < n; i++) { const x = gx2 + rr(-45, 45), z = gz2 + rr(-45, 45); if (x > W.desertX + 20 && free(x, z)) put(pick(TREES), x, 0, z, rr(0, 6.28), rr(1.3, 2.3)); }
+    if (LOGS.length && Math.random() < 0.5) { const x = gx2 + rr(-30, 30), z = gz2 + rr(-30, 30); if (free(x, z)) put(pick(LOGS), x, 0, z, rr(0, 6.28), 1.5); } }
+  for (let i = 0; i < 90; i++) { const x = rr(W.desertX + 40, W.play - 30), z = rr(-W.play + 30, W.beachZ - 50); if (free(x, z)) { const n = pick(['RockFormation_1', 'RockFormation_2', 'RockFormation_3', 'N_Rock_10_1_A', 'N_Rock_11_1_A', 'N_Rock_12_2_A', 'N_Rock_14_1_A', 'Rock_1_A', 'Rock_2_A', 'Rock_3_A'].filter(q => proto[q])); if (n) put(n, x, 0, z, rr(0, 6.28), rr(1, 2.5)); } }
   // desert scenery: sand hills and rock formations of the packs
   for (let i = 0; i < 160; i++) { const x = rr(-W.play + 30, W.desertX - 40), z = rr(-W.play + 30, W.beachZ - 60); if (Math.abs(z - lineX(8)) < 20 || Math.hypot(x - C.ouest[0], z - C.ouest[1]) < 190) continue; const n = pick(['SandHill_1_1', 'RockFormation_1', 'RockFormation_2', 'RockFormation_3']); if (proto[n]) put(n, x, 0, z, rr(0, 6.28), rr(2, 5)); }
 }
@@ -6087,10 +6125,10 @@ function start() {
         window.PENDING = (async () => { try { await loadInteriorPack(); } catch (e) {} console.log('THP ipack'); try { await Promise.race([loadX2(), new Promise(r => setTimeout(r, 8000))]); } catch (e) {} console.log('THP x2');
           window.PROTOS = Object.keys(proto);
           window.THUMB1 = (nm) => { try { ensureThumb(); const o = makeObject(nm); thumbScene.add(o); const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2 || 0.2;
-            const sd = window.SIDE || 0, ax = [[0.5, 2.8], [2.8, 0.5], [-0.5, -2.8], [-2.8, -0.5]][sd]; thumbCam.position.set(c.x + r * (window.SIDE === undefined ? 2.2 : ax[0]), c.y + r * (window.SIDE === undefined ? 1.6 : 0.35), c.z + r * (window.SIDE === undefined ? 2.6 : ax[1])); thumbCam.lookAt(c); thumbCam.near = r * 0.05; thumbCam.far = r * 20; thumbCam.updateProjectionMatrix();
+            const sd = window.SIDE || 0, ax = [[0.5, 2.8], [2.8, 0.5], [-0.5, -2.8], [-2.8, -0.5], [0.05, 0.05]][sd]; thumbCam.position.set(c.x + r * (window.SIDE === undefined ? 2.2 : ax[0]), c.y + r * (window.SIDE === undefined ? 1.6 : sd === 4 ? 3 : 0.35), c.z + r * (window.SIDE === undefined ? 2.6 : ax[1])); thumbCam.lookAt(c); thumbCam.near = r * 0.05; thumbCam.far = r * 20; thumbCam.updateProjectionMatrix();
             renderer.setRenderTarget(thumbRT); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(thumbScene, thumbCam); const px = new Uint8Array(128 * 128 * 4); renderer.readRenderTargetPixels(thumbRT, 0, 0, 128, 128, px); renderer.setRenderTarget(null); thumbScene.remove(o);
             let s = ''; for (let i = 0; i < px.length; i += 8192) s += String.fromCharCode.apply(null, px.subarray(i, i + 8192)); return btoa(s); } catch (e) { console.log('THERR ' + nm + ' ' + e.message); return null; } };
-          const base = n => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]$/, ''); if (Q.get('front')) { window.TH = {}; const bs = n => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]$/, ''); try { await loadVCat(); } catch (e) {} for (const n of Q.get('front').split(',')) if (/^V_/.test(n)) await loadVeh(n.slice(2)); window.PROTOS = Object.keys(proto); for (const n of Q.get('front').split(',')) { const real = window.PROTOS.slice().sort().find(p => bs(p) === n) || n; for (let s = 0; s < 4; s++) { window.SIDE = s; window.TH[n + '__' + s] = window.THUMB1(real); } } window.THDONE = 1; return; } const pick = {}; for (const n of window.PROTOS.slice().sort()) if (!(base(n) in pick)) pick[base(n)] = n;
+          const base = n => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]$/, ''); if (Q.get('front')) { window.TH = {}; const bs = n => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]$/, ''); try { await loadVCat(); } catch (e) {} for (const n of Q.get('front').split(',')) if (/^V_/.test(n)) await loadVeh(n.slice(2)); window.PROTOS = Object.keys(proto); for (const n of Q.get('front').split(',')) { const real = window.PROTOS.slice().sort().find(p => bs(p) === n) || n; for (let s = 0; s < 5; s++) { window.SIDE = s; window.TH[n + '__' + s] = window.THUMB1(real); } } window.THDONE = 1; return; } const pick = {}; for (const n of window.PROTOS.slice().sort()) if (!(base(n) in pick)) pick[base(n)] = n;
           window.TH = {}; const ks = Object.keys(pick); for (let i = 0; i < ks.length; i++) { window.TH[ks[i]] = window.THUMB1(pick[ks[i]]); if (i % 200 == 0) { console.log('THP ' + i + '/' + ks.length); await new Promise(r => setTimeout(r, 0)); } } window.THDONE = 1; console.log('THP done ' + ks.length);
         })();
       } else if (auto === 'desig') {
