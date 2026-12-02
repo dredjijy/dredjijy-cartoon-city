@@ -1,0 +1,179 @@
+// =====================================================================
+// Cartoon City — fondations économiques et industrielles (GDD §17)
+// Données pures + fonctions d'entreprise. Aucune dépendance à three.js.
+// Chaque entreprise a ses propres données (finances, stocks séparés matières / produits finis,
+// production) : toutes les fonctions reçoivent l'entreprise concernée et ne touchent qu'à elle.
+// =====================================================================
+
+// ---- matières premières : récoltées / extraites par les joueurs (prix de base en $ par unité)
+// Les prix des minerais reprennent ceux déjà utilisés par le métier de récolteur (PRICES du jeu).
+export const RAW = {
+  bois: { n: 'Bois brut', p: 5, src: 'Forêts' },
+  pierre: { n: 'Pierre', p: 4, src: 'Carrière 1 (Pierre)' },
+  sable: { n: 'Sable', p: 3, src: 'Carrière 2 (Sable)' },
+  argile: { n: 'Argile', p: 3, src: 'Carrière 3 (Argile)' },
+  fer: { n: 'Minerai de fer', p: 12, src: 'Carrières' },
+  cuivre: { n: 'Minerai de cuivre', p: 10, src: 'Carrières' },
+  argent: { n: 'Minerai d’argent', p: 18, src: 'Carrières' },
+  or: { n: 'Minerai d’or', p: 30, src: 'Carrières' },
+  tomate: { n: 'Tomates', p: 2, src: 'Valley Farm' },
+  carotte: { n: 'Carottes', p: 2, src: 'Valley Farm' },
+  mais: { n: 'Maïs', p: 2, src: 'Valley Farm' },
+  pomme_de_terre: { n: 'Pommes de terre', p: 2, src: 'Valley Farm' },
+  ble: { n: 'Blé', p: 2, src: 'Valley Farm' },
+  fruits: { n: 'Fruits', p: 3, src: 'Valley Farm' },
+  lait: { n: 'Lait', p: 3, src: 'Valley Farm' },
+};
+
+// ---- les 8 usines joueurs et leurs 7 produits exacts (GDD §17.1). Recette = { matière: quantité } pour 1 unité.
+export const FACTORIES = {
+  agro: { n: 'Usine agroalimentaire', products: [
+    ['conserve_tomate', 'Conserves de tomates', { tomate: 3, plaque_metal: 1 }],
+    ['conserve_carotte', 'Conserves de carottes', { carotte: 3, plaque_metal: 1 }],
+    ['conserve_mais', 'Conserves de maïs', { mais: 3, plaque_metal: 1 }],
+    ['frites', 'Frites emballées', { pomme_de_terre: 3, emballage: 1 }],
+    ['farine', 'Farine', { ble: 4 }],
+    ['fromage', 'Fromage', { lait: 4 }],
+    ['jus_fruits', 'Jus de fruits', { fruits: 4, bouteille: 1 }] ] },
+  scierie: { n: 'Scierie', products: [
+    ['planche', 'Planches', { bois: 2 }],
+    ['poutre', 'Poutres', { bois: 3 }],
+    ['bois_construction', 'Bois de construction', { bois: 3 }],
+    ['palette', 'Palettes en bois', { planche: 3 }],
+    ['panneau_bois', 'Panneaux de bois', { bois: 3 }],
+    ['contreplaque', 'Contreplaqué', { planche: 3 }],
+    ['cadre', 'Cadres de portes et fenêtres', { poutre: 1, verre: 1 }] ] },
+  mobilier: { n: 'Usine de mobilier et d’aménagement', products: [
+    ['table', 'Tables', { planche: 3, piece_meca: 1 }],
+    ['chaise', 'Chaises', { planche: 2 }],
+    ['armoire', 'Armoires', { panneau_bois: 4, piece_meca: 1 }],
+    ['canape', 'Canapés', { bois_construction: 2, isolant: 2 }],
+    ['fauteuil', 'Fauteuils', { bois_construction: 1, isolant: 1 }],
+    ['lit', 'Lits', { planche: 3, isolant: 2 }],
+    ['siege_voiture', 'Sièges de voiture', { barre_metal: 1, isolant: 2 }] ] },
+  metal: { n: 'Usine métallurgique', products: [
+    ['lingot_fer', 'Fer', { fer: 2 }],
+    ['acier', 'Acier', { fer: 2, pierre: 1 }],
+    ['plaque_metal', 'Plaques métalliques', { acier: 1 }],
+    ['barre_metal', 'Barres métalliques', { acier: 1 }],
+    ['piece_meca', 'Pièces mécaniques', { acier: 1, cuivre: 1 }],
+    ['tuyau', 'Tuyaux métalliques', { acier: 2 }],
+    ['structure', 'Structures métalliques', { barre_metal: 3 }] ] },
+  construction: { n: 'Usine de matériaux de construction', products: [
+    ['brique', 'Briques', { argile: 3 }],
+    ['ciment', 'Ciment', { pierre: 2, argile: 1 }],
+    ['beton', 'Béton', { ciment: 1, gravier: 2, sable: 1 }],
+    ['gravier', 'Gravier', { pierre: 2 }],
+    ['verre', 'Verre', { sable: 3 }],
+    ['enrobe', 'Enrobé routier', { gravier: 2, petrole_raffine: 1 }],
+    ['isolant', 'Matériaux isolants', { sable: 2, granule: 1 }] ] },
+  chimie: { n: 'Usine chimique', products: [
+    ['granule', 'Granulés plastiques', { petrole_raffine: 2 }],
+    ['bouteille', 'Bouteilles plastiques', { granule: 1 }],
+    ['contenant', 'Contenants plastiques', { granule: 2 }],
+    ['emballage', 'Emballages', { granule: 1 }],
+    ['nettoyage', 'Produits de nettoyage', { petrole_raffine: 1, contenant: 1 }],
+    ['peinture', 'Peinture', { petrole_raffine: 1, contenant: 1 }],
+    ['pneu', 'Pneumatiques', { granule: 3 }] ] },
+  electronique: { n: 'Usine électronique', products: [
+    ['telephone', 'Téléphones', { composant: 2, verre: 1, contenant: 1 }],
+    ['ordinateur', 'Ordinateurs', { composant: 4, plaque_metal: 1 }],
+    ['televiseur', 'Téléviseurs', { composant: 3, verre: 2 }],
+    ['radio', 'Radios', { composant: 1, contenant: 1 }],
+    ['gps', 'GPS', { composant: 2, contenant: 1 }],
+    ['composant', 'Composants électroniques', { cuivre: 2, granule: 1 }],
+    ['equip_auto', 'Équipements électroniques automobiles', { composant: 2, granule: 1 }] ] },
+  automobile: { n: 'Usine automobile', products: [
+    ['voiture', 'Voitures', { plaque_metal: 6, piece_meca: 4, pneu: 4, siege_voiture: 2, equip_auto: 1, verre: 2 }],
+    ['utilitaire', 'Utilitaires', { plaque_metal: 8, piece_meca: 5, pneu: 4, siege_voiture: 2, equip_auto: 1, verre: 2 }],
+    ['camionnette', 'Camionnettes', { plaque_metal: 7, piece_meca: 5, pneu: 4, siege_voiture: 2, equip_auto: 1, verre: 2 }],
+    ['camion', 'Camions', { plaque_metal: 12, piece_meca: 8, pneu: 6, siege_voiture: 2, equip_auto: 1, verre: 3 }],
+    ['tracteur_routier', 'Tracteurs routiers', { plaque_metal: 14, piece_meca: 10, pneu: 10, siege_voiture: 2, equip_auto: 1, verre: 3 }],
+    ['bus', 'Bus', { plaque_metal: 16, piece_meca: 10, pneu: 6, siege_voiture: 20, equip_auto: 2, verre: 8 }],
+    ['vehicule_service', 'Véhicules de service', { plaque_metal: 8, piece_meca: 5, pneu: 4, siege_voiture: 2, equip_auto: 2, verre: 2 }] ] },
+};
+
+// ---- grandes entreprises industrielles PNJ (GDD §17.2 : les 4 nommées, rien d'autre).
+// Stocks et production numériques uniquement, aucune scène physique de vente ou de livraison.
+export const PNJ_COMPANIES = {
+  raffinerie: { n: 'Raffinerie', sells: { petrole_raffine: { n: 'Pétrole raffiné', p: 6 }, carburant: { n: 'Carburant', p: 2 } } },
+  assemblage_auto: { n: 'Usine d’assemblage automobile', sells: { voiture: null, utilitaire: null, camion: null } },
+  meubles_pnj: { n: 'Usine de fabrication de meubles et mobilier', sells: { table: null, chaise: null, armoire: null, lit: null } },
+  centrale: { n: 'Centrale électrique', sells: { electricite: { n: 'Électricité (kWh)', p: 0.2 } } },
+};
+
+// ---- catalogue complet calculé : produit -> { n, factory, recipe, price, minutes }
+// Prix = coût des matières x 1,35 + main-d'œuvre (0,10 $ par minute de jeu de fabrication), arrondi.
+// Durée (minutes de jeu par unité) = 4 + 2 x nombre d'unités de matière consommées (gros véhicules plafonnés à 6 h).
+export const PRODUCTS = {};
+const MARGIN = 1.35, LABOUR = 0.10;
+function basePrice(id) {
+  if (RAW[id]) return RAW[id].p;
+  if (PRODUCTS[id]) return PRODUCTS[id].price;
+  for (const c of Object.values(PNJ_COMPANIES)) if (c.sells[id]) return c.sells[id].p;
+  return null;
+}
+(function buildCatalogue() {
+  const all = []; for (const [fk, f] of Object.entries(FACTORIES)) for (const [id, n, recipe] of f.products) all.push({ id, n, recipe, factory: fk });
+  let left = all.slice(), guard = 0;
+  while (left.length && guard++ < 20) left = left.filter(p => {
+    let cost = 0, units = 0; for (const [m, q] of Object.entries(p.recipe)) { const b = basePrice(m); if (b === null) return true; cost += b * q; units += q; }
+    const minutes = Math.min(360, 4 + 2 * units);
+    PRODUCTS[p.id] = { n: p.n, factory: p.factory, recipe: p.recipe, minutes, price: Math.round((cost * MARGIN + minutes * LABOUR) * 100) / 100 };
+    return false;
+  });
+  if (left.length) throw new Error('Recettes sans prix : ' + left.map(p => p.id).join(', '));
+  for (const c of Object.values(PNJ_COMPANIES)) for (const id of Object.keys(c.sells)) if (!c.sells[id]) c.sells[id] = { n: PRODUCTS[id].n, p: PRODUCTS[id].price };
+})();
+
+export const itemName = (id) => (RAW[id] && RAW[id].n) || (PRODUCTS[id] && PRODUCTS[id].n) || Object.values(PNJ_COMPANIES).map(c => c.sells[id] && c.sells[id].n).find(Boolean) || id;
+export const itemPrice = basePrice;
+export const isRaw = (id) => !!RAW[id];
+
+// qui peut acheter / utiliser une matière (relie récolte -> usines)
+export function usersOf(id) {
+  const r = []; for (const [fk, f] of Object.entries(FACTORIES)) for (const [pid, , recipe] of f.products) if (recipe[id]) r.push({ factory: fk, product: pid });
+  return r;
+}
+
+// ---- entreprises des joueurs : une seule par joueur (GDD §1)
+export function newCompany(ownerId, name, factory) {
+  if (!FACTORIES[factory]) throw new Error('Type d’usine inconnu');
+  return { id: 'co_' + ownerId, owner: ownerId, name, factory, cash: 0, stockRaw: {}, stockProd: {}, production: null, created: Date.now() };
+}
+export function createCompany(registry, ownerId, name, factory) {
+  if (registry[ownerId]) throw new Error('Une seule entreprise par joueur');
+  return registry[ownerId] = newCompany(ownerId, name, factory);
+}
+export const companyProducts = (co) => FACTORIES[co.factory].products.map(([id]) => id);
+// stocks séparés : matières (tout ce qui entre dans une recette) / produits finis (ce que l'usine fabrique)
+function stockOf(co, id) { return companyProducts(co).includes(id) ? co.stockProd : co.stockRaw; }
+export function addStock(co, id, q) { const s = stockOf(co, id); s[id] = (s[id] || 0) + q; if (s[id] <= 0) delete s[id]; }
+export function takeStock(co, id, q, from) { const s = from === 'prod' ? co.stockProd : from === 'raw' ? co.stockRaw : stockOf(co, id); if ((s[id] || 0) < q) return false; s[id] -= q; if (!s[id]) delete s[id]; return true; }
+// a product of the same factory can be used as an input (acier -> plaques métalliques)
+export function canMake(co, pid, n = 1) {
+  if (!companyProducts(co).includes(pid)) return { ok: false, why: 'Produit non fabriqué par cette usine' };
+  const own = companyProducts(co); const miss = {}; for (const [m, q] of Object.entries(PRODUCTS[pid].recipe)) { const have = (co.stockRaw[m] || 0) + (own.includes(m) ? co.stockProd[m] || 0 : 0); if (have < q * n) miss[m] = q * n - have; }
+  return { ok: !Object.keys(miss).length, miss };
+}
+
+// ---- entreprises PNJ : stocks numériques qui se reconstituent seuls
+export function initPnj(state) {
+  for (const [k, c] of Object.entries(PNJ_COMPANIES)) if (!state[k]) { state[k] = { stock: {} }; for (const id of Object.keys(c.sells)) state[k].stock[id] = pnjCap(id); }
+  return state;
+}
+const pnjCap = (id) => { const p = basePrice(id) || 1; return Math.max(5, Math.round(20000 / p)); };
+export function pnjTick(state, gameMinutes) { // reconstitution : 1 % du stock maximum par heure de jeu
+  for (const [k, c] of Object.entries(PNJ_COMPANIES)) { const s = state[k]; if (!s) continue; for (const id of Object.keys(c.sells)) { const cap = pnjCap(id); s.stock[id] = Math.min(cap, (s.stock[id] || 0) + cap * 0.01 * gameMinutes / 60); } }
+}
+
+// ---- auto-contrôle (utilisé par les tests)
+export function selfCheck() {
+  const err = [];
+  if (Object.keys(FACTORIES).length !== 8) err.push('il faut 8 usines');
+  const seen = new Set();
+  for (const [k, f] of Object.entries(FACTORIES)) { if (f.products.length !== 7) err.push(k + ' : ' + f.products.length + ' produits'); for (const [id] of f.products) { if (seen.has(id)) err.push('doublon ' + id); seen.add(id); } }
+  if (seen.size !== 56) err.push('produits : ' + seen.size);
+  if (Object.keys(PNJ_COMPANIES).length !== 4) err.push('entreprises PNJ : ' + Object.keys(PNJ_COMPANIES).length);
+  return err;
+}

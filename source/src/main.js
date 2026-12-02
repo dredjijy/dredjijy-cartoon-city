@@ -11,6 +11,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createClient } from '@supabase/supabase-js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
+import * as ECO from './economy.js';
 
 // ---------------------------------------------------------------- params
 const Q = new URLSearchParams(location.search);
@@ -3200,7 +3201,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) {
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), trunk: c.trunk || {} })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison, interim: L.interim, fin: L.fin, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), trunk: c.trunk || {} })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison, interim: L.interim, fin: L.fin, eco: L.eco, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush();
 }
 function loadGame() {
@@ -4117,6 +4118,11 @@ function marketTick() {
   }
   if (BOURSE.open) bourseRender();
 }
+// ---- economy / industry foundations (GDD §17): one registry of companies (one per player) + the 4 NPC industrial companies
+function ecoState() { const E = L.eco || (L.eco = { companies: {}, pnj: {}, last: -1 }); ECO.initPnj(E.pnj); return E; }
+function ecoTick() { const E = ecoState(), now = Math.floor(gameNow()); if (E.last < 0) E.last = now; const dm = now - E.last; if (dm > 0) { ECO.pnjTick(E.pnj, Math.min(dm, 1440)); E.last = now; } }
+const playerId = () => (typeof sbUser !== 'undefined' && sbUser && sbUser.id) || 'local';
+window.ECO = ECO; window.ecoState = ecoState;
 function financeMenu() {
   const F = finInit(); const rows = [];
   rows.push({ sep: '📚 Formation trader' });
@@ -5451,7 +5457,7 @@ function updatePhone(dt) {
   PH.battery = Math.max(0, PH.battery - dt * (PH.open ? 0.12 : 0.02));
   if (inside) PH.battery = Math.min(100, PH.battery + dt * 2);
   if (PH.order) { PH.order.t -= dt; if (PH.order.t <= 0) { chest[PH.order.id] = (chest[PH.order.id] || 0) + 1; phoneNotify('🛵 Livraison', ITEMS[PH.order.id].n + ' livré chez toi (coffre)'); PH.order = null; } }
-  updatePaid(); updateImpound(dt); updateGates(dt); updateGpsStrip(); updateContracts(dt); try { marketTick(); } catch (e) {} updateTaxes(); updatePrison(); updateSirens(performance.now() / 1000); updateCallouts(dt, performance.now() / 1000);
+  updatePaid(); updateImpound(dt); updateGates(dt); updateGpsStrip(); updateContracts(dt); try { marketTick(); } catch (e) {} try { ecoTick(); } catch (e) {} updateTaxes(); updatePrison(); updateSirens(performance.now() / 1000); updateCallouts(dt, performance.now() / 1000);
   if (M.active !== PH.lastMis) { PH.lastMis = M.active; if (M.active) gpsOpen(); }
   if (J.task !== PH.lastTask) { PH.lastTask = J.task; if (J.task) phoneNotify(JOBS[J.job] ? JOBS[J.job].icon + ' ' + JOBS[J.job].label : '💼 Métier', J.task.goal || 'Nouvelle tâche'); }
   phTick += dt; if (PH.open && phTick > (PH.app === 'carte' ? 0.1 : 0.5)) { phTick = 0; if (PH.app === 'carte') { drawPhoneMap(); drawPhoneGps(); } else { const sb = $('phStatus'); if (sb && sb.firstChild) { sb.firstChild.textContent = String(Math.floor(GT.min / 60)).padStart(2, '0') + ':' + String(Math.floor(GT.min % 60)).padStart(2, '0'); if (sb.children[1]) sb.children[1].textContent = '💵 ' + M.money + ' $'; } } }
@@ -5730,6 +5736,10 @@ function start() {
         const n = Object.keys(proto).filter(k => /^Building_2_3/.test(k)); console.log('B23 ' + n.map(k => k + ':' + proto[k].bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(1))).join(' ') + ' placed=' + placed.filter(p => /^Building_2_3/.test(p.nm)).length);
       } else if (auto === 'b23v') {
         const p = placed.find(p => /^Building_2_3/.test(p.nm)); setFreeCam(true); camera.position.set((p.x0 + p.x1) / 2 + 12, 14, p.z1 + 14); controls.target.set((p.x0 + p.x1) / 2, 3, (p.z0 + p.z1) / 2); controls.update(); console.log('B23V ' + p.nm + ' h=' + proto[p.nm].bb.max.y.toFixed(1));
+      } else if (auto === 'eco') {
+        const E = ecoState(); const co = ECO.createCompany(E.companies, playerId(), 'Test', 'metal'); ECO.addStock(co, 'fer', 10); ECO.addStock(co, 'pierre', 2);
+        const a = ECO.canMake(co, 'acier', 2).ok; ECO.addStock(co, 'acier', 1); const b = ECO.canMake(co, 'plaque_metal', 1).ok; const s0 = JSON.stringify(E.pnj.raffinerie.stock);
+        console.log('ECO check=' + JSON.stringify(ECO.selfCheck()) + ' canAcier=' + a + ' ownAcierToPlaque=' + b + ' pnj=' + Object.keys(E.pnj).join(',') + ' raff=' + s0);
       } else if (auto === 'utilnet') {
         const d = doors.find(d => d.type === 'appart' && !d.service); setHome(d, true); L.bank = 100; L.eau = L.elec = false; game.on = true; togglePhone(true); phoneGo('internet');
         const r = []; utilToggle('eau'); r.push('eau=' + L.eau + ' bank=' + L.bank); utilToggle('elec'); r.push('elec=' + L.elec + ' bank=' + L.bank); utilToggle('eau'); r.push('eauResil=' + !L.eau); utilToggle('eau'); phoneRender(); console.log('UTILNET ' + r.join(' '));
