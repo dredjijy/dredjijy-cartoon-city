@@ -106,6 +106,7 @@ export const PNJ_COMPANIES = {
 // Prix = coût des matières x 1,35 + main-d'œuvre (0,10 $ par minute de jeu de fabrication), arrondi.
 // Durée (minutes de jeu par unité) = 4 + 2 x nombre d'unités de matière consommées (gros véhicules plafonnés à 6 h).
 export const PRODUCTS = {};
+export const DEALER_PRICE = { voiture: 16000, utilitaire: 20000, camionnette: 18000, camion: 102500, tracteur_routier: 120000, bus: 140000, vehicule_service: 62500 };
 const MARGIN = 1.35, LABOUR = 0.10;
 function basePrice(id) {
   if (RAW[id]) return RAW[id].p;
@@ -123,6 +124,8 @@ function basePrice(id) {
     return false;
   });
   if (left.length) throw new Error('Recettes sans prix : ' + left.map(p => p.id).join(', '));
+  // vehicles are sold at dealership prices (same ranges as the car dealership: car 6 000-26 000 $, truck 45 000-160 000 $, emergency 35 000-90 000 $)
+  for (const [id, p] of Object.entries(DEALER_PRICE)) PRODUCTS[id].price = p;
   for (const c of Object.values(PNJ_COMPANIES)) for (const id of Object.keys(c.sells)) if (!c.sells[id]) c.sells[id] = { n: PRODUCTS[id].n, p: PRODUCTS[id].price };
 })();
 
