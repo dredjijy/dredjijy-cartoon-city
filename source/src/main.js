@@ -340,6 +340,7 @@ function desigModel(kind) { const b = DESIG[kind]; if (!b) return null; if (prot
 const PUTREC = [], NOGREEN = [];
 function put(name, x, y, z, rot = 0, sc = 1, sy) {
   if (!proto[name]) { console.warn('missing', name); return; }
+  if (y === 0 && TERRAIN.ready) y = worldH(x, z); // countryside props sit on the relief (0 wherever the ground is kept flat)
   if (/^(Tree|Bush|Bench)/.test(name) && y < 2.5 && NOGREEN.some(r => x > r[0] && x < r[2] && z > r[1] && z < r[3])) return; // fenced truck yards stay clear
   if (!put._raw) name = variantOf(name, x, z);
   if (name === 'Parkomat') parkomats.push({ x, z });
@@ -1036,9 +1037,32 @@ const apRect = (A, u0, w0, u1, w1) => { const p = [apW(A, u0, w0), apW(A, u1, w1
 function worldZones() { const W = WORLD, z = [];
   for (const v of W.villages) { const [a, b] = v.road.slice(-2), L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, s = [b[0] - ux * 190, b[1] - uz * 190];
     z.push({ k: 'village', n: v.n, v, rect: [Math.min(s[0], b[0]) - 40, Math.min(s[1], b[1]) - 40, Math.max(s[0], b[0]) + 40, Math.max(s[1], b[1]) + 40] }); }
-  for (const A of W.airports) z.push({ k: 'air', n: 'Aéroport ' + A.c, rect: apRect(A, -295, -42, 295, 176) });
+  for (const A of W.airports) { z.push({ k: 'air', n: 'Aéroport ' + A.c, rect: apRect(A, -295, -42, 295, 96) }); z.push({ k: 'air', n: 'Aéroport ' + A.c, rect: apRect(A, -112, 96, 112, 176) }); }
   z.push({ k: 'farm', n: W.farm.n, rect: W.farm.rect }); for (const f of W.forests) z.push({ k: 'forest', n: f.n, rect: f.rect, f }); for (const q of W.quarries) z.push({ k: 'quarry', n: q.n, rect: q.rect, q });
   return z; }
+// ---- terrain: value noise, relief (hills / dunes) flattened around roads, towns and zones, desert blend
+const TERRAIN = { ready: false, cell: 10, n: 0, o: -1700, F: null };
+function hash2(i, j) { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
+function vnoise(x, z) { const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(i, j), b = hash2(i + 1, j), c = hash2(i, j + 1), d = hash2(i + 1, j + 1); return (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1; }
+const fbm = (x, z) => vnoise(x, z) * 0.6 + vnoise(x * 2.1 + 17, z * 2.1 - 9) * 0.28 + vnoise(x * 4.3 - 5, z * 4.3 + 31) * 0.12;
+const smooth = (e0, e1, v) => { const k = Math.max(0, Math.min(1, (v - e0) / (e1 - e0))); return k * k * (3 - 2 * k); };
+const desertW = (x, z) => smooth(WORLD.desertX + 80 + fbm(z / 320, 3.7) * 150, WORLD.desertX - 90 + fbm(z / 320, 3.7) * 150, x - fbm(x / 70, z / 70) * 35); // 1 = desert, soft irregular border
+const flatF = (x, z) => { const T = TERRAIN; if (!T.F) return 0; const gx = (x - T.o) / T.cell, gz = (z - T.o) / T.cell, i = Math.max(0, Math.min(T.n - 2, Math.floor(gx))), j = Math.max(0, Math.min(T.n - 2, Math.floor(gz))), fx = Math.max(0, Math.min(1, gx - i)), fz = Math.max(0, Math.min(1, gz - j)), F = T.F, n = T.n;
+  return (F[j * n + i] * (1 - fx) + F[j * n + i + 1] * fx) * (1 - fz) + (F[(j + 1) * n + i] * (1 - fx) + F[(j + 1) * n + i + 1] * fx) * fz; };
+function reliefH(x, z) { const dw = desertW(x, z), hills = Math.max(0, fbm(x / 260, z / 260) + 0.25) * 8, dunes = Math.pow(1 - Math.abs(vnoise(x / 95 + 40, z / 140 - 7)), 2.2) * 9 + vnoise(x / 28, z / 28) * 0.8 + 1; return hills * (1 - dw) + dunes * dw; }
+const treeD = (x, z) => fbm(x / 230 + 5, z / 230 - 3) + fbm(x / 70 - 2, z / 70 + 9) * 0.25 - (fbm(x / 55 + 70, z / 55) > 0.5 ? 0.6 : 0); // woods density (with clearings)
+function worldH(x, z) { const m = mountainH(x, z); if (m > 0) return m; const f = flatF(x, z); return f > 0.001 ? f * reliefH(x, z) : 0; }
+function buildFlatGrid(feats) { // feats: segments [ax,az,bx,bz,halfwidth] and boxes [x0,z0,x1,z1]: ground kept flat on them, smooth rise from 10 m to 80 m away
+  const T = TERRAIN, c = T.cell, n = T.n = Math.ceil(3400 / c) + 1, D = new Float32Array(n * n).fill(1e9), M = 90;
+  const span = (a, b) => [Math.max(0, Math.floor((a - M - T.o) / c)), Math.min(n - 1, Math.ceil((b + M - T.o) / c))];
+  for (const s of feats.seg) { const [ax, az, bx, bz, hw] = s, [i0, i1] = span(Math.min(ax, bx), Math.max(ax, bx)), [j0, j1] = span(Math.min(az, bz), Math.max(az, bz)), vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = T.o + i * c, z = T.o + j * c, k = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2)), d = Math.hypot(x - ax - vx * k, z - az - vz * k) - hw; if (d < D[j * n + i]) D[j * n + i] = d; } }
+  for (const [x0, z0, x1, z1] of feats.box) { const [i0, i1] = span(x0, x1), [j0, j1] = span(z0, z1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = T.o + i * c, z = T.o + j * c, d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)); if (d < D[j * n + i]) D[j * n + i] = d; } }
+  T.F = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const z = T.o + Math.floor(k / n) * c; T.F[k] = z > WORLD.beachZ - 80 ? 0 : smooth(10, 80, D[k]); }
+  T.ready = true;
+}
 const mountainH = (x, z) => { // height of the border mountains (0 inside the playable square, none on the sea side)
   const W = WORLD, d = Math.max(-z - W.play, Math.abs(x) - W.play); if (z > W.beachZ - 40 && Math.abs(x) < W.play) return 0;
   if (d <= 0) return 0; const n = Math.sin(x * 0.013) * Math.cos(z * 0.011) * 0.5 + Math.sin(x * 0.031 + z * 0.027) * 0.3 + 0.8;
@@ -1115,7 +1139,11 @@ function smallHouses() { return BUILD.row.filter(n => proto[n] && !DESIG_SET.has
 function buildVillage(v, idx) { // GDD §14: houses + one shop (+ fuel station for 2 of the 4), along the end of its exit road
   const [a, b] = v.road.slice(-2), L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, px = -uz, pz = ux;
   const pool = smallHouses().sort(() => Math.random() - 0.5); let k = 0, shop = false;
-  NOGREEN.push([Math.min(a[0], b[0]) - 30, Math.min(a[1], b[1]) - 30, Math.max(a[0], b[0]) + 30, Math.max(a[1], b[1]) + 30]);
+  const ex = (L) => L.filter(n => proto[n]), W2 = (s, o) => [b[0] - ux * s + px * o, b[1] - uz * s + pz * o], rotRoad = Math.atan2(ux, uz);
+  const TRS = Object.keys(proto).filter(n => /^Tree_[A-F]_\d_?$/.test(n)), BU = Object.keys(proto).filter(n => /^Bush_[12]_[A-C]_\d$/.test(n)), FW = Object.keys(proto).filter(n => /^WallFence_1_1_[A-E]$/.test(n)), FPOT = Object.keys(proto).filter(n => /^FlowerPot_5_2_/.test(n));
+  const pave = new THREE.MeshStandardMaterial({ color: 0xc9c4ba, roughness: 0.95 }), lawn = new THREE.MeshStandardMaterial({ color: 0x6fb446, roughness: 1 }), alongF = (s0, s1, o, w, y, mat) => { const [cx2, cz2] = W2((s0 + s1) / 2, o), len = s1 - s0, m2 = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2), mat); m2.position.set(cx2, y, cz2); m2.rotation.y = rotRoad; m2.receiveShadow = true; scene.add(m2); };
+  // village street: pavements on both sides with kerb line, street lamps, a sign at the entrance
+  for (const sd of [-1, 1]) { alongF(4, 196, sd * 5.6, 3.2, 0.09, pave); for (let s = 14; s < 196; s += 28) { const [lx, lz] = W2(s + (sd > 0 ? 14 : 0), sd * 6.9); if (proto.StreetLamp_3_A) put('StreetLamp_3_A', lx, 0.09, lz, rotRoad + (sd > 0 ? Math.PI / 2 : -Math.PI / 2)); } }
   for (let s = 20; s < 180; s += 26) for (const sd of [-1, 1]) {
     if (v.station && sd === 1 && s > 120) continue; // room for the station
     const nm = pool[k++ % pool.length]; if (!nm) break; const want = Math.atan2(-px * sd, -pz * sd), rot = faceRot(nm, want), f = footprint(nm, rot);
@@ -1123,32 +1151,59 @@ function buildVillage(v, idx) { // GDD §14: houses + one shop (+ fuel station f
     const dx = b[0] - ux * s + px * sd * 7.5, dz = b[1] - uz * s + pz * sd * 7.5; registerDoor(dx, dz, -px * sd, -pz * sd); const d = doors[doors.length - 1]; d.village = v.n; d.nUnits = 1;
     if (!shop) { shop = true; d.type = 'epicerie'; if (proto.MarketSign_1_A) put('MarketSign_1_A', dx - px * sd * 0.8 + ux * 3, 0, dz - pz * sd * 0.8 + uz * 3, want); } else d.type = 'appart';
     for (const q of [-5, 5]) put(pick(['Bush_1_A_1', 'Bush_1_B_2', 'Flowers_1_A', 'Bush_2_A_1'].filter(n => proto[n])), dx + ux * q + px * sd * 1.5, 0, dz + uz * q + pz * sd * 1.5, rr(0, 6));
+    // plot: front lawn, path to the door, low garden wall with a gap, flower pots, a tree in the garden, hedge between plots
+    alongF(s - 12, s + 12, sd * 9.6, 4.8, 0.085, lawn); alongF(s - 1, s + 1, sd * 9.6, 4.8, 0.095, pave);
+    if (FW.length) for (let q = -11; q <= 11; q += 2.1) if (Math.abs(q) > 1.6) { const [wx, wz] = W2(s + q, sd * 7.3); put(FW[(k + idx) % FW.length], wx, 0.09, wz, rotRoad + Math.PI / 2); }
+    if (FPOT.length) for (const q of [-1.6, 1.6]) { const [fx, fz] = W2(s + q, sd * 8.2); put(FPOT[(k + (q > 0)) % FPOT.length], fx, 0.09, fz, 0); }
+    if (TRS.length) { const [tx2, tz2] = W2(s + (k % 2 ? 9 : -9), sd * 26); put(pick(TRS), tx2, 0, tz2, rr(0, 6), rr(1.2, 1.7)); }
+    if (BU.length) for (let o = 10; o < 30; o += 3.5) { const [hx, hz] = W2(s + 13, sd * o); put(pick(BU), hx, 0, hz, rr(0, 6), rr(1.1, 1.5)); }
+    if (d.type === 'epicerie') { alongF(s - 12, s + 12, sd * 9.6, 4.9, 0.1, pave); for (const q of [-8, 8]) { const [bx2, bz2] = W2(s + q, sd * 9.5); if (proto.Bench_4_A) put('Bench_4_A', bx2, 0.1, bz2, rotRoad + (sd > 0 ? -Math.PI / 2 : Math.PI / 2)); } { const [tx3, tz3] = W2(s + 5, sd * 8.5); if (proto.Trashbin_1_A) put('Trashbin_1_A', tx3, 0.1, tz3, 0); } }
   }
-  if (v.station) blockJob(b[0] - ux * 150 + px * 40, b[1] - uz * 150 + pz * 40, 200 + idx, 200, 'gas');
+  // trees and bushes around the village (back gardens, entrance) so it sits in the landscape
+  for (let s = 6; s < 194; s += 7) for (const sd of [-1, 1]) if (Math.random() < 0.55) { const [x2, z2] = W2(s + rr(-2, 2), sd * rr(32, 46)); if (WORLD.nearRoad && WORLD.nearRoad(x2, z2, 4)) continue; put(Math.random() < 0.6 && TRS.length ? pick(TRS) : pick(BU), x2, 0, z2, rr(0, 6), rr(1.1, 1.8)); }
+  if (v.station) { const [gx2, gz2] = W2(150, 40); blockJob(gx2, gz2, 200 + idx, 200, 'gas');
+    for (const q of [-12, 12]) alongF(150 + q - 3.5, 150 + q + 3.5, 10.5, 10, 0.088, asphaltMat); // entrance and exit from the village street to the forecourt
+    for (const [s2, o2] of [[124, 20], [176, 20], [124, 62], [176, 62], [150, 66]]) { const [x2, z2] = W2(s2, o2); if (TRS.length) put(pick(TRS), x2, 0, z2, rr(0, 6), rr(1.3, 1.8)); } }
   groundSign('🏡 ' + v.n, '#2e7d32', b[0] - ux * 200 + px * 9, b[1] - uz * 200 + pz * 9, Math.atan2(ux, uz), 0.06);
 }
-function buildValleyFarm() { // GDD §12: 12 plots, personal farm, house, office, depot/warehouse, car park, 2 delivery zones (two colours)
-  const F = WORLD.farm, [x0, z0, x1, z1] = F.rect, xc = (x0 + x1) / 2;
-  zoneGround(F.rect, 0x9ccc65); NOGREEN.push(F.rect);
+function buildValleyFarm() { // GDD §12: 12 plots, personal farm, house, office, depot/warehouse, car park, 2 delivery zones — organised in 4 areas
+  const F = WORLD.farm, [x0, z0, x1, z1] = F.rect, xc = (x0 + x1) / 2, ex = (L) => L.filter(n => proto[n]);
+  zoneGround(F.rect, 0x8fc25a);
+  const dirt = new THREE.MeshStandardMaterial({ color: 0xb79a68, roughness: 1 }), field = new THREE.MeshStandardMaterial({ color: 0x8a6a3e, roughness: 1 });
+  // outer fence, gate at the entrance (south side, road from the motorway exit)
   for (let x = x0; x <= x1; x += 4) { put('Fence_1_A_3', x, 0, z0, Math.PI / 2); if (Math.abs(x - xc) > 6) put('Fence_1_A_3', x, 0, z1, Math.PI / 2); }
   for (let z = z0; z <= z1; z += 4) { put('Fence_1_A_3', x0, 0, z, 0); put('Fence_1_A_3', x1, 0, z, 0); }
-  groundSign('🌾 ' + F.n, '#558b2f', xc + 12, z1 - 4, Math.PI, 0.06);
-  // house (habitation) and office on the west side, depot/warehouse on the east side
-  const house = pickP(/^Building_1_[23]_/) || 'Building_1_1_A'; putC(house, x0 + 22, z0 + 22, 0, faceRot(house, Math.PI));
-  const off = smallHouses()[0]; if (off) { putC(off, x0 + 22, z0 + 62, 0, faceRot(off, -Math.PI / 2)); groundSign('🏢 Bureau', '#455a64', x0 + 34, z0 + 62, Math.PI / 2, 0.06); }
-  putC('Building_Factory_1_A', x1 - 26, z0 + 26, 0, Math.PI); groundSign('📦 Dépôt / entrepôt de la ferme', '#5d4037', x1 - 26, z0 + 48, 0, 0.06);
-  // 12 plots (3 rows of 4) in the middle
-  for (let k = 0; k < 12; k++) { const pl = { x: xc - 30 + (k % 4) * 10, z: z0 + 30 + Math.floor(k / 4) * 18, state: 'vide', t: 0, objs: [] }; plots.push(pl); setPlot(pl); }
-  // car park and the two delivery zones (blue = arrivals, orange = departures)
-  flat(40, 16, xc + 40, 0.07, z1 - 22, asphaltMat); for (let i = 0; i <= 8; i++) flat(0.12, 5, xc + 20 + i * 5, 0.08, z1 - 24, paintMat);
-  const zcol = [[0x1e88e5, 'Zone de livraison A (arrivées)'], [0xfb8c00, 'Zone de livraison B (départs)']];
-  zcol.forEach(([c, lab], i) => { const zx = x1 - 34 + i * 14, zz = z0 + 62; flat(8, 12, zx, 0.08, zz, new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, transparent: true, opacity: 0.55 })); groundSign(lab, i ? '#e65100' : '#1565c0', zx, zz + 9, 0, 0.09); });
-  // sheep and hay as before
-  for (let k = 0; k < 10; k++) put(pick(['N_Hay_1_A', 'N_Hay_2_A', 'N_Hay_1_C'].filter(n => proto[n])), x0 + 50 + rr(-6, 10), 0, z1 - 40 + rr(-8, 8), rr(0, 6));
-  for (let k = 0; k < 8; k++) if (proto.N_Sheep) { const o = makeObject('N_Sheep'); o.position.set(x1 - 30 + rr(-15, 15), 0, z1 - 45 + rr(-12, 12)); scene.add(o); sheep.push({ o, a: rr(0, 6), t: rr(0, 4) }); }
-  // market stand / office counter where the farmer job is taken and vegetables are sold
-  const mpos = new THREE.Vector3(x0 + 40, 0, z0 + 70); if (proto.MarketSign_1_A) put('MarketSign_1_A', mpos.x, 0, mpos.z - 2.5, 0); if (proto.K_Food_Crate_Large_Apples) put('K_Food_Crate_Large_Apples', mpos.x + 2, 0, mpos.z - 2, 0, 1.6);
+  groundSign('🌾 ' + F.n, '#558b2f', xc + 12, z1 + 4, Math.PI, 0.06);
+  // hedges and trees along the fence (inside), leaving the gate free
+  const TRS = Object.keys(proto).filter(n => /^Tree_[A-F]_\d_?$/.test(n)); const _u = 0, BU = Object.keys(proto).filter(n => /^Bush_1_[A-C]_\d$/.test(n));
+  for (let s = 0; s < 1; s += 0.025) for (const [px, pz] of [[x0 + 3 + s * (x1 - x0 - 6), z0 + 3], [x0 + 3, z0 + 3 + s * (z1 - z0 - 6)], [x1 - 3, z0 + 3 + s * (z1 - z0 - 6)]]) { if (TRS.length && Math.random() < 0.35) put(pick(TRS), px + rr(-1, 1), 0, pz + rr(-1, 1), rr(0, 6), rr(1.1, 1.6)); else if (BU.length) put(pick(BU), px, 0, pz, rr(0, 6), rr(1.2, 1.7)); }
+  // 1. FARMYARD at the entrance: packed-earth yard, house + office side by side (west), depot/warehouse (east) with its two delivery zones, car park at the gate
+  flat(170, 70, xc, 0.075, z1 - 38, dirt);
+  const house = pickP(/^Building_1_[23]_/) || 'Building_1_1_A'; putC(house, x0 + 24, z1 - 52, 0, faceRot(house, 0));
+  const off = smallHouses()[0]; if (off) { putC(off, x0 + 50, z1 - 52, 0, faceRot(off, 0)); groundSign('🏢 Bureau', '#455a64', x0 + 50, z1 - 40, 0, 0.09); }
+  putC('Building_Factory_1_A', x1 - 30, z1 - 52, 0, Math.PI / 2); groundSign('📦 Dépôt / entrepôt de la ferme', '#5d4037', x1 - 30, z1 - 28, 0, 0.09);
+  [[0x1e88e5, 'Zone A (arrivées)'], [0xfb8c00, 'Zone B (départs)']].forEach(([c, lab], i) => { const zx = x1 - 50 + i * 12, zz = z1 - 22; flat(9, 12, zx, 0.09, zz, new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, transparent: true, opacity: 0.6 })); groundSign(lab, i ? '#e65100' : '#1565c0', zx, zz + 8, 0, 0.1); });
+  flat(36, 14, xc, 0.085, z1 - 12, asphaltMat); for (let i = 0; i <= 7; i++) if (i !== 3 && i !== 4) flat(0.12, 5, xc - 17.5 + i * 5, 0.09, z1 - 15, paintMat);
+  // farm stand (job + selling vegetables) in front of the office
+  const mpos = new THREE.Vector3(x0 + 70, 0, z1 - 30); if (proto.MarketSign_1_A) put('MarketSign_1_A', mpos.x, 0, mpos.z - 2.5, 0);
+  for (const [n, dx] of [['K_Food_Crate_Large_Apples', 2], ['K_Food_Basket_A_Berries', -2]]) if (proto[n]) put(n, mpos.x + dx, 0, mpos.z - 2, 0, 1.6);
   const mk = makeMarker(JOBS.fermier.color, 6); mk.position.copy(mpos); jobSpots.push({ kind: 'farm', def: { label: '🌾 Valley Farm', job: 'fermier' }, pos: mpos, mk });
+  // 2. STORAGE next to the depot: pallets, crates, barrels, wood, hay stacks
+  const ST = ex(['Pallet_1_1', 'Barrel_1_1', 'WoodStock_1', 'K_Containers_Crate_Large', 'K_Containers_Box_Large', 'K_Containers_Pile_Medium', 'K_Pallet_Wood_Covered_A', 'K_Food_Barrel_Fish']);
+  for (let k = 0; k < 16 && ST.length; k++) put(ST[k % ST.length], x1 - 12 + rr(-3, 3), 0, z1 - 70 + k * 2.6, rr(-0.2, 0.2), 1.2);
+  // central farm track from the yard to the fields and the pasture
+  flat(6, z1 - z0 - 80, xc, 0.08, z0 + (z1 - z0 - 80) / 2 + 6, dirt);
+  // 3. CROPS (north-west): the 12 player plots in a 4 x 3 grid with walkways, then a wheat field and ripe fields
+  flat(60, 62, x0 + 37, 0.078, z0 + 37, field);
+  for (let k = 0; k < 12; k++) { const pl = { x: x0 + 15 + (k % 4) * 14, z: z0 + 16 + Math.floor(k / 4) * 21, state: 'vide', t: 0, objs: [] }; plots.push(pl); setPlot(pl); }
+  const WH = ex(['N_Wheat_1']), FL2 = ex(['N_Field_1_2_A', 'N_Field_1_2_B', 'N_Field_2_2_A', 'N_Field_2_2_C']);
+  for (let k = 0; k < 8; k++) { const fx = x0 + 78 + (k % 2) * 9, fz = z0 + 14 + Math.floor(k / 2) * 15; if (FL2.length) put(FL2[k % FL2.length], fx, 0.02, fz, 0); if (WH.length) for (let q = 0; q < 14; q++) put(WH[0], fx + rr(-2.2, 2.2), 0.05, fz + rr(-6, 6), rr(0, 6), rr(1.1, 1.5)); }
+  // 4. PASTURE (north-east), fenced: sheep, hay bales, water trough barrel
+  const px0 = xc + 12, px1 = x1 - 4, pz0 = z0 + 4, pz1 = z0 + 70;
+  for (let x = px0; x <= px1; x += 4) { put('Fence_1_A_3', x, 0, pz1, Math.PI / 2); } for (let z = pz0; z <= pz1; z += 4) put('Fence_1_A_3', px0, 0, z, 0);
+  for (let k = 0; k < 9; k++) put(pick(ex(['N_Hay_1_A', 'N_Hay_2_A', 'N_Hay_1_C'])), px0 + 8 + rr(0, 14), 0, pz0 + 8 + rr(0, 20), rr(0, 6));
+  const GR = Object.keys(proto).filter(n => /^Grass_[A-E]_\d_?$/.test(n)); for (let k = 0; k < 60 && GR.length; k++) put(pick(GR), rr(px0 + 3, px1 - 3), 0, rr(pz0 + 3, pz1 - 3), rr(0, 6), rr(1, 1.6));
+  for (let k = 0; k < 10; k++) if (proto.N_Sheep) { const o = makeObject('N_Sheep'); o.position.set(rr(px0 + 10, px1 - 8), 0, rr(pz0 + 10, pz1 - 8)); scene.add(o); sheep.push({ o, a: rr(0, 6), t: rr(0, 4), box: [px0 + 3, pz0 + 3, px1 - 3, pz1 - 3] }); }
 }
 const NODE_MODEL = { pierre: [/^N_Rock_/, 1.6], fer: [/^K_Iron_Nugget/, 3], cuivre: [/^K_Copper_Nugget/, 3], argent: [/^K_Silver_Nugget/, 3], or: [/^K_Gold_Nugget/, 3], sable: [/^SandHill_/, 0.45], bois: [/^N_(Conifer|Big|Poplar)_Tree/, 1.4] }; // argile: no clay model in the packs
 function harvestZone(rect, list) { const [a, b, c, d] = rect;
@@ -1165,7 +1220,7 @@ function chainFence(pts) { // chain-link fence of the user pack along a polyline
 function runway(a, tiles) { for (let k = 0; k < tiles; k++) apPut('AP_LandingTrack1Straight', a.x - (tiles - 1) * RWY / 2 + k * RWY, a.z, Math.PI / 2); }
 function buildAirport(A) { // one layout for every city (from the user airport pack): car park, terminal, tower, apron, hangar, 540 m runway, fenced airside, air freight depot
   const P_ = (u, w) => apW(A, u, w), put2 = (n, u, w, r, solid = true, sc) => { const [x, z] = P_(u, w); return apPut(n, x, z, r + A.a, solid, sc); };
-  const R0 = apRect(A, -295, -42, 295, 176); NOGREEN.push(R0); zoneGround(R0, 0x8fa39a);
+  const R0 = apRect(A, -295, -42, 295, 96), R1 = apRect(A, -112, 96, 112, 176); for (const r of [R0, R1]) { NOGREEN.push(r); zoneGround(r, 0x8fa39a); } // airside + landside only (no big empty rectangle)
   const flatR = (u, w, lu, lw, y, mat) => { const [x, z] = P_(u, w), sw = Math.abs(Math.sin(A.a)) > 0.5; flat(sw ? lw : lu, sw ? lu : lw, x, y, z, mat); };
   // big car park in front of the terminal (124 x 44 m, 2 rows of bays)
   flatR(0, 143, 124, 44, 0.07, asphaltMat); flatR(0, 143, 110, 0.15, 0.08, paintMat);
@@ -1225,9 +1280,23 @@ function updateFlight(dt) {
   if (FL.t > 4) { p.position.copy(FL.from.home); const to = FL.to; FL = null; player.onBus = null; player.ch.o.visible = true; const v = new THREE.Vector3(to.pos.x + 3, 0, to.pos.z + 2); collide(v, 0.6); player.pos.set(v.x, groundY(v.x, v.z), v.z);
     GT.min += 45; banner('🛬 Arrivé : ' + to.c, 1800); phoneNotify('✈️ Vol', 'Atterrissage à ' + to.c); }
 }
+function forestDress(f) { // natural wood: density highest in the core, ragged edges spilling 30 m out, one clearing, undergrowth, mossy rocks, fallen logs
+  const [a, b, c, d] = f.rect, cx = (a + c) / 2, cz = (b + d) / 2, hw = (c - a) / 2 + 30, hd = (d - b) / 2 + 30, cl = [cx + rr(-20, 20), cz + rr(-20, 20)], ex = (L) => L.filter(n => proto[n]);
+  const TR = ex(['N_Conifer_Tree_2_DH', 'N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC']).concat(Object.keys(proto).filter(n => /^Tree_[A-F]_\d_?$/.test(n)).slice(0, 20)), UN = Object.keys(proto).filter(n => /^Bush_[12]_[A-C]_\d$/.test(n)), GR = Object.keys(proto).filter(n => /^Grass_[A-E]_\d_?$/.test(n));
+  const RK = ex(['N_Rock_10_1_A', 'N_Rock_11_1_A', 'N_Rock_12_2_A', 'N_Rock_14_1_A', 'RockFormation_1']), LG = ex(['N_Wooden_Log_1_1_A', 'N_Wooden_Log_1_2_A']), road = (x, z) => WORLD.nearRoad && WORLD.nearRoad(x, z, 6);
+  for (let z = cz - hd; z < cz + hd; z += 5.5) for (let x = cx - hw; x < cx + hw; x += 5.5) {
+    const px = x + rr(-2.4, 2.4), pz = z + rr(-2.4, 2.4), e = Math.max(Math.abs(px - cx) / hw, Math.abs(pz - cz) / hd) + vnoise(px / 25, pz / 25) * 0.18; if (e > 1 || road(px, pz)) continue;
+    if (Math.hypot(px - cl[0], pz - cl[1]) < 16) { if (Math.random() < 0.25 && GR.length) put(pick(GR), px, 0, pz, rr(0, 6), rr(1, 1.6)); continue; } // clearing
+    const core = 1 - smooth(0.55, 1, e), r = Math.random();
+    if (r < 0.15 + core * 0.45) put(pick(TR), px, 0, pz, rr(0, 6.28), 1.1 + core * 0.9 + rr(-0.2, 0.4));
+    else if (r < 0.32 + core * 0.45 && UN.length) put(pick(Math.random() < 0.6 ? UN : GR), px, 0, pz, rr(0, 6.28), rr(1, 1.7));
+    else if (r > 0.985 && RK.length) put(pick(RK), px, 0, pz, rr(0, 6.28), rr(0.8, 1.6));
+    else if (r > 0.97 && LG.length) put(pick(LG), px, 0, pz, rr(0, 6.28), rr(1.2, 1.6));
+  }
+}
 function buildZones() {
   const W = WORLD; buildAirfields(); W.villages.forEach(buildVillage); buildValleyFarm();
-  for (const f of W.forests) { NOGREEN.push(f.rect); harvestZone(f.rect, [['bois', 45]]); const [a, b, c, d] = f.rect; for (let k = 0; k < 40; k++) put(pick(['N_Conifer_Tree_2_DH', 'N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC'].filter(n => proto[n])), rr(a, c), 0, rr(b, d), rr(0, 6), rr(1.2, 1.8)); depotAt(f.depot[0], f.depot[1], 'foret', f.n); }
+  for (const f of W.forests) { NOGREEN.push(f.rect); harvestZone(f.rect, [['bois', 45]]); forestDress(f); depotAt(f.depot[0], f.depot[1], 'foret', f.n); }
   for (const q of W.quarries) { zoneGround(q.rect, q.ground); NOGREEN.push(q.rect); const n = { pierre: 26, sable: 14, argile: 20, fer: 8, cuivre: 8, argent: 6, or: 5 }; harvestZone(q.rect, q.res.map(r => [r, n[r]]));
     const [a, b, c, d] = q.rect, e = q.road[q.road.length - 1]; depotAt(e[0] + (e[0] < (a + c) / 2 ? 8 : -8), e[1] + 10, 'carriere', q.n); groundSign('⛏️ ' + q.n, '#546e7a', (a + c) / 2, b - 6, 0, 0.06);
     if (proto.C_Quarry) { const o = makeObject('C_Quarry'); o.position.set(a + 15, 0.24, d - 15); o.rotation.y = 1; scene.add(o); parkedPlayerCars.push({ obj: o, speed: 0 }); } }
@@ -1248,21 +1317,12 @@ function buildTowns() {
 }
 function buildWorld() {
   const W = WORLD, S = 3400, seg = 170;
-  // terrain: grass, desert in the west, beach + sea in the south, mountains on the 3 land sides
-  const geo = new THREE.PlaneGeometry(S, S, seg, seg); geo.rotateX(-Math.PI / 2); const pos = geo.attributes.position, col = [];
-  const cG = new THREE.Color(0x79c64b), cS = new THREE.Color(0xe8c27a), cB = new THREE.Color(0xf3dfa6), cR = new THREE.Color(0x8a8278), cSnow = new THREE.Color(0xf4f4f4), cDR = new THREE.Color(0xc08a52), c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), h = mountainH(x, z); pos.setY(i, h > 0 ? h : -0.02);
-    const desert = x < W.desertX + Math.sin(z * 0.004) * 60;
-    if (h > 2) c.copy(desert ? cDR : cR).lerp(cSnow, desert ? 0 : Math.max(0, (h - 150) / 60)); else if (z > W.beachZ) c.copy(cB); else if (desert) c.copy(cS); else c.copy(cG);
-    col.push(c.r, c.g, c.b); }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.computeVertexNormals();
-  const g = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })); g.receiveShadow = true; g.userData.terrain = 1; g.userData.dyn = 1; scene.add(g); // vertex-coloured: kept out of the static merge (which drops colours)
   // sea (south) and lakes, river from Lac Nord to the sea
   const water = new THREE.MeshStandardMaterial({ color: 0x2f8fd8, roughness: 0.25, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(S, 900), water); sea.rotation.x = -Math.PI / 2; sea.position.set(0, 0.02, W.seaZ + 450); scene.add(sea);
   for (const [, x, z, r] of W.lakes) { const l = new THREE.Mesh(new THREE.CircleGeometry(r, 48), water); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.16, z); l.scale.set(1, 0.75, 1); scene.add(l);
     const sh = new THREE.Mesh(new THREE.CircleGeometry(r + 6, 48), new THREE.MeshStandardMaterial({ color: 0xe9d9a8, roughness: 1 })); sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.1, z); sh.material.polygonOffset = true; sh.material.polygonOffsetFactor = -2; sh.material.polygonOffsetUnits = -2; sh.scale.set(1, 0.75, 1); scene.add(sh); }
-  ribbon(curve([[-380, -600], [-520, -380], [-470, -80], [-600, 200], [-660, 330], [-560, 700], [-330, 980], [-170, W.seaZ + 40]], 10), 16, water, 0.05);
+  W.river = curve([[-380, -600], [-520, -380], [-470, -80], [-600, 200], [-660, 330], [-560, 700], [-330, 980], [-170, W.seaZ + 40]], 10); ribbon(W.river, 16, water, 0.05);
   // main roads: ring around the central city with 4 exits (roundabouts) and 4 axes to the cities, outer road through the villages
   const R0 = W.ringR, ring = []; for (let i = 0; i < 96; i++) { const a = i / 96 * Math.PI * 2; ring.push([Math.cos(a) * R0, Math.sin(a) * R0]); } road(ring, true);
   const ax = lineX(8); // city avenue continuing outside
@@ -1286,36 +1346,69 @@ function buildWorld() {
     if (proto.Kiosk_1_A) for (const sd of [-1, 1]) put('Kiosk_1_A', x + px * 12.5 * sd, 0, z + pz * 12.5 * sd, rot);
   }
   const ZR = worldZones().map(z => z.rect);
+  // ground kept flat under/around everything built: roads, towns, zones, lakes, river, beach
+  { const seg = [], box = ZR.slice();
+    for (const r of WORLD_ROADS) { const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let k = 0; k + 1 < P2.length; k++) seg.push([P2[k][0], P2[k][1], P2[k + 1][0], P2[k + 1][1], r.w / 2 + 2]); }
+    for (let k = 0; k + 1 < W.river.length; k++) seg.push([W.river[k][0], W.river[k][1], W.river[k + 1][0], W.river[k + 1][1], 10]);
+    for (const [, lx, lz, r] of W.lakes) box.push([lx - r - 8, lz - r * 0.75 - 8, lx + r + 8, lz + r * 0.75 + 8]);
+    box.push([-HALF - 12, -HALF - 12, HALF + 12, HALF + 12]); for (const c2 of Object.values(C)) box.push([c2[0] - 125, c2[1] - 125, c2[0] + 125, c2[1] + 125]);
+    for (const T of W.tolls) box.push([T.x - 20, T.z - 20, T.x + 20, T.z + 20]);
+    buildFlatGrid({ seg, box }); }
+  // terrain mesh (10 m cells): relief + colours (grass shades, dry transition, sand blended with the desert-pack texture in the shader)
+  { const S = 3400, seg = 340, geo = new THREE.PlaneGeometry(S, S, seg, seg); geo.rotateX(-Math.PI / 2); const pos = geo.attributes.position, col = [], sandA = [];
+    const cG = new THREE.Color(0x79c64b), cGd = new THREE.Color(0x5ea83c), cGl = new THREE.Color(0x96d25c), cDry = new THREE.Color(0xb9bf63), cB = new THREE.Color(0xf3dfa6), cR = new THREE.Color(0x8a8278), cSnow = new THREE.Color(0xf4f4f4), cDR = new THREE.Color(0xc08a52), c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), m = mountainH(x, z), h = worldH(x, z); pos.setY(i, m > 0 ? m : h > 0.01 ? h - 0.02 : -0.08); /* a bit lower where flat: no shimmering under zone grounds */ const dw = desertW(x, z);
+      if (m > 2) { c.copy(dw > 0.5 ? cDR : cR).lerp(cSnow, dw > 0.5 ? 0 : Math.max(0, (m - 150) / 60)); sandA.push(0); }
+      else if (z > W.beachZ) { c.copy(cB); sandA.push(0); }
+      else { const v = fbm(x / 140, z / 140), td = treeD(x, z); c.copy(cG).lerp(v > 0 ? cGl : cGd, Math.min(1, Math.abs(v) * 1.6)).lerp(cGd, Math.min(0.7, td * 1.2)).lerp(cDry, smooth(0.05, 0.6, dw) * (1 - smooth(0.6, 0.95, dw)) * 0.9);
+        sandA.push(smooth(0.35, 0.85, dw + fbm(x / 45, z / 45) * 0.12)); }
+      col.push(c.r, c.g, c.b); }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('sandW', new THREE.Float32BufferAttribute(sandA, 1)); geo.computeVertexNormals();
+    const tx = texLoader.load(BASE + 'tex/sand_desert.png'); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+    mat.onBeforeCompile = (sh) => { sh.uniforms.sandMap = { value: tx };
+      sh.vertexShader = 'attribute float sandW;\nvarying float vSandW;\nvarying vec2 vSandUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSandW = sandW; vSandUv = position.xz / 12.0;');
+      sh.fragmentShader = 'uniform sampler2D sandMap;\nvarying float vSandW;\nvarying vec2 vSandUv;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, texture2D(sandMap, vSandUv).rgb, vSandW);'); };
+    const g = new THREE.Mesh(geo, mat); g.receiveShadow = true; g.userData.terrain = 1; g.userData.dyn = 1; scene.add(g); }
   const nearRoad = (x, z, m) => WORLD_ROADS.some(r => { const P = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let i = 0; i + 1 < P.length; i++) { const [ax2, az2] = P[i], [bx, bz] = P[i + 1], vx = bx - ax2, vz = bz - az2, t2 = Math.max(0, Math.min(1, ((x - ax2) * vx + (z - az2) * vz) / (vx * vx + vz * vz))); if (Math.hypot(x - ax2 - vx * t2, z - az2 - vz * t2) < r.w / 2 + m) return true; } return false; });
   W.nearRoad = nearRoad;
-  const free = (x, z) => Math.abs(x) > HALF + 30 || Math.abs(z) > HALF + 30 ? !nearRoad(x, z, 8) && z < W.beachZ - 30 && !W.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 15) && !Object.values(C).some(([cx2, cz2]) => Math.hypot(x - cx2, z - cz2) < 200) && !ZR.some(([a, b, c, d]) => x > a - 15 && x < c + 15 && z > b - 15 && z < d + 15) : false;
-  const has = n => proto[n] ? n : proto[n + '_'] ? n + '_' : null, fam = (p, k) => Array.from({ length: 8 }, (_, i) => has(p + (i + 1))).filter(Boolean);
-  const TREES = ['Tree_A_', 'Tree_B_', 'Tree_C_', 'Tree_D_', 'Tree_E_', 'Tree_F_'].flatMap(p => fam(p)).concat(['N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC'].filter(n => proto[n]));
-  const CONIF = ['N_Conifer_Tree_2_DH'].filter(n => proto[n]);
-  const UNDER = ['Bush_1_A_1', 'Bush_1_A_2', 'Bush_1_A_3', 'Bush_1_B_1', 'Bush_1_B_2', 'Bush_1_B_3', 'Bush_1_C_1', 'Bush_1_C_2', 'Bush_1_C_3', 'Bush_2_A_1', 'Bush_2_A_2', 'Bush_2_B_1', 'Bush_2_B_2'].filter(n => proto[n]);
-  const FLOW = ['Flowers_1_A', 'Flowers_1_B', 'Flowers_1_C', 'Flowers_2_A', 'Flowers_2_B', 'Flowers_3_A', 'Flowers_3_B', 'Flowers_4_B', 'Flowers_4_C', 'Flower_1_A', 'Flower_1_B', 'Flower_1_C'].filter(n => proto[n]);
-  const GRASS = ['Grass_A_', 'Grass_B_', 'Grass_C_', 'Grass_D_', 'Grass_E_'].flatMap(p => fam(p).slice(0, 5));
-  const LOGS = ['N_Wooden_Log_1_1_A', 'N_Wooden_Log_1_2_A'].filter(n => proto[n]);
-  console.log('SCEN trees ' + TREES.length + ' conif ' + CONIF.length + ' bush ' + UNDER.length + ' flow ' + FLOW.length + ' grass ' + GRASS.length + ' logs ' + LOGS.length + ' boat ' + !!proto.I_Boat);
-  // conifers along the mountain foot (north band)
-  if (CONIF.length) for (let i = 0; i < 260; i++) { const x = rr(W.desertX + 40, W.play - 40), z = rr(-W.play + 20, -W.play + 160); if (free(x, z)) put(CONIF[0], x, 0, z, rr(0, 6.28), rr(1.4, 2.4)); }
-  // meadows: bushes, flowers, grass tufts
-  for (let i = 0; i < 700; i++) { const x = rr(W.desertX + 40, W.play - 30), z = rr(-W.play + 30, W.beachZ - 40); if (!free(x, z)) continue; const r = Math.random(), L2 = r < 0.4 ? GRASS : r < 0.75 ? UNDER : FLOW; if (L2.length) put(pick(L2), x, 0, z, rr(0, 6.28), rr(1, 1.8)); }
+  const free = (x, z) => Math.abs(x) > HALF + 30 || Math.abs(z) > HALF + 30 ? !nearRoad(x, z, 8) && z < W.beachZ - 30 && !W.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 15) && !Object.values(C).some(([cx2, cz2]) => Math.hypot(x - cx2, z - cz2) < 170) && !ZRS.some(([a, b, c, d]) => x > a - 15 && x < c + 15 && z > b - 15 && z < d + 15) && !W.river.some(([rx, rz]) => Math.hypot(x - rx, z - rz) < 16) : false;
+  const ZRS = worldZones().filter(z => z.k !== 'forest').map(z => z.rect);
+  const has = n => proto[n] ? n : proto[n + '_'] ? n + '_' : null, fam = (p) => Array.from({ length: 8 }, (_, i) => has(p + (i + 1))).filter(Boolean), ex = (a) => a.filter(n => proto[n]);
+  const TREES = ['Tree_A_', 'Tree_B_', 'Tree_C_', 'Tree_D_', 'Tree_E_', 'Tree_F_'].flatMap(p => fam(p)), BIG = ex(['N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC']), CONIF = ex(['N_Conifer_Tree_2_DH']);
+  const UNDER = ex(['Bush_1_A_1', 'Bush_1_A_2', 'Bush_1_A_3', 'Bush_1_B_1', 'Bush_1_B_2', 'Bush_1_B_3', 'Bush_1_C_1', 'Bush_1_C_2', 'Bush_1_C_3', 'Bush_2_A_1', 'Bush_2_A_2', 'Bush_2_B_1', 'Bush_2_B_2']);
+  const FLOW = ex(['Flowers_1_A', 'Flowers_1_B', 'Flowers_1_C', 'Flowers_2_A', 'Flowers_2_B', 'Flowers_3_A', 'Flowers_3_B', 'Flowers_4_B', 'Flowers_4_C', 'Flower_1_A', 'Flower_1_B', 'Flower_1_C']);
+  const GRASS = ['Grass_A_', 'Grass_B_', 'Grass_C_', 'Grass_D_', 'Grass_E_'].flatMap(p => fam(p).slice(0, 5)), LOGS = ex(['N_Wooden_Log_1_1_A', 'N_Wooden_Log_1_2_A']);
+  const ROCKS = ex(['RockFormation_1', 'RockFormation_2', 'RockFormation_3', 'N_Rock_10_1_A', 'N_Rock_11_1_A', 'N_Rock_12_2_A', 'N_Rock_14_1_A', 'Rock_1_A', 'Rock_2_A', 'Rock_3_A']);
+  const DC = Object.keys(proto).filter(n => /^D_Cactus/.test(n)), DCb = DC.filter(n => /_[12]/.test(n)), DCs = DC.filter(n => !/_[12]/.test(n)), DR = Object.keys(proto).filter(n => /^D_Rock/.test(n)), DSm = Object.keys(proto).filter(n => /^D_(Bone|Pebble)/.test(n)), DG = Object.keys(proto).filter(n => /^D_Grass_[LMS]/.test(n));
+  const jit = (gx, gz, s, k) => [gx + (hash2(gx * 7 + k, gz * 13) - 0.5) * s * 0.9, gz + (hash2(gx * 11, gz * 5 + k) - 0.5) * s * 0.9];
+  let cnt = { tree: 0, under: 0, flow: 0, rock: 0, cactus: 0, dsm: 0, dg: 0 };
+  // countryside: woods follow a density field (dense cores, open clearings, isolated trees), undergrowth at the edges, flower meadows, rock clusters
+  for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 9) for (let gx = -W.play + 20; gx < W.play - 20; gx += 9) {
+    const [x, z] = jit(gx, gz, 9, 1), dw = desertW(x, z); if (dw > 0.55) continue; const td = treeD(x, z), r = hash2(gx * 3 + 1, gz * 3 + 7);
+    const pT = smooth(0.06, 0.42, td) * 0.95 * (1 - dw * 1.6) + 0.015; // isolated trees everywhere, woods where td is high
+    if (r < pT && free(x, z)) { const north = smooth(-850, -1150, z), L = hash2(Math.floor(x / 160), Math.floor(z / 160)) < 0.25 + north * 0.6 && CONIF.length ? CONIF : (hash2(gx, gz) < 0.08 && BIG.length ? BIG : TREES);
+      put(pick(L), x, 0, z, rr(0, 6.28), (L === CONIF ? 1.3 : 1.15) + td * 1.4 + rr(-0.15, 0.35)); cnt.tree++; continue; }
+    if (r < pT + smooth(0.05, 0.3, td) * 0.35 * (1 - smooth(0.45, 0.7, td)) && free(x, z)) { put(pick(hash2(gx, gz + 3) < 0.6 ? UNDER : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.8)); cnt.under++; continue; }
+    if (fbm(x / 90 + 11, z / 90 - 4) > 0.35 && td < 0.15 && r < 0.45 && free(x, z)) { put(pick(hash2(gx + 5, gz) < 0.65 ? FLOW : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.6)); cnt.flow++; continue; }
+    if (dw > 0.15 && dw < 0.55 && r < 0.12 && DG.length && free(x, z)) { put(pick(DG), x, 0, z, rr(0, 6.28), rr(1.2, 2)); cnt.dg++; continue; } // dry transition
+    if (td > 0.45 && r > 0.985 && LOGS.length && free(x, z)) put(pick(LOGS), x, 0, z, rr(0, 6.28), rr(1.2, 1.7));
+  }
+  for (let gz = -W.play + 40; gz < W.beachZ - 50; gz += 60) for (let gx = -W.play + 40; gx < W.play - 40; gx += 60) { // rock clusters (desert pack rocks in the desert, nature rocks elsewhere)
+    const [cx2, cz2] = jit(gx, gz, 60, 3); if (fbm(cx2 / 170 - 8, cz2 / 170 + 2) < 0.32) continue; const dw = desertW(cx2, cz2), L = dw > 0.5 && DR.length ? DR : ROCKS, n = 2 + Math.floor(hash2(gx, gz) * 5);
+    for (let k = 0; k < n; k++) { const x = cx2 + rr(-9, 9), z = cz2 + rr(-9, 9); if (!free(x, z) && !(dw > 0.5 && desertOk(x, z))) continue; const nm = pick(L); put(nm, x, 0, z, rr(0, 6.28), /Rock_(1|10)$|Formation_2/.test(nm) ? rr(0.5, 0.9) : k === 0 ? rr(1.6, 2.6) : rr(0.8, 1.6)); cnt.rock++; } }
+  function desertOk(x, z) { return !(Math.abs(z - lineX(8)) < 16 || Math.hypot(x - C.ouest[0], z - C.ouest[1]) < 175 || nearRoad(x, z, 8) || ZR.some(([a, b, c, d]) => x > a - 12 && x < c + 12 && z > b - 12 && z < d + 12) || z > W.beachZ - 30); }
+  // desert: cactus colonies (big in the middle, small around), bones / pebbles in the hollows, open dune fields between
+  for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 8) for (let gx = -W.play + 20; gx < W.desertX + 160; gx += 8) {
+    const [x, z] = jit(gx, gz, 8, 5), dw = desertW(x, z); if (dw < 0.45) continue; const col = fbm(x / 110 + 30, z / 110 - 12), r = hash2(gx * 5 + 2, gz * 3 + 9);
+    if (col > 0.12 && r < smooth(0.12, 0.5, col) * 0.6 * dw && desertOk(x, z)) { const big = col > 0.4 && r < 0.12; put(pick(big && DCb.length ? DCb : DCs.length ? DCs : DC), x, 0, z, rr(0, 6.28), big ? rr(1.8, 2.8) : rr(1.1, 1.9)); cnt.cactus++; continue; }
+    if (r > 0.986 && r <= 0.992 && DR.length && desertOk(x, z) && reliefH(x, z) > 6) { put(pick(DR), x, 0, z, rr(0, 6.28), rr(0.8, 1.6)); cnt.rock++; continue; } // rocks on the dune crests
+    if (r > 0.992 && DSm.length && desertOk(x, z) && reliefH(x, z) < 4) { put(pick(DSm), x, 0, z, rr(0, 6.28), rr(1.2, 2)); cnt.dsm++; }
+    else if (r > 0.975 && r <= 0.992 && DG.length && desertOk(x, z)) { put(pick(DG), x, 0, z, rr(0, 6.28), rr(1, 1.6)); cnt.dg++; }
+  }
   // boats moored on the lakes
   if (proto.I_Boat) for (const [, lx, lz, lr] of W.lakes) for (let i = 0; i < 2; i++) { const a = rr(0, 6.28); put('I_Boat', lx + Math.cos(a) * lr * 0.8, 0.16, lz + Math.sin(a) * lr * 0.75 * 0.8, a, 2); }
-  for (let k = 0; k < 70; k++) { const gx2 = rr(W.desertX + 60, W.play - 40), gz2 = rr(-W.play + 40, W.beachZ - 60), n = Math.round(rr(6, 22)); // groves
-    for (let i = 0; i < n; i++) { const x = gx2 + rr(-45, 45), z = gz2 + rr(-45, 45); if (x > W.desertX + 20 && free(x, z)) put(pick(TREES), x, 0, z, rr(0, 6.28), rr(1.3, 2.3)); }
-    if (LOGS.length && Math.random() < 0.5) { const x = gx2 + rr(-30, 30), z = gz2 + rr(-30, 30); if (free(x, z)) put(pick(LOGS), x, 0, z, rr(0, 6.28), 1.5); } }
-  for (let i = 0; i < 90; i++) { const x = rr(W.desertX + 40, W.play - 30), z = rr(-W.play + 30, W.beachZ - 50); if (free(x, z)) { const n = pick(['RockFormation_1', 'RockFormation_2', 'RockFormation_3', 'N_Rock_10_1_A', 'N_Rock_11_1_A', 'N_Rock_12_2_A', 'N_Rock_14_1_A', 'Rock_1_A', 'Rock_2_A', 'Rock_3_A'].filter(q => proto[q])); if (n) put(n, x, 0, z, rr(0, 6.28), rr(1, 2.5)); } }
-  // desert ground: sand texture of the user's desert pack (under the roads, over the terrain colour)
-  { const tx = texLoader.load(BASE + 'tex/sand_desert.png'); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; const w = W.desertX + W.play, d = W.beachZ + W.play; tx.repeat.set(w / 12, d / 12);
-    const sp = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tx, roughness: 1 })); sp.position.set((-W.play + W.desertX) / 2, 0.006, (-W.play + W.beachZ) / 2); sp.receiveShadow = true; sp.userData.dyn = 1; scene.add(sp); }
-  // desert pack: cacti, rocks, bones, pebbles, dry grass
-  { const DC = Object.keys(proto).filter(n => /^D_Cactus/.test(n)), DR = Object.keys(proto).filter(n => /^D_Rock/.test(n)), DS = Object.keys(proto).filter(n => /^D_(Bone|Pebble|Grass)/.test(n));
-    const okD = (x, z) => !(Math.abs(z - lineX(8)) < 16 || Math.hypot(x - C.ouest[0], z - C.ouest[1]) < 175 || nearRoad(x, z, 8) || ZR.some(([a, b, c, d]) => x > a - 12 && x < c + 12 && z > b - 12 && z < d + 12));
-    for (let i = 0; i < 2600; i++) { const x = rr(-W.play + 20, W.desertX - 10), z = rr(-W.play + 20, W.beachZ - 40); if (!okD(x, z)) continue; const r = Math.random(), L = r < 0.45 ? DC : r < 0.65 ? DR : DS; if (L.length) { const n = pick(L); put(n, x, 0, z, rr(0, 6.28), /Rock_(1|10)$|Formation_2/.test(n) ? rr(0.6, 1) : rr(1, 1.8)); } } }
-  // desert scenery: sand hills and rock formations of the packs
-  for (let i = 0; i < 160; i++) { const x = rr(-W.play + 30, W.desertX - 40), z = rr(-W.play + 30, W.beachZ - 60); if (Math.abs(z - lineX(8)) < 20 || Math.hypot(x - C.ouest[0], z - C.ouest[1]) < 190 || nearRoad(x, z, 12) || ZR.some(([a, b, c, d]) => x > a - 20 && x < c + 20 && z > b - 20 && z < d + 20)) continue; const n = pick(['SandHill_1_1', 'RockFormation_1', 'RockFormation_2', 'RockFormation_3']); if (proto[n]) put(n, x, 0, z, rr(0, 6.28), rr(2, 5)); }
+  console.log('SCEN ' + JSON.stringify(cnt));
 }
 function environment() {
   buildWorld();
@@ -1779,7 +1872,7 @@ function groundY(x, z) {
     const lx = x - T.x + T.h, lz = z - T.z + T.h, mx = ((lx % P) + P) % P, mz = ((lz % P) + P) % P;
     return mx > 4 && mx < P - 4 && mz > 4 && mz < P - 4 && lx > 4 && lz > 4 && lx < 2 * T.h - 4 && lz < 2 * T.h - 4 ? SW : RT; }
   const lx = x + HALF, lz = z + HALF;
-  if (lx < -4 || lz < -4 || lx > N * P + 4 || lz > N * P + 4) return 0;
+  if (lx < -4 || lz < -4 || lx > N * P + 4 || lz > N * P + 4) return worldH(x, z);
   const mx = ((lx % P) + P) % P, mz = ((lz % P) + P) % P;
   const inBlock = mx > 4 && mx < P - 4 && mz > 4 && mz < P - 4 && lx > 4 && lz > 4 && lx < N * P - 4 && lz < N * P - 4;
   return inBlock ? SW : RT;
@@ -2728,7 +2821,7 @@ function updateVisitors(dt) {
 function updateJobs(dt) {
   updateVisitors(dt);
   for (const s of jobSpots) s.mk.rotation.y += dt;
-  for (const sh of sheep) { sh.t -= dt; if (sh.t < 0) { sh.a += rr(-1.5, 1.5); sh.t = rr(2, 5); } sh.o.position.x += Math.sin(sh.a) * dt * 0.5; sh.o.position.z += Math.cos(sh.a) * dt * 0.5; sh.o.rotation.y = sh.a; }
+  for (const sh of sheep) { sh.t -= dt; if (sh.t < 0) { sh.a += rr(-1.5, 1.5); sh.t = rr(2, 5); } sh.o.position.x += Math.sin(sh.a) * dt * 0.5; sh.o.position.z += Math.cos(sh.a) * dt * 0.5; if (sh.box) { const [a0, b0, a1, b1] = sh.box, p = sh.o.position; if (p.x < a0 || p.x > a1 || p.z < b0 || p.z > b1) { p.x = Math.max(a0, Math.min(a1, p.x)); p.z = Math.max(b0, Math.min(b1, p.z)); sh.a += Math.PI; } } sh.o.rotation.y = sh.a; } // sheep stay in their pasture
   for (const pl of plots) if (pl.state === 'pousse') { pl.t -= dt; if (pl.t <= 0) { pl.state = 'mur'; setPlot(pl); } }
   for (const n of nodes) if (!n.alive) { n.t -= dt; if (n.t <= 0) { n.alive = true; n.o.visible = true; } }
   // fire visuals
@@ -6343,6 +6436,12 @@ function start() {
           // fence: try to walk from the parking straight onto the runway
           player.pos.set(300, 0, -500); for (let i = 0; i < 400; i++) { keys.add('KeyW'); player.heading = Math.PI; step(); } keys.delete('KeyW'); o.walkZ = Math.round(player.pos.z); o.blocked = player.pos.z > -532;
           console.log('AIRC ' + JSON.stringify(o)); })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'relief') {
+        game.on = true; const o = {}; let best = null; for (let i = 0; i < 400; i++) { const x = rr(-600, 1200), z = rr(-1200, 1100), h = worldH(x, z); if (!best || h > best[2]) best = [x, z, h]; } o.peak = best.map(v => +v.toFixed(1));
+        player.pos.set(best[0], 0, best[1]); for (let i = 0; i < 30; i++) step(); o.playerY = +player.pos.y.toFixed(2); o.groundY = +groundY(player.pos.x, player.pos.z).toFixed(2);
+        keys.add('KeyW'); for (let i = 0; i < 200; i++) step(); keys.delete('KeyW'); o.afterWalk = [+player.pos.y.toFixed(2), +groundY(player.pos.x, player.pos.z).toFixed(2)];
+        o.roadFlat = +worldH(lineX(8), -800).toFixed(3); o.townFlat = +worldH(WORLD.cities.nord[0], WORLD.cities.nord[1]).toFixed(3);
+        console.log('RELIEF ' + JSON.stringify(o));
       } else if (auto === 'zones') {
         game.on = true; const o = { villages: WORLD.villages.map(v => ({ n: v.n, doors: doors.filter(d => d.village === v.n).map(d => d.type + (d.service ? ':' + d.service : '')).join(' ') })), plots: plots.length, depots: depots.map(d => d.name), nodes: {} };
         for (const n of nodes) o.nodes[n.res] = (o.nodes[n.res] || 0) + 1;
