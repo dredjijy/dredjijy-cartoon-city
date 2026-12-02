@@ -392,3 +392,31 @@ export function tickDeliveries(co, dm, nowMin) {
   }
   return ev;
 }
+
+// =====================================================================
+// Phase 6 — entrepôts et stockage (GDD §20)
+// =====================================================================
+export const PILE = 10; // une pile = 10 unités d'une même ressource ; un emplacement contient une pile
+export const WAREHOUSE = {
+  petit: { n: 'Petit entrepôt', parking: 4, zones: 2, buy: 15000, rentMonth: 900 },
+  grand: { n: 'Grand entrepôt', parking: 6, zones: 4, buy: 28000, rentMonth: 1600 },
+};
+export const WH_START_SLOTS = 10, WH_EXTRA_STEP = 5;                      // 10 emplacements au départ, +5 par achat
+export const whExtraPrice = (bought) => 1000 * Math.pow(2, bought);       // chaque lot de 5 coûte le double du précédent
+export const WH_TAX_MONTH = 0.01;                                          // propriétaire : taxe de 1 % de la valeur par mois
+export const COMPTOIR = { slots: 5, rentMonth: 120, zones: 8 };            // comptoir général : 5 emplacements fixes, peu cher
+export const MONTH_DAYS = 30;
+export const newStore = (slots) => ({ slots, items: {} });
+export const usedSlots = (st) => Object.values(st.items).reduce((a, q) => a + Math.ceil(q / PILE), 0);
+export const freeFor = (st, id) => { const cur = st.items[id] || 0, room = (st.slots - usedSlots(st)) * PILE + (Math.ceil(cur / PILE) * PILE - cur); return Math.max(0, room); };
+export function storeIn(st, id, q) { const n = Math.min(q, freeFor(st, id)); if (n > 0) st.items[id] = (st.items[id] || 0) + n; return n; }
+export function takeFrom(st, id, q) { const n = Math.min(q, st.items[id] || 0); if (n > 0) { st.items[id] -= n; if (!st.items[id]) delete st.items[id]; } return n; }
+// dépôts spécialisés : un dépôt forestier n'accepte que le bois, une carrière que les minerais/pierres (GDD §20.7.1)
+export const DEPOT_ACCEPT = { foret: ['bois'], carriere: ['pierre', 'sable', 'argile', 'fer', 'cuivre', 'argent', 'or'] };
+export const depotAccepts = (kind, id) => !DEPOT_ACCEPT[kind] || DEPOT_ACCEPT[kind].includes(id);
+
+// zones de livraison : une zone par véhicule ; si tout est occupé, on attend qu'une zone se libère (GDD §20.5)
+export function makeZones(n) { return Array.from({ length: n }, (_, i) => ({ i, by: null, until: 0 })); }
+export function claimZone(zones, who, nowS, dur) { if (zones.some(z => z.by === who)) return zones.find(z => z.by === who); const z = zones.find(z => !z.by || z.until <= nowS); if (!z) return null; z.by = who; z.until = nowS + dur; return z; }
+export function releaseZones(zones, nowS) { const freed = []; for (const z of zones) if (z.by && z.until <= nowS) { freed.push(z.by); z.by = null; } return freed; }
+export const zonesFree = (zones, nowS) => zones.filter(z => !z.by || z.until <= nowS).length;

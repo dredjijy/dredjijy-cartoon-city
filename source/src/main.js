@@ -2244,7 +2244,7 @@ function jobAction() {
   // job spots (take / quit job, sell, garage)
   for (const s of jobSpots) {
     if (Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) > (car ? 6 : 2.6)) continue;
-    if (s.def.sell) { if (car) { sellAll(); return true; } openMenu(s.def.label || '🏭', [...(s.kind === 'factory' ? [{ t: '🏭 Gestion de mon usine', fn: () => { closeMenu(); openFactory(); }, keep: false }] : []), { t: '💰 Vendre mes ressources (' + invCount() + ')', fn: () => sellAll() }, { t: '🏭 Travailler 25 s (+40 $)', fn: () => { closeMenu(); work(25, 40, s.kind === 'factory' ? 'Travail à l’usine' : 'Manutention'); }, keep: false }]); return true; }
+    if (s.def.sell) { if (car && s.kind !== 'warehouse') { sellAll(); return true; } if (car) return false; openMenu(s.kind === 'warehouse' ? '📦 Comptoir général de stockage' : s.def.label || '🏭', [...(s.kind === 'factory' ? [{ t: '🏭 Gestion de mon usine', fn: () => { closeMenu(); openFactory(); }, keep: false }] : []), ...(s.kind === 'warehouse' ? comptoirRows() : []), { t: '💰 Vendre mes ressources (' + invCount() + ')', fn: () => sellAll() }, { t: '🏭 Travailler 25 s (+40 $)', fn: () => { closeMenu(); work(25, 40, s.kind === 'factory' ? 'Travail à l’usine' : 'Manutention'); }, keep: false }]); return true; }
     if (s.kind === 'farm' && J.job === 'fermier' && J.inv.legumes) { sellAll(['legumes']); return true; }
     if (s.def.garage) { if (car) { if (payMoney(20)) { car.hp = 100; car.speed = 0; banner('🔧 Véhicule réparé (−20 $)', 1600); } } else buyCar(s); return true; }
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') {
@@ -3205,7 +3205,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) {
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), trunk: c.trunk || {} })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison, interim: L.interim, fin: L.fin, eco: L.eco, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), trunk: c.trunk || {} })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush();
 }
 function loadGame() {
@@ -3567,12 +3567,12 @@ function nearDoor() {
 }
 function interiorAction() {
   if (inside) { if (inside.room.exit.distanceTo(player.pos) < 1.8) { exitInterior(); return true; } return false; }
-  const d = nearDoor(); if (d) { enterDoor(d); return true; }
+  const d = nearDoor(); if (d) { const w = whOf(d); if (w) { warehouseMenu(w); return true; } enterDoor(d); return true; }
   return false;
 }
 function interiorPrompt() {
   if (inside) return inside.room.exit.distanceTo(player.pos) < 1.8 ? 'E : sortir' : (inside.door.type === 'lobby' ? '' : inside.door.service ? SERVICES[inside.door.service].label : INT_TYPES[inside.door.type].label);
-  const d = nearDoor(); return d ? 'E : entrer · ' + INT_TYPES[d.type].label : '';
+  const d = nearDoor(); if (d && whOf(d)) return 'E : ' + ECO.WAREHOUSE[whOf(d).size].n + ' (comptoir)'; return d ? 'E : entrer · ' + INT_TYPES[d.type].label : '';
 }
 // cut-away: hide the walls between the camera and the room
 function updateInterior(dt) {
@@ -4059,6 +4059,10 @@ function addCounterRing(room) {
 }
 const weekly = (key) => { const d = L[key + 'Day'] ?? GT.day; if (GT.day - d >= 7) { L[key + 'Day'] = GT.day; return true; } if (L[key + 'Day'] == null) L[key + 'Day'] = GT.day; return false; };
 function updateContracts(dt) {
+  if (L.wh) for (const [id, s] of Object.entries(L.wh)) if (GT.day - (s.day ?? GT.day) >= ECO.MONTH_DAYS) { s.day = GT.day; const S = ECO.WAREHOUSE[s.size];
+    if (s.mode === 'rent') { if (payBill(S.rentMonth)) phoneNotify('📦 Entrepôt', 'Loyer mensuel : −' + S.rentMonth + ' $'); else { delete L.wh[id]; phoneNotify('📦 Entrepôt', 'Location résiliée (loyer impayé)'); } }
+    else { const tax = Math.round(S.buy * ECO.WH_TAX_MONTH); payBill(tax); phoneNotify('📦 Entrepôt', 'Taxe foncière : −' + tax + ' $'); } }
+  if (L.comptoir && L.comptoir.rented && GT.day - (L.comptoir.day ?? GT.day) >= ECO.MONTH_DAYS) { L.comptoir.day = GT.day; if (payBill(ECO.COMPTOIR.rentMonth)) phoneNotify('📦 Comptoir général', 'Location : −' + ECO.COMPTOIR.rentMonth + ' $'); else { L.comptoir.rented = false; phoneNotify('📦 Comptoir général', 'Location résiliée (impayé)'); } }
   if (L.fin && L.fin.desk != null && weekly('finDesk')) { if (payBill(FIN.rent)) phoneNotify('📈 Finance', 'Loyer du bureau : −' + FIN.rent + ' $ (semaine)'); else { L.fin.desk = null; phoneNotify('📈 Finance', 'Bureau repris (loyer impayé)'); } }
   utilMigrate(); for (const [k, u] of Object.entries(UTILS)) if (L[k] && L.home !== null && weekly(k)) { if (payBill(u.p)) phoneNotify(u.ic + ' ' + u.n, '−' + u.p + ' $ (semaine)'); else { L[k] = false; phoneNotify(u.ic + ' ' + u.n, 'Contrat suspendu (impayé)'); } }
   if (L.ins && weekly('ins')) { const p = INSURANCE[L.ins].p; if (payBill(p)) phoneNotify('🛡️ Assurance', INSURANCE[L.ins].n + ' : −' + p + ' $ (semaine)'); else { L.ins = null; phoneNotify('🛡️ Assurance', 'Contrat résilié (impayé)'); } }
@@ -4145,6 +4149,72 @@ function ecoTick() {
   if (FAC.open) facRender();
 }
 const myCompany = () => ecoState().companies[playerId()] || null;
+// ---- warehouses & general storage counter (phase 6, GDD §20)
+const WH = { list: null, comptoir: null, npcT: 0, msgT: 0, unload: null };
+const nowS = () => performance.now() / 1000;
+function whState() { L.wh = L.wh || {}; L.comptoir = L.comptoir || { store: ECO.newStore(ECO.COMPTOIR.slots), rented: false }; return L.wh; }
+function initWarehouses() {
+  if (WH.list) return; whState(); WH.list = [];
+  doors.filter(d => d.type === 'entrepot' && !d.unit).forEach((d, i) => {
+    const size = i % 2 ? 'grand' : 'petit', S = ECO.WAREHOUSE[size], side = [d.out[1], -d.out[0]];
+    const at = (fwd, lat) => new THREE.Vector3(d.x + d.out[0] * fwd + side[0] * lat, SW, d.z + d.out[1] * fwd + side[1] * lat);
+    const zones = ECO.makeZones(S.zones).map((z, k) => { z.pos = at(4.5, (k - (S.zones - 1) / 2) * 4.5); const r = stopRing(0x22c55e); r.position.copy(z.pos); z.ring = r; return z; });
+    const park = Array.from({ length: S.parking }, (_, k) => { const p = at(8.5, (k - (S.parking - 1) / 2) * 3); const r = stopRing(0x60a5fa); r.scale.setScalar(0.6); r.position.copy(p); return p; });
+    WH.list.push({ d, size, zones, park });
+  });
+  const s = jobSpots.find(s => s.kind === 'warehouse');
+  if (s) { const zones = ECO.makeZones(ECO.COMPTOIR.zones).map((z, k) => { z.pos = new THREE.Vector3(s.cx - 14 + (k % 4) * 9, SW, s.cz + 6 + Math.floor(k / 4) * 8); const r = stopRing(0x22c55e); r.position.copy(z.pos); z.ring = r; return z; }); WH.comptoir = { s, zones }; }
+}
+const whOf = (d) => WH.list && WH.list.find(w => w.d === d);
+const myWh = (w) => { const s = whState()[w.d.id]; return s && s.mode ? s : null; };
+const NPC_TRUCKS = ['Van_3', 'PostCar_4', 'PickUp_3', 'C_X_van'];
+function updateZones() {
+  if (!WH.list) return; const t = nowS();
+  // freed zones: remove the NPC truck that was parked there
+  for (const zs of [...WH.list.map(w => w.zones), WH.comptoir ? WH.comptoir.zones : []]) for (const z of zs) if (z.by && z.until <= t) { if (z.npcObj) { scene.remove(z.npcObj); z.npcObj = null; } z.by = null; }
+  // the general counter is public: NPC trucks come and unload there (saturation)
+  if (WH.comptoir && t > WH.npcT) { WH.npcT = t + rr(4, 12); const z = ECO.claimZone(WH.comptoir.zones, 'npc' + Math.floor(t * 10), t, rr(25, 70)); if (z) { const nm = NPC_TRUCKS.find(n => proto[n]) ; if (nm) { const o = makeObject(nm); o.position.set(z.pos.x, SW + 0.24, z.pos.z); o.rotation.y = Math.PI; scene.add(o); z.npcObj = o; } } }
+  for (const zs of [WH.comptoir && WH.comptoir.zones, ...WH.list.map(w => w.zones)]) if (zs) for (const z of zs) z.ring.material.color.setHex(z.by && z.until > t ? 0xdc2626 : 0x22c55e);
+  // player's vehicle stopped on a delivery zone: automatic unloading of the carried resources
+  const car = player.inCar; if (!car || Math.abs(car.speed) > 0.6) return;
+  const spots = []; if (WH.comptoir && L.comptoir.rented) spots.push({ zs: WH.comptoir.zones, st: L.comptoir.store, name: 'Comptoir général' });
+  for (const w of WH.list) { const s = myWh(w); if (s) spots.push({ zs: w.zones, st: s.store, name: ECO.WAREHOUSE[w.size].n }); }
+  const near = spots.map(sp => ({ sp, z: sp.zs.find(z => z.pos.distanceTo(player.pos) < 2.6) })).find(x => x.z);
+  const nearAny = spots.find(sp => sp.zs.some(z => z.pos.distanceTo(player.pos) < 14));
+  if (!near) { if (nearAny && t > WH.msgT && ECO.zonesFree(nearAny.zs, t) === 0) { WH.msgT = t + 4; banner('⏳ Toutes les zones de livraison sont occupées : attends qu’une zone se libère', 2500); } return; }
+  const items = Object.entries(J.inv).filter(([k, v]) => v > 0 && ECO.RAW[k]); if (!items.length) { if (t > WH.msgT) { WH.msgT = t + 5; banner('Rien à décharger (ressources récoltées)', 1500); } return; }
+  const z = near.z; if (z.by && z.by !== 'player' && z.until > t) { if (t > WH.msgT) { WH.msgT = t + 4; banner('Zone occupée par un autre véhicule', 1500); } return; }
+  ECO.claimZone([z], 'player', t, 5); let n = 0, left = 0;
+  for (const [k, v] of items) { const s = ECO.storeIn(near.sp.st, k, v); n += s; J.inv[k] = v - s; if (!J.inv[k]) delete J.inv[k]; left += v - s; }
+  banner('📦 Déchargement automatique : ' + n + ' unités stockées au ' + near.sp.name + (left ? ' · ' + left + ' sans place (stockage plein)' : ''), 2600); z.until = t + 5;
+}
+function storeRows(st, back) { const r = Object.entries(st.items).map(([k, v]) => ({ t: ECO.itemName(k) + ' : ' + v + ' (' + Math.ceil(v / ECO.PILE) + ' empl.)', dis: true })); return r.length ? r : [{ t: 'vide', dis: true }]; }
+function warehouseMenu(w) {
+  const S = ECO.WAREHOUSE[w.size], s = whState()[w.d.id], co = myCompany();
+  const rows = [{ sep: S.n + ' · ' + S.parking + ' places de parking privées · ' + S.zones + ' zones de livraison' }];
+  if (!s || !s.mode) {
+    rows.push({ t: '🔑 Louer — ' + S.rentMonth + ' $ / mois', fn: () => { if (!payMoney(S.rentMonth)) return; L.wh[w.d.id] = { mode: 'rent', size: w.size, extra: 0, day: GT.day, store: ECO.newStore(ECO.WH_START_SLOTS) }; banner('🔑 Entrepôt loué', 1500); warehouseMenu(w); }, keep: true });
+    rows.push({ t: '🏷️ Acheter — ' + S.buy.toLocaleString('fr-FR') + ' $ (plus de loyer, taxe ' + ECO.WH_TAX_MONTH * 100 + ' %/mois)', dis: L.bank + M.money < S.buy, fn: () => { if (!payMoney(S.buy)) return; L.wh[w.d.id] = { mode: 'buy', size: w.size, extra: 0, day: GT.day, store: ECO.newStore(ECO.WH_START_SLOTS) }; banner('🏷️ Entrepôt acheté', 1500); warehouseMenu(w); }, keep: true });
+  } else {
+    rows.push({ sep: (s.mode === 'buy' ? 'Propriétaire' : 'Locataire') + ' · ' + ECO.usedSlots(s.store) + ' / ' + s.store.slots + ' emplacements (piles de ' + ECO.PILE + ')' }, ...storeRows(s.store));
+    const price = ECO.whExtraPrice(s.extra);
+    rows.push({ t: '➕ Acheter ' + ECO.WH_EXTRA_STEP + ' emplacements — ' + price + ' $', fn: () => { if (!payMoney(price)) return; s.extra++; s.store.slots += ECO.WH_EXTRA_STEP; warehouseMenu(w); }, keep: true });
+    if (co) {
+      rows.push({ sep: 'Transferts avec mon usine (' + co.name + ')' });
+      for (const [k, v] of Object.entries(s.store.items)) rows.push({ t: '➡ Envoyer ' + v + ' ' + ECO.itemName(k) + ' au stock de l’usine', fn: () => { const n = ECO.takeFrom(s.store, k, v); ECO.addStock(co, k, n); warehouseMenu(w); }, keep: true });
+      for (const [k, v] of Object.entries(co.stockProd)) rows.push({ t: '⬅ Stocker ' + v + ' ' + ECO.itemName(k) + ' (produits finis)', fn: () => { const n = ECO.storeIn(s.store, k, v); co.stockProd[k] -= n; if (!co.stockProd[k]) delete co.stockProd[k]; if (n < v) banner('Stockage plein : ' + n + ' stockés', 1500); warehouseMenu(w); }, keep: true });
+    }
+    if (s.mode === 'rent') rows.push({ t: '❌ Résilier la location (le stock est perdu)', fn: () => { delete L.wh[w.d.id]; warehouseMenu(w); }, keep: true });
+  }
+  rows.push({ t: '🚪 Entrer dans le bureau', fn: () => { closeMenu(); enterDoor(w.d); }, keep: false });
+  openMenu('📦 ' + S.n, rows, 'Gare ton véhicule sur une zone verte : les ressources récoltées sont déchargées automatiquement.');
+}
+function comptoirRows() {
+  const C = L.comptoir || whState() && L.comptoir, r = [{ sep: '📦 Comptoir général de stockage · ' + ECO.COMPTOIR.slots + ' emplacements fixes · ' + ECO.COMPTOIR.zones + ' zones de livraison' }];
+  if (!C.rented) r.push({ t: '🔑 Louer mes 5 emplacements — ' + ECO.COMPTOIR.rentMonth + ' $ / mois', fn: () => { if (!payMoney(ECO.COMPTOIR.rentMonth)) return; C.rented = true; C.day = GT.day; banner('🔑 Emplacements loués au comptoir général', 1500); }, keep: false });
+  else { r.push(...storeRows(C.store)); for (const [k, v] of Object.entries(C.store.items)) r.push({ t: '💰 Vendre ' + v + ' ' + ECO.itemName(k) + ' aux PNJ (' + Math.round((ECO.itemPrice(k) || 1) * v) + ' $)', fn: () => { const n = ECO.takeFrom(C.store, k, v); M.money += Math.round((ECO.itemPrice(k) || 1) * n); updateMissionHud(); banner('💰 Vendu au comptoir', 1200); }, keep: false }); }
+  return r;
+}
 // ---- deliveries (phase 5): order destinations are real places of the city
 const DEST_SVC = { 'Restaurant de la ville': { type: 'resto' }, 'Supermarché': { svc: 'supermarche' }, 'Café / Bar': { svc: 'cafe' }, 'Hôtel': { svc: 'hotel' }, 'Magasin de meubles': { svc: 'meubles' },
   'Concession auto': { svc: 'concession' }, 'Bureaux': { svc: 'bureaux' }, 'Agence immobilière': { svc: 'immobilier' }, 'Mairie (travaux publics)': { svc: 'mairie' }, 'Mairie (véhicules de service)': { svc: 'mairie' },
@@ -5637,7 +5707,7 @@ function frame() {
   const T0 = performance.now();
   const dt = Math.min(0.05, clock.getDelta()); const t = clock.elapsedTime;
   if (window.PAUSED) { renderer.render(scene, camera); return; }
-  updateSignals(dt);
+  updateSignals(dt); if (game.on) { try { initWarehouses(); updateZones(); } catch (e) { console.warn('zones', e); } }
   updateDayNight(dt);
   updateGame(dt);
   if (game.on) updatePhone(dt);
@@ -5915,6 +5985,15 @@ function start() {
         let k = 0; while (o.state === 'acceptée' && k++ < 20) { player.pos.copy(factoryPos()); deliveryAction(); player.pos.copy(dp); deliveryAction(); }
         console.log('DELIV dest=' + o.client + ' at ' + dp.toArray().map(Math.round) + ' trip=' + tm + 'min prompt=' + pr + ' state=' + o.state + ' delivered=' + o.delivered + '/' + o.qty + ' cash=' + co.cash + ' rep=' + co.rep);
         player.inCar = null; closeFactory(); FAC.tab = 'commandes'; FAC.deliv = (co.orders.find(x => x.state === 'offre') || {}).id; if (FAC.deliv) ECO.orderAction(co, FAC.deliv, 'accept'); openFactory();
+      } else if (auto === 'wh') {
+        game.on = true; L.bank = 99999; M.money = 500; initWarehouses(); const w = WH.list[0]; warehouseMenu(w); const rentRow = [...document.querySelectorAll('#menu button, .menu button')].find(b => /Louer/.test(b.textContent)); if (rentRow) rentRow.click(); else L.wh[w.d.id] = { mode: 'rent', size: w.size, extra: 0, day: GT.day, store: ECO.newStore(10) };
+        closeMenu(); const car = { obj: new THREE.Group(), speed: 0 }; scene.add(car.obj); player.inCar = car; J.inv = { bois: 120, fer: 7 };
+        player.pos.copy(w.zones[0].pos); updateZones(); const s = L.wh[w.d.id];
+        const r1 = 'stored=' + JSON.stringify(s.store.items) + ' left=' + JSON.stringify(J.inv) + ' slots=' + ECO.usedSlots(s.store) + '/' + s.store.slots;
+        L.comptoir.rented = true; const t0 = nowS(); for (const z of WH.comptoir.zones) ECO.claimZone([z], 'npcX' + z.i, t0, 100); J.inv = { pierre: 5 }; player.pos.copy(WH.comptoir.zones[0].pos); updateZones(); const blocked = J.inv.pierre === 5;
+        for (const z of WH.comptoir.zones) z.until = t0 - 1; updateZones(); const after = !J.inv.pierre;
+        console.log('WH ' + w.size + ' zones=' + w.zones.length + ' park=' + w.park.length + ' ' + r1 + ' comptoirBlockedWhenFull=' + blocked + ' unloadedAfterFree=' + after + ' comptoir=' + JSON.stringify(L.comptoir.store.items));
+        player.inCar = null; setFreeCam(true); camera.position.set(w.d.x + w.d.out[0] * 22 + 6, 34, w.d.z + w.d.out[1] * 22 + 6); controls.target.set(w.d.x + w.d.out[0] * 5, 0, w.d.z + w.d.out[1] * 5); controls.update(); renderer.render(scene, camera);
       } else if (auto === 'utilnet') {
         const d = doors.find(d => d.type === 'appart' && !d.service); setHome(d, true); L.bank = 100; L.eau = L.elec = false; game.on = true; togglePhone(true); phoneGo('internet');
         const r = []; utilToggle('eau'); r.push('eau=' + L.eau + ' bank=' + L.bank); utilToggle('elec'); r.push('elec=' + L.elec + ' bank=' + L.bank); utilToggle('eau'); r.push('eauResil=' + !L.eau); utilToggle('eau'); phoneRender(); console.log('UTILNET ' + r.join(' '));
