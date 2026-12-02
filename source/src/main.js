@@ -306,7 +306,8 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vect
 const PUTLOG = [];
 const VARF = [[/^Tree_A_\d$/, /^Tree_[A-F]_\d_?$/], [/^Bush_1_A_\d$/, /^Bush_1_[ABC]_\d$/], [/^Bush_2_A_\d$/, /^Bush_2_[AB]_\d$/], [/^Flowers_\d_A$/, /^Flowers?_\d_[A-G]$/], [/^Grass_A_1$/, /^Grass_[A-E]_\d_?$/], [/^Pebles_1_A_1$/, /^Pebles_1_[A-E]_\d_?$/], [/^Rock_\d_A$/, /^Rock(Formation)?_\d(_A)?$/], [/^Plant_\d_A_1$/, /^Plant_\d_[ABC]_\d$/], [/^PlantPot_1_A$/, /^PlantPot_\d_[A-F]$/], [/^BushPot_1_A$/, /^BushPot_1_[A-E]$/],
   [/^Bench_4_A$/, /^Bench_4_[A-D]$/], [/^Bench_2_A$/, /^Bench_[23]_[AB]$/], [/^PostBox_\d_A$/, /^PostBox_\d_[A-F]$/], [/^Trashbin_1_A$/, /^Trashbin_1_[A-D]$/], [/^Kiosk_1_A$/, /^Kiosk_1_[A-E]$/], [/^FoodCart_1_A$/, /^FoodCart_1_[A-E]$/], [/^Parasol_1_A$/, /^Parasol_1_[A-F]$/], [/^Table_1_A$/, /^Table_1_[A-D]$/], [/^Chair_1_A$/, /^Chair_1_[A-G]$/], [/^Cone_1$/, /^Cone_[12]$/], [/^Barier_4_A$/, /^Barier_4_[A-E]$/], [/^StreetLamp_3_A$/, /^StreetLamp_3_[A-D]$/],
-  [/^GasTank_\d_A$/, /^GasTank_\d_[A-H]$/], [/^Building_Factory_(\d)_A$/, null], [/^Basketball_Court_1$/, /^Basketball_Court_\d$/], [/^Basketball_Stand_A$/, /^Basketball_Stand_[A-F]$/], [/^Base_Basket_A$/, /^Base_Basket_[A-D]$/], [/^Lamp_Court_1_A$/, /^Lamp_Court_1_[A-G]$/], [/^Bilboard_2_A$/, /^Bilboard_[12]_[A-C]$/], [/^PizzaSign_1_A$/, /^PizzaSign_\d_[AB]$/], [/^BurgerSign_1$/, /^BurgerSign_(1|\d_[A-D])$/], [/^Fountain_1_A$/, /^Fountain_1_[AB]$/]];
+  [/^GasTank_\d_A$/, /^GasTank_\d_[A-H]$/], [/^Building_Factory_(\d)_A$/, null], [/^Basketball_Court_1$/, /^Basketball_Court_\d$/], [/^Basketball_Stand_A$/, /^Basketball_Stand_[A-F]$/], [/^Base_Basket_A$/, /^Base_Basket_[A-D]$/], [/^Lamp_Court_1_A$/, /^Lamp_Court_1_[A-G]$/], [/^Bilboard_2_A$/, /^Bilboard_[12]_[A-C]$/], [/^PizzaSign_1_A$/, /^PizzaSign_\d_[AB]$/], [/^BurgerSign_1$/, /^BurgerSign_(1|\d_[A-D])$/], [/^Fountain_1_A$/, /^Fountain_1_[AB]$/],
+  [/^Bollards_1_A$/, /^Bollards_1_[A-D]$/], [/^WallFence_(\d)_1_A$/, null], [/^RoofProp_5_A$/, /^RoofProp_5_[A-E]$/], [/^FlowerPot_5_1_A$/, /^FlowerPot_5_1_[A-G]$/], [/^ChimneyPowerPlant_\d_A$/, null]]; // + colour variants from the user's 'Other' pack
 const VARC = {};
 function variantOf(name, x, z) {
   if (name in VARC && !VARC[name]) return name;
@@ -1184,6 +1185,7 @@ function buildAirport(A) { // one layout for every city (from the user airport p
   for (let k = 0; k < AP_TILES; k++) put2('AP_LandingTrack1Straight', -(AP_TILES - 1) * RWY / 2 + k * RWY, 0, Math.PI / 2, false);
   // airside fence: from the back corners of the terminal around apron + runway (nobody walks onto the runway)
   chainFence([[-35, 90], [-280, 90], [-280, -28], [280, -28], [280, 90], [36, 90]].map(([u, w]) => P_(u, w)));
+  { const SC = Object.keys(proto).filter(n => /^Suitcase_/.test(n)); for (let k = 0; k < 14 && SC.length; k++) { const [x, z] = k < 8 ? P_(rr(-14, 14), rr(118.5, 121)) : P_(rr(-44, -36), rr(69, 75)); put(pick(SC), x, 0, z, rr(0, 6.28)); } }
   { const [x, z] = P_(0, 117); groundSign('✈️ Aéroport · ' + A.c, '#0277bd', x, z, A.a, 0.09); }
   // air freight depot beside the car park (same depot building as the forest / quarry depots)
   { const [x, z] = P_(-76, 142); airCargo(A.c, x, z, A.a + Math.PI / 2); }
@@ -1305,6 +1307,13 @@ function buildWorld() {
     for (let i = 0; i < n; i++) { const x = gx2 + rr(-45, 45), z = gz2 + rr(-45, 45); if (x > W.desertX + 20 && free(x, z)) put(pick(TREES), x, 0, z, rr(0, 6.28), rr(1.3, 2.3)); }
     if (LOGS.length && Math.random() < 0.5) { const x = gx2 + rr(-30, 30), z = gz2 + rr(-30, 30); if (free(x, z)) put(pick(LOGS), x, 0, z, rr(0, 6.28), 1.5); } }
   for (let i = 0; i < 90; i++) { const x = rr(W.desertX + 40, W.play - 30), z = rr(-W.play + 30, W.beachZ - 50); if (free(x, z)) { const n = pick(['RockFormation_1', 'RockFormation_2', 'RockFormation_3', 'N_Rock_10_1_A', 'N_Rock_11_1_A', 'N_Rock_12_2_A', 'N_Rock_14_1_A', 'Rock_1_A', 'Rock_2_A', 'Rock_3_A'].filter(q => proto[q])); if (n) put(n, x, 0, z, rr(0, 6.28), rr(1, 2.5)); } }
+  // desert ground: sand texture of the user's desert pack (under the roads, over the terrain colour)
+  { const tx = texLoader.load(BASE + 'tex/sand_desert.png'); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; const w = W.desertX + W.play, d = W.beachZ + W.play; tx.repeat.set(w / 12, d / 12);
+    const sp = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tx, roughness: 1 })); sp.position.set((-W.play + W.desertX) / 2, 0.006, (-W.play + W.beachZ) / 2); sp.receiveShadow = true; sp.userData.dyn = 1; scene.add(sp); }
+  // desert pack: cacti, rocks, bones, pebbles, dry grass
+  { const DC = Object.keys(proto).filter(n => /^D_Cactus/.test(n)), DR = Object.keys(proto).filter(n => /^D_Rock/.test(n)), DS = Object.keys(proto).filter(n => /^D_(Bone|Pebble|Grass)/.test(n));
+    const okD = (x, z) => !(Math.abs(z - lineX(8)) < 16 || Math.hypot(x - C.ouest[0], z - C.ouest[1]) < 175 || nearRoad(x, z, 8) || ZR.some(([a, b, c, d]) => x > a - 12 && x < c + 12 && z > b - 12 && z < d + 12));
+    for (let i = 0; i < 2600; i++) { const x = rr(-W.play + 20, W.desertX - 10), z = rr(-W.play + 20, W.beachZ - 40); if (!okD(x, z)) continue; const r = Math.random(), L = r < 0.45 ? DC : r < 0.65 ? DR : DS; if (L.length) { const n = pick(L); put(n, x, 0, z, rr(0, 6.28), /Rock_(1|10)$|Formation_2/.test(n) ? rr(0.6, 1) : rr(1, 1.8)); } } }
   // desert scenery: sand hills and rock formations of the packs
   for (let i = 0; i < 160; i++) { const x = rr(-W.play + 30, W.desertX - 40), z = rr(-W.play + 30, W.beachZ - 60); if (Math.abs(z - lineX(8)) < 20 || Math.hypot(x - C.ouest[0], z - C.ouest[1]) < 190 || nearRoad(x, z, 12) || ZR.some(([a, b, c, d]) => x > a - 20 && x < c + 20 && z > b - 20 && z < d + 20)) continue; const n = pick(['SandHill_1_1', 'RockFormation_1', 'RockFormation_2', 'RockFormation_3']); if (proto[n]) put(n, x, 0, z, rr(0, 6.28), rr(2, 5)); }
 }
@@ -2189,7 +2198,19 @@ async function loadX3() {
   for (const n of ['Barrier_Long_Left', 'Barrier_Long_Right', 'Barrier_Long_Metal', 'Barrier_Short_Left', 'Barrier_Short_Right', 'Barrier_Short_Metal', 'Barrier_Double_Left', 'Barrier_Double_Right', 'Barrier_Double_Metal', 'Barrier_Double_Short_Left', 'Barrier_Double_Short_Right'])
     job.push(loadObj('x3/barrier/', n).then(o => { const P = objParts(o); regParts('RB_' + n, Object.values(P).flat()); }).catch(e => console.warn('barrier', n, e)));
   job.push(loadAirportPack());
+  job.push(loadNamedPack('x3/desert.glb', 'D_'), loadNamedPack('x3/other.glb', ''));
   await Promise.all(job);
+}
+// packs converted from the user's FBX uploads (desert pack, city 'Other' props): each model is a root 'M_<name>'; it keeps its own origin
+async function loadNamedPack(file, prefix) {
+  try { const g = await new GLTFLoader().loadAsync(BASE + file); g.scene.updateMatrixWorld(true); const out = [];
+    for (const root of g.scene.children) { if (!/^M_/.test(root.name)) continue; const nm = prefix + root.name.slice(2); if (proto[nm]) continue;
+      const inv = root.matrixWorld.clone().invert(), parts = []; root.traverse(o => { if (!o.isMesh) return; const ms = [].concat(o.material); for (const mm of ms) if (mm.map && mm.alphaTest === 0 && mm.transparent) { mm.transparent = false; mm.alphaTest = 0.5; }
+        parts.push({ geo: o.geometry, mat: ms[0].map ? keepMat(ms[0]) : sharedMat(ms[0]), mtx: o.matrixWorld.clone().premultiply(inv) }); });
+      if (!parts.length) continue; const bb = new THREE.Box3(), v = new THREE.Vector3(); for (const p of parts) { const pos = p.geo.attributes.position; for (let i = 0; i < pos.count; i++) bb.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(p.mtx)); }
+      proto[nm] = { parts: mergeParts(parts), bb }; const s = bb.getSize(v); out.push(nm + ':' + s.x.toFixed(1) + 'x' + s.y.toFixed(1) + 'x' + s.z.toFixed(1)); }
+    for (let i = 0; i < out.length; i += 10) console.log('NPK ' + out.slice(i, i + 10).join(' '));
+  } catch (e) { console.warn('pack', file, e); }
 }
 // airport pack (user upload, colliders stripped): one proto per object AP_<name>, centred in x/z, standing on y = 0
 async function loadAirportPack() {
@@ -2485,6 +2506,10 @@ function blockJob(cx, cz, bi, bj, kind) {
     const free = bays.splice(4, 1)[0];
     for (const [x, z, r] of bays) if (chance(0.7)) parkCar(pick(CARS), x, z, r);
     const ring = stopRing(0x90caf9); ring.position.set(free[0], SW, free[1]); repairSpots.push(ring.position.clone());
+    // workshop props of the user's 'Other' pack: tyre stacks, wrench sign, jerrycans, spare tyres
+    { const TW = Object.keys(proto).filter(n => /^TireWall_/.test(n)), FW = Object.keys(proto).filter(n => /^FlatWrenchSign_2_/.test(n));
+      if (TW.length) { put(TW[0], cx - 19, SW, cz + 17, 0); put(TW[TW.length - 1], cx - 19, SW, cz + 9, 0); }
+      if (FW.length) put(FW[(cx | 0) % FW.length], cx - 21.5, SW, cz + 2, 0); for (let k = 0; k < 4; k++) { if (proto.Tire) put('Tire', cx - 17 + rr(-0.6, 0.6), SW + k * 0.27, cz + 19.5, rr(0, 6)); if (proto.Carnister && k < 3) put('Carnister', cx + 12 + k * 0.5, SW, cz + 18.6, 0); } }
     put('ForkLift', cx + 14, SW, cz + 14, 1); for (const [n, dx] of [['T_anvil', 9], ['T_bucket_metal', 10], ['T_grindstone', 11.5]]) if (proto[n]) put(n, cx + dx, SW, cz + 17.5, 0, 1.6); for (let k = 0; k < 6; k++) { const n = pickP(/^K_(Parts|Fuel)/); if (n) put(n, cx + rr(8, 18), SW, cz + rr(10, 18), rr(0, 6), 1.4); } }
   // interaction spot in front of the main door
   const pos = new THREE.Vector3(cx + 8, SW, Math.min(fz1 - 1.5, z0 + d + 2));
@@ -3305,6 +3330,12 @@ function assignServices() {
   for (const d of doors) if (!d.service && TYPEK[d.type] && !d.unit && !d.village) { if (!swapBuilding(d, TYPEK[d.type])) d.type = 'appart'; }
   { const c = {}; for (const d of doors) { const k = d.service || d.type; c[k] = (c[k] || 0) + 1; } console.log('DESIG count ' + JSON.stringify(c)); }
   for (const d of doors) if (d.service === 'cafe' || (d.type === 'resto' && !d.service)) buildTerrace(d);
+  // street props of the user's 'Other' pack at the shop doors: awning over the door, menu board beside it; flower boxes at some flat entrances
+  { const AW = Object.keys(proto).filter(n => /^Awning_\d_[A-O]$/.test(n)), CB = Object.keys(proto).filter(n => /^CafeBoard_/.test(n)), FP = Object.keys(proto).filter(n => /^FlowerPlacet_5_2_/.test(n));
+    for (const d of doors) { if (d.unit || d.village) continue; const ox = d.out[0], oz = d.out[1], rot = Math.atan2(-oz, ox), px = -oz, pz = ox;
+      if ((d.type === 'resto' || d.type === 'epicerie' || d.service === 'cafe' || d.service === 'pharmacie' || d.service === 'supermarche') && AW.length) put(AW[d.id % AW.length], d.x - ox * 0.7, SW + Math.max(1.9, Math.min(2.4, (d.bld ? d.bld.h : 10) - 1.3)), d.z - oz * 0.7, rot + Math.PI);
+      if ((d.service === 'cafe' || d.type === 'resto') && CB.length) put(CB[d.id % CB.length], d.x + ox * 0.6 + px * 1.6, SW, d.z + oz * 0.6 + pz * 1.6, rot);
+      if (d.type === 'appart' && FP.length && d.id % 3 === 0) for (const s of [-1.6, 1.6]) put(FP[(d.id + (s > 0 ? 1 : 0)) % FP.length], d.x - ox * 0.2 + px * s, SW, d.z - oz * 0.2 + pz * s, rot); } }
   for (const d of doors) {
     const s = d.service ? SERVICES[d.service] : null;
     if (s) { const px = d.x + d.out[0] * 1.2 + d.out[1] * 2.0, pz = d.z + d.out[1] * 1.2 - d.out[0] * 2.0;
