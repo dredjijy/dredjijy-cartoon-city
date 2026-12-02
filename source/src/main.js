@@ -4124,7 +4124,8 @@ function ecoTick() {
   const E = ecoState(), now = Math.floor(gameNow()); if (E.last < 0) E.last = now; const dm = now - E.last; if (dm <= 0) return; E.last = now;
   ECO.pnjTick(E.pnj, Math.min(dm, 1440));
   const co = myCompany(); if (!co) return;
-  for (const ev of ECO.refreshOrders(co, now)) if (ev.type === 'fail') phoneNotify('🏭 ' + co.name, 'Commande échouée (délai dépassé) : ' + ev.o.client + ' · réputation ' + co.rep + '/3');
+  for (const ev of ECO.refreshOrders(co, now)) if (ev.type === 'fail') phoneNotify('🏭 ' + co.name, 'Commande échouée (délai dépassé) : ' + ev.o.client + ' · réputation ' + co.rep + '/3' + (co.rep === ECO.REP_MIN ? ' — attention, une commande ratée de plus et tu perds ton usine' : ''));
+  if (checkRepLoss(co)) return;
   for (const ev of ECO.tickProduction(co, dm)) {
     if (ev.type === 'done') phoneNotify('🏭 ' + co.name, ev.n + ' × ' + ECO.itemName(ev.pid) + ' fabriqué' + (ev.n > 1 ? 's' : ''));
     if (ev.type === 'stop') phoneNotify('🏭 ' + co.name, 'Fabrication automatique arrêtée : ' + ev.why);
@@ -4133,6 +4134,7 @@ function ecoTick() {
   if (FAC.open) facRender();
 }
 const myCompany = () => ecoState().companies[playerId()] || null;
+function checkRepLoss(co) { if (!co || !ECO.repLost(co)) return false; ECO.loseCompany(ecoState().companies, playerId()); phoneNotify('🏭 ' + co.name, 'Réputation trop basse : tu as perdu ton usine (stocks et trésorerie saisis).'); banner('🏭 Usine perdue : réputation trop basse', 3000); if (FAC.open) facRender(); return true; }
 // ---- factory management (GDD §17.6 / §17.8): no interior, the factory door opens this screen. Tabs: Production, Stocks, Livraisons, Ventes, Commandes, Employés
 const FAC = { open: false, tab: 'production', qty: 1, pick: null };
 function openFactory() { FAC.open = true; UI.open = true; keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); let el = document.getElementById('usine'); if (!el) { el = document.createElement('div'); el.id = 'usine'; document.body.append(el); } el.style.display = 'flex'; facRender(); }
@@ -4184,7 +4186,7 @@ function facRender() {
     h += '<div class="uq" style="margin-top:8px">Quantité : ' + [1, 5, 10, 50].map(v => '<button data-qty="' + v + '" class="' + (FAC.qty === v ? 'on' : '') + '">×' + v + '</button>').join('') + '</div>';
   } else if (FAC.tab === 'commandes') {
     const now = Math.floor(gameNow()), os = (co.orders || []).slice().sort((a, b) => ['acceptée', 'offre'].indexOf(b.state) - ['acceptée', 'offre'].indexOf(a.state));
-    h += '<p class="ux">Réputation : ' + '★'.repeat(co.rep || 0) + '☆'.repeat(ECO.REP_MAX - (co.rep || 0)) + ' · CA des commandes : ' + Math.round(co.ordersRevenue || 0).toLocaleString('fr-FR') + ' $</p><table class="ue"><tr><td><b>Client / destination</b></td><td><b>Produit</b></td><td><b>Qté</b></td><td><b>Montant</b></td><td><b>Délai</b></td><td><b>État</b></td><td></td></tr>';
+    h += '<p class="ux">Réputation : ' + '★'.repeat(co.rep ?? 2) + '☆'.repeat(ECO.REP_MAX - (co.rep ?? 2)) + ' (sous ' + ECO.REP_MIN + ' ★ tu perds ton usine)' + ' · CA des commandes : ' + Math.round(co.ordersRevenue || 0).toLocaleString('fr-FR') + ' $</p><table class="ue"><tr><td><b>Client / destination</b></td><td><b>Produit</b></td><td><b>Qté</b></td><td><b>Montant</b></td><td><b>Délai</b></td><td><b>État</b></td><td></td></tr>';
     for (const o of os) { const st = co.stockProd[o.pid] || 0;
       h += '<tr><td>' + esc(o.client) + '</td><td>' + ECO.itemName(o.pid) + '</td><td>' + o.qty + (o.state === 'acceptée' ? ' (stock ' + st + ')' : '') + '</td><td>' + o.amount.toLocaleString('fr-FR') + ' $</td><td>' + (['offre', 'acceptée'].includes(o.state) ? fmtMin(o.deadline - now) : '—') + '</td><td>' + o.state + '</td><td>' +
         (o.state === 'offre' ? '<button data-ord="' + o.id + '|accept">Accepter</button><button data-ord="' + o.id + '|refuse">Refuser</button>' : o.state === 'acceptée' ? '<button data-ord="' + o.id + '|deliver" ' + (st >= o.qty ? '' : 'disabled') + '>Livrer</button><button data-ord="' + o.id + '|abandon">Abandonner</button>' : '') + '</td></tr>'; }
@@ -4210,7 +4212,7 @@ function bindFac(el) {
   el.querySelectorAll('[data-fire]').forEach(b => b.onclick = () => { ECO.fire(co, b.dataset.fire); facRender(); });
   el.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => { const [id, pnj] = b.dataset.buy.split('|'); const o = ECO.buyOffers().find(x => x.id === id && (x.pnj || '') === pnj); say2(ECO.buy(co, o, FAC.qty, ecoState().pnj)); });
   el.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => { const [id, d] = b.dataset.sell.split('|'); const r = ECO.sell(co, id, Math.min(FAC.qty, co.stockProd[id] || 0), d, GT.day); if (r.ok) banner('💰 +' + r.gain + ' $ (trésorerie)', 1200); say2(r); });
-  el.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => { const [id, a] = b.dataset.ord.split('|'); if (a === 'deliver') { const r = ECO.completeOrder(co, id, Math.floor(gameNow())); if (r.ok) banner('✅ Commande livrée : +' + r.amount + ' $', 1600); say2(r); } else say2(ECO.orderAction(co, id, a)); });
+  el.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => { const [id, a] = b.dataset.ord.split('|'); if (a === 'deliver') { const r = ECO.completeOrder(co, id, Math.floor(gameNow())); if (r.ok) banner('✅ Commande livrée : +' + r.amount + ' $', 1600); say2(r); } else { const r = ECO.orderAction(co, id, a); if (!checkRepLoss(co)) say2(r); } });
 }
 const playerId = () => (typeof sbUser !== 'undefined' && sbUser && sbUser.id) || 'local';
 window.ECO = ECO; window.ecoState = ecoState;

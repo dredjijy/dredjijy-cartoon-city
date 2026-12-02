@@ -145,7 +145,7 @@ export function usersOf(id) {
 // ---- entreprises des joueurs : une seule par joueur (GDD §1)
 export function newCompany(ownerId, name, factory) {
   if (!FACTORIES[factory]) throw new Error('Type d’usine inconnu');
-  return { id: 'co_' + ownerId, owner: ownerId, name, factory, cash: 0, stockRaw: {}, stockProd: {}, production: null, created: Date.now() };
+  return { id: 'co_' + ownerId, owner: ownerId, name, factory, rep: REP_START, cash: 0, stockRaw: {}, stockProd: {}, production: null, created: Date.now() };
 }
 export function createCompany(registry, ownerId, name, factory) {
   if (registry[ownerId]) throw new Error('Une seule entreprise par joueur');
@@ -295,18 +295,22 @@ const CLIENTS = {
   automobile: ['Concession auto', 'Agence de taxis', 'Dépôt de livraison', 'Mairie (véhicules de service)'],
 };
 export const REP_MAX = 3;
+// réputation de l'usine : une nouvelle entreprise démarre à 2 ; si elle tombe sous le seuil (1), le joueur perd son usine
+export const REP_START = 2, REP_MIN = 1;
+export const repLost = (co) => (co.rep ?? REP_START) < REP_MIN;
+const repDown = (co) => { co.rep = Math.max(0, (co.rep ?? REP_START) - 1); };
 let ORDER_SEQ = 0;
 export function newOrder(co, nowMin, rnd = Math.random) {
   const pids = companyProducts(co), pid = pids[Math.floor(rnd() * pids.length)], P = PRODUCTS[pid];
   const big = P.price > 5000; const qty = big ? 1 + Math.floor(rnd() * 2) : Math.max(5, Math.round((20 + rnd() * 180) * 30 / Math.max(10, P.price)));
-  const rep = co.rep || 0, amount = Math.round(P.price * qty * (1.15 + rnd() * 0.25 + rep * 0.05));
+  const rep = co.rep ?? REP_START, amount = Math.round(P.price * qty * (1.15 + rnd() * 0.25 + rep * 0.05));
   const deadline = nowMin + Math.round(P.minutes * qty * 1.6 + 240 + rnd() * 600);
   const cl = CLIENTS[co.factory]; const client = cl[Math.floor(rnd() * cl.length)];
   return { id: 'o' + nowMin.toString(36) + '_' + (++ORDER_SEQ) + Math.floor(rnd() * 1e6).toString(36), client, pid, qty, amount, deadline, dest: client, state: 'offre' };
 }
 export function refreshOrders(co, nowMin, rnd = Math.random) { // garde jusqu'à 4 offres ; les commandes acceptées dépassées échouent
   co.orders = co.orders || []; const ev = [];
-  for (const o of co.orders) if (o.state === 'acceptée' && nowMin > o.deadline) { o.state = 'échouée'; co.rep = Math.max(0, (co.rep || 0) - 1); ev.push({ type: 'fail', o }); }
+  for (const o of co.orders) if (o.state === 'acceptée' && nowMin > o.deadline) { o.state = 'échouée'; repDown(co); ev.push({ type: 'fail', o }); }
   co.orders = co.orders.filter(o => !(o.state === 'offre' && nowMin > o.deadline - 120));
   while (co.orders.filter(o => o.state === 'offre').length < 4) co.orders.push(newOrder(co, nowMin, rnd));
   const done = co.orders.filter(o => ['livrée', 'échouée', 'refusée', 'abandonnée'].includes(o.state)); if (done.length > 12) co.orders = co.orders.filter(o => !done.slice(0, done.length - 12).includes(o));
@@ -316,7 +320,7 @@ export function orderAction(co, id, act) {
   const o = (co.orders || []).find(o => o.id === id); if (!o) return { ok: false, why: 'Commande introuvable' };
   if (act === 'accept' && o.state === 'offre') { o.state = 'acceptée'; return { ok: true }; }
   if (act === 'refuse' && o.state === 'offre') { o.state = 'refusée'; return { ok: true }; }
-  if (act === 'abandon' && o.state === 'acceptée') { o.state = 'abandonnée'; co.rep = Math.max(0, (co.rep || 0) - 1); return { ok: true }; }
+  if (act === 'abandon' && o.state === 'acceptée') { o.state = 'abandonnée'; repDown(co); return { ok: true, lost: repLost(co) }; }
   return { ok: false, why: 'Action impossible' };
 }
 // livraison réussie (les modes de livraison arrivent en phase 5) : stock retiré, paiement, réputation +1
@@ -325,6 +329,9 @@ export function completeOrder(co, id, nowMin) {
   if (nowMin > o.deadline) return { ok: false, why: 'Délai dépassé' };
   if ((co.stockProd[o.pid] || 0) < o.qty) return { ok: false, why: 'Stock insuffisant : ' + (co.stockProd[o.pid] || 0) + ' / ' + o.qty };
   co.stockProd[o.pid] -= o.qty; if (!co.stockProd[o.pid]) delete co.stockProd[o.pid];
-  co.cash += o.amount; co.revenue = (co.revenue || 0) + o.amount; co.ordersRevenue = (co.ordersRevenue || 0) + o.amount; o.state = 'livrée'; co.rep = Math.min(REP_MAX, (co.rep || 0) + 1);
+  co.cash += o.amount; co.revenue = (co.revenue || 0) + o.amount; co.ordersRevenue = (co.ordersRevenue || 0) + o.amount; o.state = 'livrée'; co.rep = Math.min(REP_MAX, (co.rep ?? REP_START) + 1);
   return { ok: true, amount: o.amount };
 }
+
+// retire l'usine au joueur (réputation sous le seuil) : l'entreprise et ses stocks sont supprimés
+export function loseCompany(registry, ownerId) { const co = registry[ownerId]; if (!co) return null; delete registry[ownerId]; return co; }
