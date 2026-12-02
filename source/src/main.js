@@ -4124,6 +4124,7 @@ function ecoTick() {
   const E = ecoState(), now = Math.floor(gameNow()); if (E.last < 0) E.last = now; const dm = now - E.last; if (dm <= 0) return; E.last = now;
   ECO.pnjTick(E.pnj, Math.min(dm, 1440));
   const co = myCompany(); if (!co) return;
+  for (const ev of ECO.refreshOrders(co, now)) if (ev.type === 'fail') phoneNotify('🏭 ' + co.name, 'Commande échouée (délai dépassé) : ' + ev.o.client + ' · réputation ' + co.rep + '/3');
   for (const ev of ECO.tickProduction(co, dm)) {
     if (ev.type === 'done') phoneNotify('🏭 ' + co.name, ev.n + ' × ' + ECO.itemName(ev.pid) + ' fabriqué' + (ev.n > 1 ? 's' : ''));
     if (ev.type === 'stop') phoneNotify('🏭 ' + co.name, 'Fabrication automatique arrêtée : ' + ev.why);
@@ -4142,8 +4143,8 @@ function facRender() {
   const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let h = '<div class="uh"><b>🏭 ' + (co ? esc(co.name) + ' · ' + ECO.FACTORIES[co.factory].n : 'Créer mon entreprise') + '</b><button data-x="close">✕</button></div>';
   if (!co) {
-    h += '<p class="ux">Une seule entreprise par joueur. Choisis ton secteur : tu fabriqueras ces 7 produits.</p><input id="ucoName" maxlength="28" placeholder="Nom de l’entreprise" value="' + esc((L.name || 'Mon') + ' Industries') + '"><div class="ug">';
-    for (const [k, f] of Object.entries(ECO.FACTORIES)) h += '<button class="uc" data-create="' + k + '"><b>' + f.n + '</b><small>' + f.products.map(p => p[1]).join(' · ') + '</small></button>';
+    h += '<p class="ux">Une seule entreprise par joueur. Choisis ton secteur : tu fabriqueras ces 7 produits. Prix payé depuis ta banque (' + L.bank + ' $).</p><input id="ucoName" maxlength="28" placeholder="Nom de l’entreprise" value="' + esc((L.name || 'Mon') + ' Industries') + '"><div class="ug">';
+    for (const [k, f] of Object.entries(ECO.FACTORIES)) h += '<button class="uc" data-create="' + k + '" ' + (L.bank >= ECO.FACTORY_PRICE[k] ? '' : 'disabled') + '><b>' + f.n + ' — ' + ECO.FACTORY_PRICE[k].toLocaleString('fr-FR') + ' $</b><small>' + f.products.map(p => p[1]).join(' · ') + '</small></button>';
     el.innerHTML = h + '</div>'; bindFac(el); return;
   }
   const tabs = [['production', 'Production'], ['stocks', 'Stocks'], ['livraisons', 'Livraisons'], ['ventes', 'Ventes'], ['commandes', 'Commandes'], ['employes', 'Employés']];
@@ -4163,6 +4164,9 @@ function facRender() {
   } else if (FAC.tab === 'stocks') {
     const list = (s) => Object.keys(s).length ? Object.entries(s).map(([k, v]) => '<tr><td>' + ECO.itemName(k) + '</td><td>' + (Math.round(v * 100) / 100) + '</td></tr>').join('') : '<tr><td colspan=2><i>vide</i></td></tr>';
     h += '<div class="us"><div><b>📦 Matières premières</b><table>' + list(co.stockRaw) + '</table></div><div><b>🏷️ Produits finis</b><table>' + list(co.stockProd) + '</table></div></div>';
+    const need = new Set(); for (const pid of ECO.companyProducts(co)) for (const mat of Object.keys(ECO.PRODUCTS[pid].recipe)) if (!ECO.companyProducts(co).includes(mat)) need.add(mat);
+    const offers = ECO.buyOffers().filter(o => need.has(o.id)), E2 = ecoState();
+    h += '<div class="ua"><b>🛒 Acheter des matières (' + FAC.qty + ' unités)</b><div class="uq" style="flex-wrap:wrap">' + offers.map(o => '<button data-buy="' + o.id + '|' + (o.pnj || '') + '" ' + (co.cash >= o.p * FAC.qty ? '' : 'disabled') + '>' + o.n + ' · ' + o.p + ' $<small> — ' + o.from + (o.pnj ? ' (stock ' + Math.floor(E2.pnj[o.pnj].stock[o.id]) + ')' : '') + '</small></button>').join('') + '</div><small>Produits d’autres usines : achetez-les aux autres entreprises (phase 6/7) ou fabriquez-les.</small><div class="uq">' + [1, 5, 10, 50].map(v => '<button data-qty="' + v + '" class="' + (FAC.qty === v ? 'on' : '') + '">×' + v + '</button>').join('') + '</div></div>';
     const dep = Object.entries(J.inv).filter(([k, v]) => v > 0 && ECO.RAW[k]);
     h += '<div class="ua"><b>Déposer mes ressources récoltées</b>' + (dep.length ? dep.map(([k, v]) => '<button data-dep="' + k + '">' + ECO.itemName(k) + ' × ' + v + '</button>').join('') : '<small>Aucune ressource utilisable dans ton inventaire de récolte.</small>') + '</div>';
     h += '<div class="ua"><b>💰 Trésorerie : ' + Math.round(co.cash) + ' $</b><small>Sert aux salaires et formations.</small>' + [100, 500, 2000].map(v => '<button data-cash="' + v + '" ' + (L.bank >= v ? '' : 'disabled') + '>Virer ' + v + ' $ depuis la banque</button>').join('') + '<button data-cashout="1" ' + (co.cash >= 1 ? '' : 'disabled') + '>Retirer vers la banque</button></div>';
@@ -4171,14 +4175,28 @@ function facRender() {
     h += '<p class="ux">Salaire : ' + ECO.EMPLOYEE.salaryPerDay + ' $ par jour de jeu chacun, payé sur la trésorerie (' + Math.round(co.cash) + ' $). La formation accélère la fabrication de ' + Math.round(ECO.EMPLOYEE.trainBonus * 100) + ' % par niveau.</p>';
     h += emps.length ? '<table class="ue">' + emps.map(e => '<tr><td>👷 ' + esc(e.name) + '</td><td>' + ECO.ROLES[e.role] + '</td><td>Niveau ' + e.level + '/' + ECO.EMPLOYEE.maxLevel + '</td><td>' + (e.level < ECO.EMPLOYEE.maxLevel ? '<button data-train="' + e.id + '">Former (' + ECO.EMPLOYEE.trainCost[e.level] + ' $)</button>' : '') + '<button data-fire="' + e.id + '">Renvoyer</button></td></tr>').join('') + '</table>' : '<p class="ux"><i>Aucun employé.</i></p>';
     h += '<div class="ua">' + Object.entries(ECO.ROLES).map(([k, n]) => '<button data-hire="' + k + '">➕ Recruter : ' + n + '</button>').join('') + '</div>';
-  } else h += '<p class="ux">🔒 Cet onglet arrive avec la phase ' + ({ livraisons: 5, ventes: 4, commandes: 4 }[FAC.tab]) + ' de la feuille de route.</p>';
+  } else if (FAC.tab === 'ventes') {
+    const day = GT.day; h += '<p class="ux">Chiffre d’affaires : <b>' + Math.round(co.revenue || 0).toLocaleString('fr-FR') + ' $</b> · trésorerie ' + Math.round(co.cash).toLocaleString('fr-FR') + ' $</p>';
+    const prods = Object.entries(co.stockProd).filter(([, v]) => v > 0);
+    if (!prods.length) h += '<p class="ux"><i>Aucun produit fini en stock.</i></p>';
+    for (const [id, v] of prods) { const left = ECO.shopDemand(id) - (co.sold && co.sold.day === day ? co.sold.q[id] || 0 : 0), q = Math.min(FAC.qty, v);
+      h += '<div class="ua"><b>' + ECO.itemName(id) + ' · ' + v + ' en stock</b><div class="uq">' + Object.entries(ECO.DEST).map(([k, D]) => '<button data-sell="' + id + '|' + k + '" ' + (q < 1 || (D.daily && left < q) ? 'disabled' : '') + '>' + D.n + ' : ' + q + ' × ' + (Math.round(ECO.itemPrice(id) * D.k * 100) / 100) + ' $' + (D.daily ? ' (encore ' + Math.max(0, left) + ' aujourd’hui)' : '') + '</button>').join('') + '</div></div>'; }
+    h += '<div class="uq" style="margin-top:8px">Quantité : ' + [1, 5, 10, 50].map(v => '<button data-qty="' + v + '" class="' + (FAC.qty === v ? 'on' : '') + '">×' + v + '</button>').join('') + '</div>';
+  } else if (FAC.tab === 'commandes') {
+    const now = Math.floor(gameNow()), os = (co.orders || []).slice().sort((a, b) => ['acceptée', 'offre'].indexOf(b.state) - ['acceptée', 'offre'].indexOf(a.state));
+    h += '<p class="ux">Réputation : ' + '★'.repeat(co.rep || 0) + '☆'.repeat(ECO.REP_MAX - (co.rep || 0)) + ' · CA des commandes : ' + Math.round(co.ordersRevenue || 0).toLocaleString('fr-FR') + ' $</p><table class="ue"><tr><td><b>Client / destination</b></td><td><b>Produit</b></td><td><b>Qté</b></td><td><b>Montant</b></td><td><b>Délai</b></td><td><b>État</b></td><td></td></tr>';
+    for (const o of os) { const st = co.stockProd[o.pid] || 0;
+      h += '<tr><td>' + esc(o.client) + '</td><td>' + ECO.itemName(o.pid) + '</td><td>' + o.qty + (o.state === 'acceptée' ? ' (stock ' + st + ')' : '') + '</td><td>' + o.amount.toLocaleString('fr-FR') + ' $</td><td>' + (['offre', 'acceptée'].includes(o.state) ? fmtMin(o.deadline - now) : '—') + '</td><td>' + o.state + '</td><td>' +
+        (o.state === 'offre' ? '<button data-ord="' + o.id + '|accept">Accepter</button><button data-ord="' + o.id + '|refuse">Refuser</button>' : o.state === 'acceptée' ? '<button data-ord="' + o.id + '|deliver" ' + (st >= o.qty ? '' : 'disabled') + '>Livrer</button><button data-ord="' + o.id + '|abandon">Abandonner</button>' : '') + '</td></tr>'; }
+    h += '</table>';
+  } else h += '<p class="ux">🔒 Cet onglet arrive avec la phase 5 de la feuille de route.</p>';
   el.innerHTML = h + '</div>'; bindFac(el);
 }
 const NPC_NAMES = ['Paul', 'Léa', 'Karim', 'Sofia', 'Hugo', 'Inès', 'Malik', 'Chloé', 'Yanis', 'Emma'];
 function bindFac(el) {
   const co = myCompany(), say2 = (r) => { if (r && !r.ok) banner(r.why, 1500); facRender(); };
   el.querySelectorAll('[data-x]').forEach(b => b.onclick = closeFactory);
-  el.querySelectorAll('[data-create]').forEach(b => b.onclick = () => { const n = (document.getElementById('ucoName').value || '').trim() || 'Mon entreprise'; try { ECO.createCompany(ecoState().companies, playerId(), n, b.dataset.create); banner('🏭 Entreprise créée : ' + n, 1800); } catch (e) { banner(e.message, 1500); } facRender(); });
+  el.querySelectorAll('[data-create]').forEach(b => b.onclick = () => { const n = (document.getElementById('ucoName').value || '').trim() || 'Mon entreprise', fee = ECO.FACTORY_PRICE[b.dataset.create]; if (L.bank < fee) return banner('Il faut ' + fee + ' $ en banque', 1500); try { ECO.createCompany(ecoState().companies, playerId(), n, b.dataset.create); L.bank -= fee; updateMissionHud(); banner('🏭 Entreprise créée : ' + n + ' (−' + fee + ' $)', 1800); } catch (e) { banner(e.message, 1500); } facRender(); });
   el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { FAC.tab = b.dataset.tab; facRender(); });
   el.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { FAC.pick = b.dataset.pick; facRender(); });
   el.querySelectorAll('[data-qty]').forEach(b => b.onclick = () => { FAC.qty = +b.dataset.qty; facRender(); });
@@ -4190,6 +4208,9 @@ function bindFac(el) {
   el.querySelectorAll('[data-hire]').forEach(b => b.onclick = () => { ECO.hire(co, b.dataset.hire, pick(NPC_NAMES)); facRender(); });
   el.querySelectorAll('[data-train]').forEach(b => b.onclick = () => say2(ECO.train(co, b.dataset.train)));
   el.querySelectorAll('[data-fire]').forEach(b => b.onclick = () => { ECO.fire(co, b.dataset.fire); facRender(); });
+  el.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => { const [id, pnj] = b.dataset.buy.split('|'); const o = ECO.buyOffers().find(x => x.id === id && (x.pnj || '') === pnj); say2(ECO.buy(co, o, FAC.qty, ecoState().pnj)); });
+  el.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => { const [id, d] = b.dataset.sell.split('|'); const r = ECO.sell(co, id, Math.min(FAC.qty, co.stockProd[id] || 0), d, GT.day); if (r.ok) banner('💰 +' + r.gain + ' $ (trésorerie)', 1200); say2(r); });
+  el.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => { const [id, a] = b.dataset.ord.split('|'); if (a === 'deliver') { const r = ECO.completeOrder(co, id, Math.floor(gameNow())); if (r.ok) banner('✅ Commande livrée : +' + r.amount + ' $', 1600); say2(r); } else say2(ECO.orderAction(co, id, a)); });
 }
 const playerId = () => (typeof sbUser !== 'undefined' && sbUser && sbUser.id) || 'local';
 window.ECO = ECO; window.ecoState = ecoState;
@@ -5811,13 +5832,16 @@ function start() {
         const a = ECO.canMake(co, 'acier', 2).ok; ECO.addStock(co, 'acier', 1); const b = ECO.canMake(co, 'plaque_metal', 1).ok; const s0 = JSON.stringify(E.pnj.raffinerie.stock);
         console.log('ECO check=' + JSON.stringify(ECO.selfCheck()) + ' canAcier=' + a + ' ownAcierToPlaque=' + b + ' pnj=' + Object.keys(E.pnj).join(',') + ' raff=' + s0);
       } else if (auto === 'fac') {
-        game.on = true; L.bank = 5000; J.inv = { fer: 12, pierre: 6 }; const E = ecoState(); openFactory(); document.querySelector('[data-create="metal"]').click();
+        game.on = true; L.bank = 9000; J.inv = { fer: 12, pierre: 6 }; const E = ecoState(); openFactory(); document.querySelector('[data-create="metal"]').click();
         FAC.tab = 'stocks'; facRender(); document.querySelector('[data-dep="fer"]').click(); document.querySelector('[data-dep="pierre"]').click(); document.querySelector('[data-cash="500"]').click();
         FAC.tab = 'employes'; facRender(); document.querySelector('[data-hire="fabrication"]').click();
         FAC.tab = 'production'; FAC.pick = 'acier'; FAC.qty = 1; facRender(); document.querySelector('[data-make]').click();
         const co = myCompany(); const a1 = !!co.production; E.last -= 0; GT.min += 20; ecoTick(); const made = co.stockProd.acier || 0;
         FAC.pick = 'acier'; FAC.qty = 1; facRender(); document.querySelector('[data-auto="on"]').click(); GT.min += 200; ecoTick();
         console.log('FAC created=' + !!co + ' started=' + a1 + ' made1=' + made + ' afterAuto=' + JSON.stringify(co.stockProd) + ' raw=' + JSON.stringify(co.stockRaw) + ' auto=' + JSON.stringify(co.auto) + ' cash=' + co.cash);
+        ECO.refreshOrders(co, Math.floor(gameNow())); const o = co.orders[0]; ECO.orderAction(co, o.id, 'accept'); const cash0 = co.cash; co.stockProd[o.pid] = (co.stockProd[o.pid] || 0) + o.qty; const r = ECO.completeOrder(co, o.id, Math.floor(gameNow()));
+        const bo = ECO.buyOffers().find(x => x.id === 'fer'); const b = ECO.buy(co, bo, 5, E.pnj); const s = ECO.sell(co, 'acier', 2, 'magasins', GT.day);
+        console.log('FAC4 order=' + r.ok + ' +' + r.amount + ' rep=' + co.rep + ' buy=' + b.ok + ' sell=' + s.ok + ' gain=' + s.gain + ' cash=' + co.cash + ' bank=' + L.bank);
         FAC.tab = Q.get('tab') || 'production'; facRender();
       } else if (auto === 'utilnet') {
         const d = doors.find(d => d.type === 'appart' && !d.service); setHome(d, true); L.bank = 100; L.eau = L.elec = false; game.on = true; togglePhone(true); phoneGo('internet');

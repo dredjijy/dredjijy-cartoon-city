@@ -248,3 +248,83 @@ export function paySalaries(co, days) { // renvoie le montant payé ; si la tré
   const due = n * EMPLOYEE.salaryPerDay * days; const paid = Math.min(due, Math.max(0, co.cash)); co.cash -= paid;
   if (paid < due && co.auto) co.auto.on = false; return { paid, short: paid < due };
 }
+
+// =====================================================================
+// Création d'entreprise : prix selon l'usine (les plus rentables coûtent plus cher)
+// =====================================================================
+export const FACTORY_PRICE = { agro: 1500, scierie: 1500, construction: 3000, chimie: 3000, metal: 3000, mobilier: 5000, electronique: 5000, automobile: 15000 };
+
+// =====================================================================
+// Phase 4 — commerce, ventes et commandes (GDD §17.3, §17.8.1, §17.11, §15.3 réputation)
+// =====================================================================
+// Achats : matières premières au marché (stock numérique), produits des grandes entreprises PNJ
+export const BUY_MARKUP = 1.25;
+export function buyOffers() {
+  const r = Object.entries(RAW).map(([id, x]) => ({ id, n: x.n, p: Math.round(x.p * BUY_MARKUP * 100) / 100, from: 'Marché des matières premières' }));
+  for (const [k, c] of Object.entries(PNJ_COMPANIES)) for (const [id, s] of Object.entries(c.sells)) r.push({ id, n: s.n, p: s.p, from: c.n, pnj: k });
+  return r;
+}
+export function buy(co, offer, n, pnjState) {
+  const cost = Math.round(offer.p * n * 100) / 100; if (co.cash < cost) return { ok: false, why: 'Trésorerie insuffisante (' + cost + ' $)' };
+  if (offer.pnj) { const s = pnjState[offer.pnj]; if ((s.stock[offer.id] || 0) < n) return { ok: false, why: 'Stock insuffisant chez ' + offer.from }; s.stock[offer.id] -= n; }
+  co.cash -= cost; co.stockRaw[offer.id] = (co.stockRaw[offer.id] || 0) + n; co.spent = (co.spent || 0) + cost; return { ok: true, cost };
+}
+// Ventes : destinations prévues par le GDD, prix selon la destination ; les magasins ont une demande limitée par jour
+export const DEST = {
+  magasins: { n: 'Magasins de la ville', k: 1.0, daily: true },
+  usines: { n: 'Autres usines', k: 0.95 },
+  pnj: { n: 'Grandes entreprises PNJ', k: 0.85 },
+};
+export const shopDemand = (id) => Math.max(2, Math.round(3000 / (itemPrice(id) || 1)));
+export function sell(co, id, n, dest, day) {
+  if ((co.stockProd[id] || 0) < n) return { ok: false, why: 'Stock insuffisant' };
+  const D = DEST[dest]; if (!D) return { ok: false, why: 'Destination inconnue' };
+  if (D.daily) { co.sold = co.sold && co.sold.day === day ? co.sold : { day, q: {} }; const left = shopDemand(id) - (co.sold.q[id] || 0); if (left < n) return { ok: false, why: 'Les magasins n’achètent plus que ' + Math.max(0, left) + ' aujourd’hui' }; co.sold.q[id] = (co.sold.q[id] || 0) + n; }
+  const gain = Math.round(itemPrice(id) * D.k * n * 100) / 100; co.stockProd[id] -= n; if (!co.stockProd[id]) delete co.stockProd[id];
+  co.cash += gain; co.revenue = (co.revenue || 0) + gain; return { ok: true, gain };
+}
+// Commandes PNJ : client, produit, quantité, montant, délai, destination. Accepter / refuser / abandonner. Réputation 0 à 3.
+const CLIENTS = {
+  agro: ['Restaurant de la ville', 'Supermarché', 'Café / Bar', 'Hôtel'],
+  scierie: ['Usine de mobilier', 'Chantier de la ville', 'Entrepôt logistique'],
+  mobilier: ['Magasin de meubles', 'Hôtel', 'Usine d’assemblage automobile'],
+  metal: ['Usine d’assemblage automobile', 'Chantier de la ville', 'Garage'],
+  construction: ['Chantier de la ville', 'Mairie (travaux publics)', 'Agence immobilière'],
+  chimie: ['Supermarché', 'Station-service', 'Garage'],
+  electronique: ['Supermarché', 'Bureaux', 'Concession auto'],
+  automobile: ['Concession auto', 'Agence de taxis', 'Dépôt de livraison', 'Mairie (véhicules de service)'],
+};
+export const REP_MAX = 3;
+let ORDER_SEQ = 0;
+export function newOrder(co, nowMin, rnd = Math.random) {
+  const pids = companyProducts(co), pid = pids[Math.floor(rnd() * pids.length)], P = PRODUCTS[pid];
+  const big = P.price > 5000; const qty = big ? 1 + Math.floor(rnd() * 2) : Math.max(5, Math.round((20 + rnd() * 180) * 30 / Math.max(10, P.price)));
+  const rep = co.rep || 0, amount = Math.round(P.price * qty * (1.15 + rnd() * 0.25 + rep * 0.05));
+  const deadline = nowMin + Math.round(P.minutes * qty * 1.6 + 240 + rnd() * 600);
+  const cl = CLIENTS[co.factory]; const client = cl[Math.floor(rnd() * cl.length)];
+  return { id: 'o' + nowMin.toString(36) + '_' + (++ORDER_SEQ) + Math.floor(rnd() * 1e6).toString(36), client, pid, qty, amount, deadline, dest: client, state: 'offre' };
+}
+export function refreshOrders(co, nowMin, rnd = Math.random) { // garde jusqu'à 4 offres ; les commandes acceptées dépassées échouent
+  co.orders = co.orders || []; const ev = [];
+  for (const o of co.orders) if (o.state === 'acceptée' && nowMin > o.deadline) { o.state = 'échouée'; co.rep = Math.max(0, (co.rep || 0) - 1); ev.push({ type: 'fail', o }); }
+  co.orders = co.orders.filter(o => !(o.state === 'offre' && nowMin > o.deadline - 120));
+  while (co.orders.filter(o => o.state === 'offre').length < 4) co.orders.push(newOrder(co, nowMin, rnd));
+  const done = co.orders.filter(o => ['livrée', 'échouée', 'refusée', 'abandonnée'].includes(o.state)); if (done.length > 12) co.orders = co.orders.filter(o => !done.slice(0, done.length - 12).includes(o));
+  return ev;
+}
+export function orderAction(co, id, act) {
+  const o = (co.orders || []).find(o => o.id === id); if (!o) return { ok: false, why: 'Commande introuvable' };
+  if (act === 'accept' && o.state === 'offre') { o.state = 'acceptée'; return { ok: true }; }
+  if (act === 'refuse' && o.state === 'offre') { o.state = 'refusée'; return { ok: true }; }
+  if (act === 'abandon' && o.state === 'acceptée') { o.state = 'abandonnée'; co.rep = Math.max(0, (co.rep || 0) - 1); return { ok: true }; }
+  return { ok: false, why: 'Action impossible' };
+}
+// livraison réussie (les modes de livraison arrivent en phase 5) : stock retiré, paiement, réputation +1
+export function completeOrder(co, id, nowMin) {
+  const o = (co.orders || []).find(o => o.id === id); if (!o || o.state !== 'acceptée') return { ok: false, why: 'Commande non acceptée' };
+  if (nowMin > o.deadline) return { ok: false, why: 'Délai dépassé' };
+  if ((co.stockProd[o.pid] || 0) < o.qty) return { ok: false, why: 'Stock insuffisant : ' + (co.stockProd[o.pid] || 0) + ' / ' + o.qty };
+  co.stockProd[o.pid] -= o.qty; if (!co.stockProd[o.pid]) delete co.stockProd[o.pid];
+  co.cash += o.amount; co.revenue = (co.revenue || 0) + o.amount; co.ordersRevenue = (co.ordersRevenue || 0) + o.amount; o.state = 'livrée'; co.rep = Math.min(REP_MAX, (co.rep || 0) + 1);
+  return { ok: true, amount: o.amount };
+}
