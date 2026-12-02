@@ -84,13 +84,13 @@ export const FACTORIES = {
     ['composant', 'Composants électroniques', { cuivre: 2, granule: 1 }],
     ['equip_auto', 'Équipements électroniques automobiles', { composant: 2, granule: 1 }] ] },
   automobile: { n: 'Usine automobile', products: [
-    ['voiture', 'Voitures', { plaque_metal: 6, piece_meca: 4, pneu: 4, siege_voiture: 2, equip_auto: 1, verre: 2 }],
-    ['utilitaire', 'Utilitaires', { plaque_metal: 8, piece_meca: 5, pneu: 4, siege_voiture: 2, equip_auto: 1, verre: 2 }],
-    ['camionnette', 'Camionnettes', { plaque_metal: 7, piece_meca: 5, pneu: 4, siege_voiture: 2, equip_auto: 1, verre: 2 }],
-    ['camion', 'Camions', { plaque_metal: 12, piece_meca: 8, pneu: 6, siege_voiture: 2, equip_auto: 1, verre: 3 }],
-    ['tracteur_routier', 'Tracteurs routiers', { plaque_metal: 14, piece_meca: 10, pneu: 10, siege_voiture: 2, equip_auto: 1, verre: 3 }],
-    ['bus', 'Bus', { plaque_metal: 16, piece_meca: 10, pneu: 6, siege_voiture: 20, equip_auto: 2, verre: 8 }],
-    ['vehicule_service', 'Véhicules de service', { plaque_metal: 8, piece_meca: 5, pneu: 4, siege_voiture: 2, equip_auto: 2, verre: 2 }] ] },
+    ['voiture', 'Voitures', { plaque_metal: 12, piece_meca: 8, pneu: 8, siege_voiture: 4, equip_auto: 2, verre: 4 }],
+    ['utilitaire', 'Utilitaires', { plaque_metal: 16, piece_meca: 10, pneu: 8, siege_voiture: 4, equip_auto: 2, verre: 4 }],
+    ['camionnette', 'Camionnettes', { plaque_metal: 14, piece_meca: 10, pneu: 8, siege_voiture: 4, equip_auto: 2, verre: 4 }],
+    ['camion', 'Camions', { plaque_metal: 24, piece_meca: 16, pneu: 12, siege_voiture: 4, equip_auto: 2, verre: 6 }],
+    ['tracteur_routier', 'Tracteurs routiers', { plaque_metal: 28, piece_meca: 20, pneu: 20, siege_voiture: 4, equip_auto: 2, verre: 6 }],
+    ['bus', 'Bus', { plaque_metal: 32, piece_meca: 20, pneu: 12, siege_voiture: 40, equip_auto: 4, verre: 16 }],
+    ['vehicule_service', 'Véhicules de service', { plaque_metal: 16, piece_meca: 10, pneu: 8, siege_voiture: 4, equip_auto: 4, verre: 4 }] ] },
 };
 
 // ---- grandes entreprises industrielles PNJ (GDD §17.2 : les 4 nommées, rien d'autre).
@@ -104,10 +104,11 @@ export const PNJ_COMPANIES = {
 
 // ---- catalogue complet calculé : produit -> { n, factory, recipe, price, minutes }
 // Prix = coût des matières x 1,35 + main-d'œuvre (0,10 $ par minute de jeu de fabrication), arrondi.
-// Durée (minutes de jeu par unité) = 4 + 2 x nombre d'unités de matière consommées (gros véhicules plafonnés à 6 h).
+// Durée (minutes de jeu par unité) = 4 + 2 x unités de matière, puis allongée pour que le bénéfice ne dépasse pas 8 $ par minute de jeu (les produits très rentables sont beaucoup plus longs).
+// Véhicules : recettes doublées (pièces plus difficiles à réunir).
 export const PRODUCTS = {};
 export const DEALER_PRICE = { voiture: 16000, utilitaire: 20000, camionnette: 18000, camion: 102500, tracteur_routier: 120000, bus: 140000, vehicule_service: 62500 };
-const MARGIN = 1.35, LABOUR = 0.10;
+const MARGIN = 1.35, LABOUR = 0.10, MAX_PROFIT_MIN = 8;
 function basePrice(id) {
   if (RAW[id]) return RAW[id].p;
   if (PRODUCTS[id]) return PRODUCTS[id].price;
@@ -119,13 +120,15 @@ function basePrice(id) {
   let left = all.slice(), guard = 0;
   while (left.length && guard++ < 20) left = left.filter(p => {
     let cost = 0, units = 0; for (const [m, q] of Object.entries(p.recipe)) { const b = basePrice(m); if (b === null) return true; cost += b * q; units += q; }
-    const minutes = Math.min(360, 4 + 2 * units);
+    const minutes = Math.min(360, 4 + 2 * Math.min(units, 40));
     PRODUCTS[p.id] = { n: p.n, factory: p.factory, recipe: p.recipe, minutes, price: Math.round((cost * MARGIN + minutes * LABOUR) * 100) / 100 };
     return false;
   });
   if (left.length) throw new Error('Recettes sans prix : ' + left.map(p => p.id).join(', '));
   // vehicles are sold at dealership prices (same ranges as the car dealership: car 6 000-26 000 $, truck 45 000-160 000 $, emergency 35 000-90 000 $)
   for (const [id, p] of Object.entries(DEALER_PRICE)) PRODUCTS[id].price = p;
+  // balance: the more profitable a product, the longer it takes to make — profit capped at MAX_PROFIT_MIN $ per game minute
+  for (const p of Object.values(PRODUCTS)) { let cost = 0; for (const [m, q] of Object.entries(p.recipe)) cost += basePrice(m) * q; p.minutes = Math.max(p.minutes, Math.round((p.price - cost) / MAX_PROFIT_MIN)); }
   for (const c of Object.values(PNJ_COMPANIES)) for (const id of Object.keys(c.sells)) if (!c.sells[id]) c.sells[id] = { n: PRODUCTS[id].n, p: PRODUCTS[id].price };
 })();
 
