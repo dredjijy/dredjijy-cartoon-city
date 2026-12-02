@@ -915,12 +915,16 @@ const yards = [];
 function privateYard(cx, cz, gx, access, label) {
   const lot = { x: cx, z: cz, priv: true, access, label }; yards.push(lot);
   makeGate(cx + gx - 3.3, cz + 19.2, Math.PI / 2, lot); makeGate(cx + gx + 3.3, cz + 19.2, -Math.PI / 2, lot);
-  const FN = pickExisting(['Fence_1_D_1', 'Fence_1_E_1', 'Fence_1_B_1']) || 'WallFence_1_1_A';
-  const fpan = (x, z, r) => { put._raw = 1; put(FN, x, SW, z, r); put._raw = 0; const h = r ? [1, 0.12] : [0.12, 1]; propCols.push([x - h[0], z - h[1], x + h[0], z + h[1]]); };
-  const run = (a, b, f) => { const n = Math.max(1, Math.round((b - a) / 2)), s = (b - a) / n; for (let k = 0; k < n; k++) f(a + s * (k + 0.5)); };
-  for (const sx of [-1, 1]) run(-20, 20, z => fpan(cx + sx * 19.9, cz + z, 0));          // west / east sides
-  run(-20, 20, x => fpan(cx + x, cz - 19.9, Math.PI / 2));                                  // back
-  run(-20, gx - 3.6, x => fpan(cx + x, cz + 19.9, Math.PI / 2)); run(gx + 3.6, 20, x => fpan(cx + x, cz + 19.9, Math.PI / 2)); // front, gap for the barrier
+  // chain-link fence with barbed wire (user pack), scaled to 2.6 m high; panels run along X in the model
+  const CHAIN = proto.FN_Barbed ? 'FN_Barbed' : null, sc = CHAIN ? 2.6 / proto.FN_Barbed.bb.max.y : 1, plen = CHAIN ? (proto.FN_Barbed.bb.max.x - proto.FN_Barbed.bb.min.x) * sc : 2;
+  const FN = CHAIN || pickExisting(['Fence_1_D_1', 'Fence_1_E_1', 'Fence_1_B_1']) || 'WallFence_1_1_A';
+  const fpan = (x, z, alongZ) => { put._raw = 1; if (CHAIN) put(FN, x, SW, z, alongZ ? Math.PI / 2 : 0, sc); else put(FN, x, SW, z, alongZ ? 0 : Math.PI / 2); put._raw = 0; const h = alongZ ? [0.12, plen / 2] : [plen / 2, 0.12]; propCols.push([x - h[0], z - h[1], x + h[0], z + h[1]]); };
+  const run = (a, b, f) => { const n = Math.max(1, Math.round((b - a) / plen)), s = (b - a) / n; for (let k = 0; k < n; k++) f(a + s * (k + 0.5)); };
+  for (const sx of [-1, 1]) run(-20, 20, z => fpan(cx + sx * 19.9, cz + z, true));         // west / east sides
+  run(-20, 20, x => fpan(cx + x, cz - 19.9, false));                                        // back
+  run(-20, gx - 3.6, x => fpan(cx + x, cz + 19.9, false)); run(gx + 3.6, 20, x => fpan(cx + x, cz + 19.9, false)); // front, gap for the barrier
+  // roadside barriers (user pack) with chevrons on each side of the entrance
+  if (proto.RB_Barrier_Short_Left) { put._raw = 1; const bs = 1.3 / proto.RB_Barrier_Short_Left.bb.max.y; put('RB_Barrier_Short_Left', cx + gx - 4.8, SW, cz + 20.6, 0, bs); put('RB_Barrier_Short_Left', cx + gx + 4.8, SW, cz + 20.6, 0, bs); put._raw = 0; }
   return lot;
 }
 // private warehouse yard (GDD §20.1/20.2): building at the back, private parking spots, delivery zones, fenced with a barrier
@@ -928,7 +932,8 @@ const whYards = [];
 function blockWarehouse(cx, cz, bi, bj, size) {
   NOGREEN.push([cx - 19.8, cz - 19.8, cx + 19.8, cz + 19.8]);
   blockBase(cx, cz, { interior: 'StreetTile_1_A_1' });
-  put('ParkingRoad_A_5', cx, SW - 0.3, cz + 20, 0); // fenced yard: no sidewalk trees / benches inside
+  sidewalkProps(cx, cz, bi, bj, { excl: Object.assign(busExcl(bi, bj), { S: [[-5.5, 5.5]] }), noBays: true }); // trees on the sidewalk outside the fence, never inside the yard
+  put('ParkingRoad_A_5', cx, SW - 0.3, cz + 20, 0);
   const nm = 'Building_Factory_1_A', f = footprint(nm, 0), w = f.maxx - f.minx, d = f.maxz - f.minz, x0 = cx - 19.5, z0 = cz - 19; // building in the back-left corner, the rest is truck yard
   put._raw = true; putAt(nm, x0, z0, SW, 0); put._raw = false; placed.push({ nm, x0, z0, x1: x0 + w, z1: z0 + d });
   flat(39, 38, cx, SW + 0.015, cz); // asphalt yard
@@ -1851,6 +1856,20 @@ async function loadX3() {
   const fl = new FBXLoader();
   for (const n of CR_NAMES) job.push(fl.loadAsync(BASE + 'x3/crates/' + n + '.fbx').then(o => { const b = new THREE.Box3().setFromObject(o), s = b.getSize(new THREE.Vector3()); protoFrom('CR_' + n, o, 0.6 / Math.max(s.x, s.z)); }).catch(() => console.warn('missing CR', n)));
   job.push(new MTLLoader().loadAsync(BASE + 'x3/bb/materials.mtl').then(m => { m.preload(); const ol = new OBJLoader(); ol.setMaterials(m); return ol.loadAsync(BASE + 'x3/bb/model.obj'); }).then(o => { const b = new THREE.Box3().setFromObject(o), s = b.getSize(new THREE.Vector3()); o.traverse(q => { if (q.isMesh) for (const mm of [].concat(q.material)) mm.side = THREE.DoubleSide; }); protoFrom('BB_billboard', o, 6 / Math.max(s.x, s.z)); }).catch(e => console.warn('missing billboard', e)));
+  // chain-link fences (user pack "Fence set": plain + barbed wire) and roadside barriers pack — one proto per object, one part per material
+  const objParts = (root, scale = 1) => { root.updateMatrixWorld(true); const out = {};
+    root.traverse(o => { if (!o.isMesh) return; const ms = [].concat(o.material), g = o.geometry, key = o.name || 'm';
+      for (const mm of ms) { if (mm.map) { mm.transparent = false; mm.opacity = 1; mm.alphaTest = 0.45; mm.side = THREE.DoubleSide; mm.alphaMap = null; } }
+      const groups = g.groups.length ? g.groups : [{ start: 0, count: (g.index ? g.index.count : g.attributes.position.count), materialIndex: 0 }];
+      for (const gr of groups) { let geo = g.clone(); if (!geo.index) { const n = geo.attributes.position.count, idx = new Uint32Array(n); for (let i = 0; i < n; i++) idx[i] = i; geo.setIndex(new THREE.BufferAttribute(idx, 1)); } geo.clearGroups(); geo.setIndex(new THREE.BufferAttribute(geo.index.array.slice(gr.start, gr.start + gr.count), 1));
+        const mm = ms[gr.materialIndex || 0]; (out[key] = out[key] || []).push({ geo, mat: mm.map ? keepMat(mm) : sharedMat(mm), mtx: o.matrixWorld.clone().premultiply(new THREE.Matrix4().makeScale(scale, scale, scale)) }); } });
+    return out; };
+  const regParts = (name, parts) => { const bb = new THREE.Box3(), v = new THREE.Vector3(); for (const p of parts) { const pos = p.geo.attributes.position; for (let i = 0; i < pos.count; i += 3) bb.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(p.mtx)); }
+    const T = new THREE.Matrix4().makeTranslation(0, -bb.min.y, 0); for (const p of parts) p.mtx.premultiply(T); bb.translate(new THREE.Vector3(0, -bb.min.y, 0)); proto[name] = { parts: mergeParts(parts), bb }; };
+  const loadObj = (dir, file) => new MTLLoader().setPath(BASE + dir).loadAsync(file + '.mtl').then(m => { m.preload(); return new OBJLoader().setMaterials(m).setPath(BASE + dir).loadAsync(file + '.obj'); });
+  job.push(loadObj('x3/fence/', 'fence').then(o => { const P = objParts(o); for (const [k, parts] of Object.entries(P)) regParts(/barb/i.test(k) ? 'FN_Barbed' : 'FN_Fence', parts); console.log('FENCE ' + Object.keys(P).join(',') + ' ' + (proto.FN_Barbed ? proto.FN_Barbed.bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(2)) : '')); }).catch(e => console.warn('fence', e)));
+  for (const n of ['Barrier_Long_Left', 'Barrier_Long_Right', 'Barrier_Long_Metal', 'Barrier_Short_Left', 'Barrier_Short_Right', 'Barrier_Short_Metal', 'Barrier_Double_Left', 'Barrier_Double_Right', 'Barrier_Double_Metal', 'Barrier_Double_Short_Left', 'Barrier_Double_Short_Right'])
+    job.push(loadObj('x3/barrier/', n).then(o => { const P = objParts(o); regParts('RB_' + n, Object.values(P).flat()); }).catch(e => console.warn('barrier', n, e)));
   await Promise.all(job);
 }
 // ---- modular gas station (kit on its 4 m grid); the shop door keeps the existing interior
@@ -6030,7 +6049,7 @@ function start() {
         console.log('WH ' + w.size + ' zones=' + w.zones.length + ' park=' + w.park.length + ' ' + r1 + ' comptoirBlockedWhenFull=' + blocked + ' unloadedAfterFree=' + after + ' comptoir=' + JSON.stringify(L.comptoir.store.items));
         const Y = whYards[0], g = gates.find(g => g.lot === Y.lot); const car2 = { obj: new THREE.Group(), speed: 0 }; car2.obj.position.set(g.x, SW, g.z + 2); scene.add(car2.obj); player.inCar = car2; const openOK = Y.lot.access(); delete L.wh[w.d.id]; const closedOK = !Y.lot.access();
         console.log('YARD gates=' + gates.filter(x => x.lot.priv).length + ' yards=' + yards.length + ' accessWhenRented=' + openOK + ' deniedWhenNot=' + closedOK + ' prompt=' + gatePrompt());
-        player.inCar = null; setFreeCam(true); window.PENDING = loadVeh('Truck_030').then(() => { for (const p of [...Y.bays.slice(0, 2), Y.zonesPos[0]]) { const o = makeObject('V_Truck_030'); o.position.set(p.x, SW + 0.24, p.z); o.rotation.y = 0; o.updateMatrix(); scene.add(o); } }); camera.position.set(Y.cx + 18, 40, Y.cz + 40); controls.target.set(Y.cx, 0, Y.cz); controls.update(); renderer.render(scene, camera);
+        player.inCar = null; setFreeCam(true); window.PENDING = loadVeh('Truck_030').then(() => { for (const p of [...Y.bays.slice(0, 2), Y.zonesPos[0]]) { const o = makeObject('V_Truck_030'); o.position.set(p.x, SW + 0.24, p.z); o.rotation.y = 0; o.updateMatrix(); scene.add(o); } }); camera.position.set(Y.cx + (Q.get('cx') ? +Q.get('cx') : 18), Q.get('cy') ? +Q.get('cy') : 40, Y.cz + (Q.get('cz') ? +Q.get('cz') : 40)); controls.target.set(Y.cx, Q.get('cy') ? 1.5 : 0, Y.cz + (Q.get('tz') ? +Q.get('tz') : 0)); controls.update(); renderer.render(scene, camera);
       } else if (auto === 'dims') {
         window.PENDING = (async () => { await loadVeh('Truck_001'); const s = (n) => proto[n] ? proto[n].bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(1)) : 'none'; console.log('DIMS truck=' + s('V_Truck_001') + ' f1=' + s('Building_Factory_1_A') + ' f4=' + s('Building_Factory_4_A') + ' f3=' + s('Building_Factory_3_A')); })();
       } else if (auto === 'utilnet') {
