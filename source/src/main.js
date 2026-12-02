@@ -998,7 +998,7 @@ function blockMall(cx, cz, bi, bj) {
 // Square map ±1500 m. Main city in the centre; Ville Nord / Ouest (desert) / Est / Portuaire (sea, south) around it.
 // Mountains close north, east and west; the sea is the natural limit to the south. Terrain = simple geometry (user approved), props from the packs.
 const WORLD = { R: 1500, play: 1330, seaZ: 1330, beachZ: 1230, desertX: -760, ringR: 560,
-  cities: { nord: [0, -1150], ouest: [-1150, 0], est: [1150, 0], port: [0, 1120] },
+  cities: { nord: [28, -1150], ouest: [-1150, 28], est: [1150, 28], port: [28, 1090] }, townN: 4, // town grids are aligned on the motorway (x or z = lineX(8) = 28)
   lakes: [['Lac Nord', -380, -700, 130], ['Lac Ouest', -720, 420, 120], ['Lac Est', 760, 420, 130]],
   tolls: [] };
 const mountainH = (x, z) => { // height of the border mountains (0 inside the playable square, none on the sea side)
@@ -1036,6 +1036,35 @@ function highway(pts) { // dual carriageway: 2 lanes each way (Road_A_1), grass 
   put._raw = 0;
 }
 const curve = (ctrl, n = 12) => { const out = []; for (let i = 0; i + 1 < ctrl.length; i++) { const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(ctrl.length - 1, i + 2)]; for (let k = 0; k < n; k++) { const s = k / n, s2 = s * s, s3 = s2 * s; out.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * s + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * s2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * s3))); } } out.push(ctrl[ctrl.length - 1]); return out; };
+// secondary towns (GDD map: Nord, Ouest desert, Est, Portuaire): a 4 x 4 block grid built with the same pack pieces and block types as the main city,
+// each with its industrial zone (factory + rentable warehouse) on the side away from the motorway
+const TOWNS = [];
+function buildTown(key, name, ox, oz, indSide) {
+  const n = WORLD.townN, h = n * P / 2, lx = k => ox - h + k * P, lz = k => oz - h + k * P;
+  NOGREEN.push([ox - h - 6, oz - h - 6, ox + h + 6, oz + h + 6]);
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { // crossings: same tile choice as roads()
+    const x = lx(i), z = lz(j), has = { E: i < n, W: i > 0, S: j < n, N: j > 0 }, cnt = Object.values(has).filter(Boolean).length, want = Object.keys(has).filter(k => has[k]).map(k => DIRS[k].join());
+    if (cnt === 4) put('Road_A_7', x, 0, z, 0);
+    else { const piece = cnt === 3 ? 'Road_A_5' : 'Road_A_9', base = cnt === 3 ? ['N', 'S', 'E'] : ['W', 'S'];
+      for (let k = 0; k < 4; k++) { const got = base.map(d => rotDir(DIRS[d], k).join()); if (got.every(g => want.includes(g)) && got.length === want.length) { put(piece, x, 0, z, k * Math.PI / 2); break; } } }
+  }
+  for (let i = 0; i <= n; i++) for (let j = 0; j < n; j++) for (let k = 1; k <= 6; k++) { const c = k === 1 || k === 6, s = lz(j) + k * 8, s2 = lx(j) + k * 8;
+    put(c ? 'Road_A_2_1' : 'Road_A_1', lx(i), 0, s, 0); put(c ? 'Road_A_2_1' : 'Road_A_1', s2, 0, lz(i), Math.PI / 2); }
+  const ind = { N: [[1, 0], [2, 0]], S: [[1, 3], [2, 3]], W: [[0, 1], [0, 2]], E: [[3, 1], [3, 2]] }[indSide];
+  const pool = BUILD.row.slice().sort(() => Math.random() - 0.5), T = { name, key, x: ox, z: oz, h };
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const cx = lx(i) + P / 2, cz = lz(j) + P / 2, bi = 100 + i, bj = 100 + j;
+    if (ind[0][0] === i && ind[0][1] === j) blockFactory(cx, cz, bi, bj, false);
+    else if (ind[1][0] === i && ind[1][1] === j) blockWarehouse(cx, cz, bi, bj, 'petit');
+    else if (i === 1 && j === 1 || i === 2 && j === 2) blockPark(cx, cz, bi, bj, i === 1);
+    else blockCity(cx, cz, pool, bi, bj); }
+  groundSign('🏙️ ' + name, '#1d4ed8', ox, oz - h - 10, 0, 0.05);
+  TOWNS.push(T); return T;
+}
+function buildTowns() {
+  const C = WORLD.cities;
+  buildTown('nord', 'Ville Nord', C.nord[0], C.nord[1], 'N'); buildTown('ouest', 'Ville Ouest', C.ouest[0], C.ouest[1], 'W');
+  buildTown('est', 'Ville Est', C.est[0], C.est[1], 'E'); buildTown('port', 'Ville Portuaire', C.port[0], C.port[1], 'S');
+}
 function buildWorld() {
   const W = WORLD, S = 3400, seg = 170;
   // terrain: grass, desert in the west, beach + sea in the south, mountains on the 3 land sides
@@ -1058,13 +1087,13 @@ function buildWorld() {
   const ax = lineX(8); // city avenue continuing outside
   road([[ax, -HALF], [ax, -R0]]); road([[ax, HALF], [ax, R0]]); road([[-HALF, ax], [-R0, ax]]); road([[HALF, ax], [R0, ax]]);
   // motorways (dual carriageway) from the ring to the 4 cities: straight, no junction on the way except the motorway exits added with the villages
-  const C = W.cities; highway([[ax, -R0 - 6], [ax, C.nord[1] + 150]]); highway([[ax, R0 + 6], [ax, C.port[1] - 140]]);
-  highway([[-R0 - 6, ax], [C.ouest[0] + 150, ax]]); highway([[R0 + 6, ax], [C.est[0] - 150, ax]]);
+  const C = W.cities, TH = W.townN * P / 2 + 4; highway([[ax, -R0 - 6], [ax, C.nord[1] + TH]]); highway([[ax, R0 + 6], [ax, C.port[1] - TH]]);
+  highway([[-R0 - 6, ax], [C.ouest[0] + TH, ax]]); highway([[R0 + 6, ax], [C.est[0] - TH, ax]]);
   // outer road linking neighbouring cities (through the villages): few long straight sections, it only meets the cities
-  road([[C.nord[0] + 160, C.nord[1]], [760, -1150], [C.est[0], C.est[1] - 160]]);
-  road([[C.est[0], C.est[1] + 160], [1150, 760], [C.port[0] + 170, C.port[1]]]);
-  road([[C.port[0] - 170, C.port[1]], [-1150, 1120], [C.ouest[0], C.ouest[1] + 160]]);
-  road([[C.ouest[0], C.ouest[1] - 160], [-1150, -760], [C.nord[0] - 160, C.nord[1]]]);
+  road([[C.nord[0] + TH, C.nord[1]], [760, -1150], [C.est[0], C.est[1] - TH]]);
+  road([[C.est[0], C.est[1] + TH], [1150, 760], [C.port[0] + TH, C.port[1]]]);
+  road([[C.port[0] - TH, C.port[1]], [-1150, 1120], [C.ouest[0], C.ouest[1] + TH]]);
+  road([[C.ouest[0], C.ouest[1] - TH], [-1150, -760], [C.nord[0] - TH, C.nord[1]]]);
   // tolls just outside the ring on the 4 axes (barrier + kiosk from the city pack)
   for (const [x, z, dx, dz] of [[ax, -R0 - 60, 0, -1], [ax, R0 + 60, 0, 1], [-R0 - 60, ax, -1, 0], [R0 + 60, ax, 1, 0]]) {
     const lot = { x, z, toll: true, label: 'Péage' }; W.tolls.push(lot); const rot = dz ? Math.PI / 2 : 0, px = dz ? 1 : 0, pz = dz ? 0 : 1;
@@ -1425,6 +1454,7 @@ async function main() {
     else if (t && t.startsWith('job:')) blockJob(cx, cz, i, j, t.slice(4));
     else if (t && t.startsWith('wh:')) blockWarehouse(cx, cz, i, j, t.slice(3));
   }
+  buildTowns();
   // report: every building used? overlaps?
   const used = new Set(placed.map(p => p.nm));
   let overlaps = 0;
