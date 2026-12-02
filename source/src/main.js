@@ -336,9 +336,10 @@ const modelBase = (n) => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]{1,2}$/
 const DESIG_SET = new Set(Object.values(DESIG));
 // the reserved model, always in the same colour (first variant), never recoloured by variantOf
 function desigModel(kind) { const b = DESIG[kind]; if (!b) return null; if (proto[b + '_A']) return b + '_A'; if (proto[b]) return b; return Object.keys(proto).sort().find(n => modelBase(n) === b) || null; }
-const PUTREC = [];
+const PUTREC = [], NOGREEN = [];
 function put(name, x, y, z, rot = 0, sc = 1, sy) {
   if (!proto[name]) { console.warn('missing', name); return; }
+  if (/^(Tree|Bush|Bench)/.test(name) && y < 2.5 && NOGREEN.some(r => x > r[0] && x < r[2] && z > r[1] && z < r[3])) return; // fenced truck yards stay clear
   if (!put._raw) name = variantOf(name, x, z);
   if (name === 'Parkomat') parkomats.push({ x, z });
   PUTLOG.push([name, x, y, z, rot, sc]); const rec = { log: PUTLOG.length - 1, key: null, idx: -1 }; PUTREC.push(rec);
@@ -446,7 +447,7 @@ function clearDoorways() {
   const v = new THREE.Vector3();
   for (const b of buckets.values()) {
     if (!DOORWAY_PROP.test(b.name)) continue;
-    const inYard = (x, z) => /^Tree_[A-F]/.test(b.name) && jobLots.some(l => Math.abs(x - l.cx) < 18.5 && Math.abs(z - l.cz) < 18.5);
+    const inYard = (x, z) => /^Tree_[A-F]/.test(b.name) && (jobLots.some(l => Math.abs(x - l.cx) < 18.5 && Math.abs(z - l.cz) < 18.5) || NOGREEN.some(r => x > r[0] && x < r[2] && z > r[1] && z < r[3]));
     const before = b.mats.length; b.mats = b.mats.filter(mt => { v.setFromMatrixPosition(mt); return v.y > 2.5 || (!near(v.x, v.z) && !inYard(v.x, v.z)); }); DOORWAY_CLEARED += before - b.mats.length;
   }
   for (let i = propCols.length - 1; i >= 0; i--) { const c = propCols[i]; const cx = (c[0] + c[2]) / 2, cz = (c[1] + c[3]) / 2; if (c[2] - c[0] < 1.2 && jobLots.some(l => Math.abs(cx - l.cx) < 18.5 && Math.abs(cz - l.cz) < 18.5) && Math.abs(c[2] - c[0] - 0.64) < 0.2) { propCols.splice(i, 1); continue; } if (c[2] - c[0] < 1.2 && near((c[0] + c[2]) / 2, (c[1] + c[3]) / 2)) propCols.splice(i, 1); }
@@ -925,13 +926,17 @@ function privateYard(cx, cz, gx, access, label) {
 // private warehouse yard (GDD §20.1/20.2): building at the back, private parking spots, delivery zones, fenced with a barrier
 const whYards = [];
 function blockWarehouse(cx, cz, bi, bj, size) {
+  NOGREEN.push([cx - 19.8, cz - 19.8, cx + 19.8, cz + 19.8]);
   blockBase(cx, cz, { interior: 'StreetTile_1_A_1' });
-  sidewalkProps(cx, cz, bi, bj, { excl: Object.assign(busExcl(bi, bj), { S: [[-4.2, 4.2]] }), noBays: true });
-  put('ParkingRoad_A_5', cx, SW - 0.3, cz + 20, 0);
-  const nm = 'Building_Factory_1_A', f = footprint(nm, 0), w = f.maxx - f.minx, d = f.maxz - f.minz, x0 = cx - w / 2, z0 = cz - 19;
+  put('ParkingRoad_A_5', cx, SW - 0.3, cz + 20, 0); // fenced yard: no sidewalk trees / benches inside
+  const nm = 'Building_Factory_1_A', f = footprint(nm, 0), w = f.maxx - f.minx, d = f.maxz - f.minz, x0 = cx - 19.5, z0 = cz - 19; // building in the back-left corner, the rest is truck yard
   put._raw = true; putAt(nm, x0, z0, SW, 0); put._raw = false; placed.push({ nm, x0, z0, x1: x0 + w, z1: z0 + d });
-  flat(38, Math.max(2, 18.5 - (z0 + d - cz)), cx, SW + 0.015, (z0 + d + cz + 19) / 2);
-  const Y = { cx, cz, size, door: new THREE.Vector3(cx, SW, z0 + d + 1.2) }; whYards.push(Y);
+  flat(39, 38, cx, SW + 0.015, cz); // asphalt yard
+  const Y = { cx, cz, size, door: new THREE.Vector3(cx, SW, z0 + d + 1.2) }; whYards.push(Y); 
+  // painted bays sized for the pack trucks (~9.5 m): private parking 4.2 x 12 m at the back-right, delivery zones 4.5 x 10 m in front of the building
+  const S = ECO.WAREHOUSE[size], box = (x, z, bw, bl, mat) => { flat(0.15, bl, x - bw / 2, SW + 0.03, z, mat); flat(0.15, bl, x + bw / 2, SW + 0.03, z, mat); flat(bw, 0.15, x, SW + 0.03, z - bl / 2, mat); };
+  Y.bays = Array.from({ length: S.parking }, (_, k) => new THREE.Vector3(cx - 6 + k * 4.2 + 2.1, SW, cz - 13)); for (const p of Y.bays) box(p.x, p.z, 4.2, 12, paintMat);
+  Y.zonesPos = Array.from({ length: S.zones }, (_, k) => new THREE.Vector3(cx - 17 + k * 4.6, SW, cz + 6.5)); for (const p of Y.zonesPos) box(p.x, p.z, 4.4, 10, paintMat);
   Y.lot = privateYard(cx, cz, 0, () => { const s = L.wh && L.wh['y' + whYards.indexOf(Y)]; return !!(s && s.mode); }, ECO.WAREHOUSE[size].n);
   groundSign('📦 ' + ECO.WAREHOUSE[size].n + ' (privé)', '#5d4037', cx - 12, cz + 19.2, 0);
 }
@@ -4188,12 +4193,12 @@ function initWarehouses() {
   if (WH.list) return; whState(); WH.list = [];
   whYards.forEach((Y, i) => {
     const S = ECO.WAREHOUSE[Y.size], zy = Y.door.z + 4;
-    const zones = ECO.makeZones(S.zones).map((z, k) => { z.pos = new THREE.Vector3(Y.cx + (k - (S.zones - 1) / 2) * 6, SW, zy); const r = stopRing(0x22c55e); r.position.copy(z.pos); z.ring = r; return z; });
-    const park = Array.from({ length: S.parking }, (_, k) => { const p = new THREE.Vector3(Y.cx + (k - (S.parking - 1) / 2) * 4.5, SW, Y.cz + 13); const r = stopRing(0x60a5fa); r.scale.setScalar(0.6); r.position.copy(p); return p; });
+    const zones = ECO.makeZones(S.zones).map((z, k) => { z.pos = Y.zonesPos[k].clone(); const r = stopRing(0x22c55e); r.position.copy(z.pos); r.position.y = SW + 0.06; z.ring = r; return z; });
+    const park = Y.bays.map(p => { const r = stopRing(0x60a5fa); r.scale.setScalar(0.8); r.position.copy(p); r.position.y = SW + 0.06; return p; });
     const d = { id: 'y' + i, x: Y.door.x, z: Y.door.z, out: [0, 1], yard: Y }; WH.list.push({ d, size: Y.size, zones, park });
   });
   const s = jobSpots.find(s => s.kind === 'warehouse');
-  if (s) { const zones = ECO.makeZones(ECO.COMPTOIR.zones).map((z, k) => { z.pos = new THREE.Vector3(s.cx - 14 + (k % 4) * 9, SW, s.cz + 6 + Math.floor(k / 4) * 8); const r = stopRing(0x22c55e); r.position.copy(z.pos); z.ring = r; return z; }); WH.comptoir = { s, zones }; }
+  if (s) { const zones = ECO.makeZones(ECO.COMPTOIR.zones).map((z, k) => { z.pos = new THREE.Vector3(s.cx - 14 + (k % 4) * 9, SW, s.cz + 6 + Math.floor(k / 4) * 8); const r = stopRing(0x22c55e); r.position.copy(z.pos); r.position.y = SW + 0.06; z.ring = r; return z; }); WH.comptoir = { s, zones }; }
 }
 const whOf = (d) => WH.list && WH.list.find(w => w.d === d);
 const myWh = (w) => { const s = whState()[w.d.id]; return s && s.mode ? s : null; };
@@ -4265,7 +4270,7 @@ let coTruck = null, delivMk = null;
 function companyTruck() {
   if (coTruck && coTruck.obj.parent) return coTruck;
   const f = factoryPos(), o = new THREE.Group(); o.position.set(f.x + 4, SW + 0.24, f.z + 2); scene.add(o);
-  loadVeh('Truck_001').then(() => { if (proto.V_Truck_001) o.add(makeObject('V_Truck_001')); });
+  loadVeh('Truck_030').then(() => { if (proto.V_Truck_030) { const t = makeObject('V_Truck_030'); o.add(t); } }); // box truck of the vehicle pack
   coTruck = { obj: o, speed: 0, fuel: 100, hp: 100, name: 'Camion de l’entreprise', company: true }; parkedPlayerCars.push(coTruck); return coTruck;
 }
 function delivMarker(p) { if (!delivMk) { delivMk = makeMarker(0x16a34a, 30); } delivMk.visible = !!p; if (p) delivMk.position.set(p.x, SW, p.z); }
@@ -6025,7 +6030,9 @@ function start() {
         console.log('WH ' + w.size + ' zones=' + w.zones.length + ' park=' + w.park.length + ' ' + r1 + ' comptoirBlockedWhenFull=' + blocked + ' unloadedAfterFree=' + after + ' comptoir=' + JSON.stringify(L.comptoir.store.items));
         const Y = whYards[0], g = gates.find(g => g.lot === Y.lot); const car2 = { obj: new THREE.Group(), speed: 0 }; car2.obj.position.set(g.x, SW, g.z + 2); scene.add(car2.obj); player.inCar = car2; const openOK = Y.lot.access(); delete L.wh[w.d.id]; const closedOK = !Y.lot.access();
         console.log('YARD gates=' + gates.filter(x => x.lot.priv).length + ' yards=' + yards.length + ' accessWhenRented=' + openOK + ' deniedWhenNot=' + closedOK + ' prompt=' + gatePrompt());
-        player.inCar = null; setFreeCam(true); camera.position.set(Y.cx + 30, 45, Y.cz + 45); controls.target.set(Y.cx, 0, Y.cz); controls.update(); renderer.render(scene, camera);
+        player.inCar = null; setFreeCam(true); window.PENDING = loadVeh('Truck_030').then(() => { for (const p of [...Y.bays.slice(0, 2), Y.zonesPos[0]]) { const o = makeObject('V_Truck_030'); o.position.set(p.x, SW + 0.24, p.z); o.rotation.y = 0; o.updateMatrix(); scene.add(o); } }); camera.position.set(Y.cx + 18, 40, Y.cz + 40); controls.target.set(Y.cx, 0, Y.cz); controls.update(); renderer.render(scene, camera);
+      } else if (auto === 'dims') {
+        window.PENDING = (async () => { await loadVeh('Truck_001'); const s = (n) => proto[n] ? proto[n].bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(1)) : 'none'; console.log('DIMS truck=' + s('V_Truck_001') + ' f1=' + s('Building_Factory_1_A') + ' f4=' + s('Building_Factory_4_A') + ' f3=' + s('Building_Factory_3_A')); })();
       } else if (auto === 'utilnet') {
         const d = doors.find(d => d.type === 'appart' && !d.service); setHome(d, true); L.bank = 100; L.eau = L.elec = false; game.on = true; togglePhone(true); phoneGo('internet');
         const r = []; utilToggle('eau'); r.push('eau=' + L.eau + ' bank=' + L.bank); utilToggle('elec'); r.push('elec=' + L.elec + ' bank=' + L.bank); utilToggle('eau'); r.push('eauResil=' + !L.eau); utilToggle('eau'); phoneRender(); console.log('UTILNET ' + r.join(' '));
