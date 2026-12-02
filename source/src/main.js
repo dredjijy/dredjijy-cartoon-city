@@ -380,6 +380,11 @@ function propCollider(name, x, z, rot, sc) {
     for (const lz of [-4.4, 4.4]) { const lx = 0.4; const wx = x + lx * c + lz * s, wz = z - lx * s + lz * c; propCols.push([wx - 0.3, wz - 0.3, wx + 0.3, wz + 0.3]); }
     return;
   }
+  // other props: collision cut from the real shape at body height (0.25 m grid) instead of the whole box (arms, roofs, overhangs stay walkable)
+  const cells = proto[name] && solidCells(name, 0.25, [0.15, 1.7], Math.round(sc * 10) / 10 || 1);
+  if (cells && cells.length < 400) { const c = Math.cos(rot), s = Math.sin(rot);
+    for (const [a, b, A, B] of cells) { const xs = [], zs = []; for (const [lx, lz] of [[a, b], [A, b], [a, B], [A, B]]) { xs.push(x + (lx * c + lz * s) * sc); zs.push(z + (-lx * s + lz * c) * sc); } propCols.push([Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]); }
+    return; }
   const f = footprint(name, rot);
   propCols.push([x + f.minx * sc, z + f.minz * sc, x + f.maxx * sc, z + f.maxz * sc]);
 }
@@ -1506,30 +1511,32 @@ function addCol(x0, z0, x1, z1, h = 0) {
 // building colliders follow the real walls at body height (0.5–1.7 m above the base), on a 0.5 m grid,
 // so awnings, balconies, stairs, open arcades and L-shapes no longer make invisible walls
 const CELLS = {};
-function wallCells(name) {
-  if (CELLS[name] !== undefined) return CELLS[name];
-  const P = proto[name], G = 0.5, y0 = P.bb.min.y + 0.5, y1 = P.bb.min.y + 1.7, set = new Set(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+// solid cells of a model at body height, cut from its real geometry (G m grid). Cells enclosed by walls are filled (flood fill from the outside),
+// so concave shapes (L-shaped buildings, recessed entrances, open shelters) keep their empty parts walkable: no invisible wall.
+function solidCells(name, G = 0.5, band = [0.5, 1.7], sc = 1) {
+  const ck = name + '|' + G + '|' + sc; if (CELLS[ck] !== undefined) return CELLS[ck];
+  const P = proto[name], y0 = P.bb.min.y + band[0] / sc, y1 = P.bb.min.y + band[1] / sc, set = new Set(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], g = G / sc;
   for (const p of P.parts) {
     const pos = p.geo.attributes.position, idx = p.geo.index, n = idx ? idx.count : pos.count;
     for (let i = 0; i < n; i += 3) {
       for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, idx ? idx.getX(i + k) : i + k).applyMatrix4(p.mtx);
       const ya = Math.min(v[0].y, v[1].y, v[2].y), yb = Math.max(v[0].y, v[1].y, v[2].y); if (yb < y0 || ya > y1) continue;
       const xa = Math.min(v[0].x, v[1].x, v[2].x), xb = Math.max(v[0].x, v[1].x, v[2].x), za = Math.min(v[0].z, v[1].z, v[2].z), zb = Math.max(v[0].z, v[1].z, v[2].z);
-      if ((xb - xa) * (zb - za) > 40 && yb - ya < 0.3) continue; // flat slab inside the band (podium, terrace floor): not a wall
-      for (let gx = Math.floor(xa / G); gx <= Math.floor(xb / G); gx++) for (let gz = Math.floor(za / G); gz <= Math.floor(zb / G); gz++) set.add(gx + ',' + gz);
+      if ((xb - xa) * (zb - za) > 40 / (sc * sc) && yb - ya < 0.3 / sc) continue; // flat slab inside the band (podium, terrace floor): not a wall
+      for (let gx = Math.floor(xa / g); gx <= Math.floor(xb / g); gx++) for (let gz = Math.floor(za / g); gz <= Math.floor(zb / g); gz++) set.add(gx + ',' + gz);
     }
   }
-  if (set.size < 4) return CELLS[name] = null;
-  // fill cells enclosed by walls (the building's inside) row by row so the player cannot slip between wall cells
-  const rows = new Map(); for (const k of set) { const [a, b] = k.split(',').map(Number); if (!rows.has(b)) rows.set(b, []); rows.get(b).push(a); }
+  if (!set.size) return CELLS[ck] = null;
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const k of set) { const [a, b] = k.split(',').map(Number); x0 = Math.min(x0, a); x1 = Math.max(x1, a); z0 = Math.min(z0, b); z1 = Math.max(z1, b); }
+  x0--; z0--; x1++; z1++; const out = new Set(), q = [[x0, z0]]; out.add(x0 + ',' + z0);
+  while (q.length) { const [a, b] = q.pop(); for (const [da, db] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const A = a + da, B = b + db, k = A + ',' + B; if (A < x0 || A > x1 || B < z0 || B > z1 || out.has(k) || set.has(k)) continue; out.add(k); q.push([A, B]); } }
   const boxes = [];
-  const zs = [...rows.keys()].sort((a, b) => a - b); let cur = null;
-  for (const gz of zs) { const xs = rows.get(gz), lo = Math.min(...xs), hi = Math.max(...xs) + 1;
-    if (cur && cur[4] === gz && Math.abs(cur[0] - lo * G) < 0.01 && Math.abs(cur[2] - hi * G) < 0.01) { cur[3] = (gz + 1) * G; cur[4] = gz + 1; continue; }
-    cur = [lo * G, gz * G, hi * G, (gz + 1) * G, gz + 1]; boxes.push(cur); }
+  for (let b = z0 + 1; b < z1; b++) { let a = x0 + 1; while (a < x1) { if (out.has(a + ',' + b)) { a++; continue; } let e = a; while (e < x1 && !out.has(e + ',' + b)) e++;
+    const prev = boxes.find(q2 => q2[4] === b && Math.abs(q2[0] - a * g) < 1e-6 && Math.abs(q2[2] - e * g) < 1e-6); if (prev) { prev[3] = (b + 1) * g; prev[4] = b + 1; } else boxes.push([a * g, b * g, e * g, (b + 1) * g, b + 1]); a = e; } }
   for (const b of boxes) b.length = 4;
-  return CELLS[name] = boxes;
+  return CELLS[ck] = boxes;
 }
+const wallCells = (name) => solidCells(name, 0.5);
 function buildColliders() {
   const logAt = new Map(); for (const e of PUTLOG) if (/^(Building|GS_|X_)/.test(e[0])) logAt.set(e[0] + '@' + e[1].toFixed(1) + ',' + e[3].toFixed(1), e);
   const bigs = PUTLOG.filter(e => /^Building/.test(e[0]));
@@ -1537,15 +1544,12 @@ function buildColliders() {
   for (const p of placed) {
     if (!proto[p.nm]) continue;
     const e = bigs.find(q => q[1] > p.x0 - 1 && q[1] < p.x1 + 1 && q[3] > p.z0 - 1 && q[3] < p.z1 + 1 && Math.abs(proto[q[0]].bb.max.y - proto[p.nm].bb.max.y) < 3);
-    const cells = e && (e[5] || 1) === 1 ? wallCells(e[0]) : null;
-    if (!cells) { addCol(p.x0 + 0.1, p.z0 + 0.1, p.x1 - 0.1, p.z1 - 0.1, SW + proto[p.nm].bb.max.y); continue; }
-    const bs = proto[e[0]].bb.getSize(new THREE.Vector3()); let ar = 0; for (const [a, b, A, B] of cells) ar += (A - a) * (B - b);
-    const ratio = ar / (bs.x * bs.z); (buildColliders.r || (buildColliders.r = [])).push(e[0] + ':' + ratio.toFixed(2));
-    if (ratio < 0.45) { addCol(p.x0 + 0.1, p.z0 + 0.1, p.x1 - 0.1, p.z1 - 0.1, SW + proto[p.nm].bb.max.y); continue; }
-    fine++; const c = Math.cos(e[4] || 0), s = Math.sin(e[4] || 0), h = SW + proto[e[0]].bb.max.y;
-    for (const [a, b, A, B] of cells) { const xs = [], zs = []; for (const [lx, lz] of [[a, b], [A, b], [a, B], [A, B]]) { xs.push(e[1] + lx * c + lz * s); zs.push(e[3] - lx * s + lz * c); } addCol(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), h); }
+    const sc = e ? e[5] || 1 : 1, cells = e ? solidCells(e[0], 0.5, [0.5, 1.7], sc) : null;
+    if (!cells) { (buildColliders.r || (buildColliders.r = [])).push(p.nm); addCol(p.x0 + 0.1, p.z0 + 0.1, p.x1 - 0.1, p.z1 - 0.1, SW + proto[p.nm].bb.max.y); continue; }
+    fine++; const c = Math.cos(e[4] || 0), s = Math.sin(e[4] || 0), h = SW + proto[e[0]].bb.max.y * sc;
+    for (const [a, b, A, B] of cells) { const xs = [], zs = []; for (const [lx, lz] of [[a, b], [A, b], [a, B], [A, B]]) { xs.push(e[1] + (lx * c + lz * s) * sc); zs.push(e[3] + (-lx * s + lz * c) * sc); } addCol(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), h); }
   }
-  console.log('COLLIDERS fine=' + fine + ' of ' + placed.length + ' low=' + (buildColliders.r || []).filter(s => +s.split(':')[1] < 0.45).length + ' ' + (buildColliders.r || []).filter(s => +s.split(':')[1] < 0.45).slice(0, 15).join(' '));
+  console.log('COLLIDERS fine=' + fine + ' of ' + placed.length + ' box=' + (buildColliders.r || []).length + ' ' + (buildColliders.r || []).slice(0, 10).join(' '));
   for (const e of extraCols) addCol(...e, 30);
   for (const e of propCols) addCol(...e, 0);
   for (const t of camCols) { const k = Math.floor(t.x / CG) + ',' + Math.floor(t.z / CG); if (!camGrid.has(k)) camGrid.set(k, []); camGrid.get(k).push(t); }
@@ -3105,10 +3109,11 @@ function assignServices() {
     if (s) { const px = d.x + d.out[0] * 1.2 + d.out[1] * 2.0, pz = d.z + d.out[1] * 1.2 - d.out[0] * 2.0;
       if (proto.SignHolder_3_A) put('SignHolder_3_A', px, SW, pz, Math.atan2(d.out[0], d.out[1]));
       const sp = textPlaque(s.label, s.color, 1.6); sp.position.set(px + d.out[0] * 0.12, SW + 2.25, pz + d.out[1] * 0.12); sp.rotation.y = Math.atan2(d.out[0], d.out[1]);
+      if (d.service === 'hotel' && proto.HotelSign_3_A) { const bb = proto.HotelSign_3_A.bb, sc = Math.min(0.8, 2.4 / Math.max(bb.max.z - bb.min.z, bb.max.y - bb.min.y)); put('HotelSign_3_A', d.x - d.out[0] * 0.7, SW + 1.2, d.z - d.out[1] * 0.7, Math.atan2(d.out[1], -d.out[0]) + Math.PI / 2, sc); }
       if (d.service === 'station' && proto.K_Fuel_A_Barrels) put('K_Fuel_A_Barrels', d.x + d.out[0] * 1.2 + d.out[1] * 2.5, SW, d.z + d.out[1] * 1.2 + d.out[0] * 2.5, 0, 1.4);
       if (d.service === 'police') { const o = proto.C_Police ? makeObject('C_Police') : proto.PoliceCar ? makeObject('PoliceCar') : null; if (o) { o.position.set(d.x + d.out[0] * 2.9 + d.out[1] * 4, SW + 0.24, d.z + d.out[1] * 2.9 + d.out[0] * 4); o.rotation.y = Math.atan2(d.out[1], -d.out[0]); scene.add(o); parkedPlayerCars.push({ obj: o, speed: 0 }); } }
     } else {
-      const sign = { resto: 'PizzaSign_1_A', epicerie: 'MarketSign_1_A', jouets: 'GymSign_1_A', appart: d.id % 4 === 0 ? 'HotelSign_3_A' : null }[d.type];
+      const sign = { resto: 'PizzaSign_1_A', epicerie: 'MarketSign_1_A', jouets: 'GymSign_1_A', }[d.type]; // (the HOTEL blade sign used to go on some flat buildings: it made them look like hotels, it is now only on the real hotels)
       if (sign && proto[sign]) { // wall signs: thin along X, readable face on -X, origin on the wall plane
         const bb = proto[sign].bb, len = Math.max(bb.max.z - bb.min.z, bb.max.y - bb.min.y), sc = Math.min(0.8, 2.4 / len);
         const blade = sign === 'HotelSign_3_A';
@@ -3389,7 +3394,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) {
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), trunk: c.trunk || {} })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), trunk: c.trunk || {} })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush();
 }
 function loadGame() {
@@ -3736,6 +3741,7 @@ async function enterDoor(door) {
   } finally { entering = false; }
 }
 function exitInterior(force) {
+  if (L.prison && !L.prison.free) { banner('⛓️ Tu es en prison : encore ' + Math.ceil(L.prison.until - gameNow()) + ' min', 1500); return; }
   const d0 = inside.door;
   if (!force && d0.unit && !SHOT && !window.PENDING) { openMenu('🚪 Sortir', [{ t: '🛗 Ascenseur → hall de l’immeuble', fn: () => { closeMenu(); inside = null; enterDoor(lobbyFor(d0.of)); }, keep: false }, { t: '🏙️ Sortir dans la rue', fn: () => { closeMenu(); exitInterior(true); }, keep: false }]); return; }
   const d = d0.unit ? d0.of : d0;
@@ -4359,7 +4365,7 @@ function updateZones() {
   // freed zones: remove the NPC truck that was parked there
   for (const zs of [...WH.list.map(w => w.zones), WH.comptoir ? WH.comptoir.zones : []]) for (const z of zs) if (z.by && z.until <= t) { if (z.npcObj) { scene.remove(z.npcObj); z.npcObj = null; } z.by = null; }
   // the general counter is public: NPC trucks come and unload there (saturation)
-  if (WH.comptoir && t > WH.npcT) { WH.npcT = t + rr(4, 12); const z = ECO.claimZone(WH.comptoir.zones, 'npc' + Math.floor(t * 10), t, rr(25, 70)); if (z) { const nm = NPC_TRUCKS.find(n => proto[n]) ; if (nm) { const o = makeObject(nm); o.position.set(z.pos.x, SW + 0.24, z.pos.z); o.rotation.y = Math.PI; scene.add(o); z.npcObj = o; } } }
+  if (WH.comptoir && t > WH.npcT) { WH.npcT = t + rr(4, 12); const z = ECO.claimZone(WH.comptoir.zones.filter(z => z.pos.distanceTo(player.pos) > 4), 'npc' + Math.floor(t * 10), t, rr(25, 70)); if (z) { const nm = NPC_TRUCKS.find(n => proto[n]) ; if (nm) { const o = makeObject(nm); o.position.set(z.pos.x, SW + 0.24, z.pos.z); o.rotation.y = Math.PI; scene.add(o); z.npcObj = o; } } }
   for (const zs of [WH.comptoir && WH.comptoir.zones, ...WH.list.map(w => w.zones)]) if (zs) for (const z of zs) z.ring.material.color.setHex(z.by && z.until > t ? 0xdc2626 : 0x22c55e);
   // player's vehicle stopped on a delivery zone: automatic unloading of the carried resources
   const car = player.inCar; if (!car || Math.abs(car.speed) > 0.6) return;
@@ -5048,11 +5054,12 @@ function buildAppart() {
   if (!EMPTY) iputOn('I_KitchenTable_01', ['I_Plate_01', 'I_Cup_02', 'I_Pizza_01', 'I_Watermelon_01'], 8.75, 4.3, 0, 3, 0.5);
   // living room (south, centre): sofa facing the TV
   fur(pickExisting(['I_Catpet_01', 'I_Catpet_02', 'I_Catpet_03']), 8.75, 9.4, 0, 0.01, false);
-  fur(pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_05', 'I_Sofa_07']), 6.3, 9.0, -Math.PI / 2); fur('I_RoomTable_01', 8.0, 9.0);
-  fur('I_TV_Shelf', 11.9, 9.0, -Math.PI / 2, 0.45, false); fur('I_RoomTable_01', 11.85, 9.0, -Math.PI / 2); fur('I_TV', 11.9, 9.0, -Math.PI / 2, topOf('I_RoomTable_01'), false);
-  fur('I_Lamp_01', 5.6, 7.0); EMPTY || PLANT('large', 5.6, 11.8); EMPTY || PLANT('large', 11.9, 11.8); fur('I_Library', 12.2, 6.4, -Math.PI / 2); if (!EMPTY) iputOn('I_Library', BOOKS, 12.2, 6.4, -Math.PI / 2, 0);
+  // sofa and TV in the south part of the living room, clear of the bedroom / office doors (x = 5 and x = 12.5, z 7.5-10) and of the entrance (x 8.1-9.4)
+  fur(pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_05', 'I_Sofa_07']), 5.9, 11.35, -Math.PI / 2); fur('I_RoomTable_01', 7.1, 11.35);
+  fur('I_TV_Shelf', 12.0, 11.35, -Math.PI / 2, 0.45, false); fur('I_RoomTable_01', 11.95, 11.35, -Math.PI / 2); fur('I_TV', 12.0, 11.35, -Math.PI / 2, topOf('I_RoomTable_01'), false);
+  fur('I_Lamp_01', 5.6, 5.8); EMPTY || PLANT('large', 10.6, 12.0); fur('I_Library', 12.2, 6.4, -Math.PI / 2); if (!EMPTY) iputOn('I_Library', BOOKS, 12.2, 6.4, -Math.PI / 2, 0);
   // bathroom (north-east)
-  labelAt('Salle de bain', 15, 0.3); iput('I_Bath', 16.4, 2.0, Math.PI / 2); iput(pickExisting(['I_Toilet_01', 'I_Toilet_02']), 13.3, 0.5, 0); iput('I_Washer_01', 13.2, 4.4, Math.PI / 2);
+  labelAt('Salle de bain', 15, 0.3); iput('I_Bath', 16.4, 2.0, Math.PI / 2); iput(pickExisting(['I_Toilet_01', 'I_Toilet_02']), 13.3, 0.5, 0); iput('I_Washer_01', 14.6, 0.45, 0); // (was beside the bathroom door and blocked it)
   iput(pickExisting(['I_ShowerCarpet_01', 'I_ShowerCarpet_02']), 15.2, 2.0, Math.PI / 2, 0.01, false); iput('I_Towel_01', 17.3, 4.0, -Math.PI / 2, 1.2, false);
   // bedroom 3 / office (south-east)
   fur('I_PC_Table', 15.2, 7.4, 0); fur('I_PC_Screen', 15.2, 7.3, 0, topOf('I_PC_Table'), false); fur('I_OfficeChair_01', 15.2, 8.2, Math.PI);
@@ -5334,13 +5341,19 @@ function arrest() {
   if (L.prison) return; if (player.inCar) toggleCar();
   const p = doors.find(d => d.service === 'police'); if (!p) return;
   L.prison = { until: gameNow() + PRISON_MIN }; L.fines = 0; banner('🚓 Arrêté par la police : ' + PRISON_MIN + ' min de prison', 3000); phoneNotify('🚓 Police', 'Arrêté pour amendes impayées');
-  inside = null; enterDoor(p).then(() => { const r = inside.room; player.pos.set(r.ox + 15, 0, r.oz + 2.2); });
+  jailIn(p);
+}
+function jailIn(p) { // (re)puts the player in the police cell; also used when he got out by another way (save loaded, taxi, menu…)
+  if (L.prison.entering) return; L.prison.entering = true; if (player.inCar) toggleCar(); if (UI.open) closeMenu();
+  inside = null; enterDoor(p).then(() => { L.prison && (L.prison.entering = false); if (inside) { const r = inside.room; player.pos.set(r.ox + 15, 0, r.oz + 2.2); } }).catch(() => { if (L.prison) L.prison.entering = false; });
 }
 function updatePrison() {
   if (!L.prison) { if (L.fines > ARREST_LIMIT && !inside && !UI.open) arrest(); return; }
   const left = L.prison.until - gameNow();
-  if (inside) { const r = inside.room; if (player.pos.x < r.ox + 12.6 || player.pos.z > r.oz + 4.0) player.pos.set(Math.max(player.pos.x, r.ox + 12.8), 0, Math.min(player.pos.z, r.oz + 3.8)); }
-  if (left <= 0) { L.prison = null; banner('🔓 Libéré', 2000); phoneNotify('🚓 Police', 'Tu es libre'); if (inside) exitInterior(true); }
+  const pd = doors.find(d => d.service === 'police');
+  if (left > 0 && pd && !L.prison.entering && (!inside || inside.door !== pd)) { jailIn(pd); return; }
+  if (inside && !L.prison.entering) { const r = inside.room; if (player.pos.x < r.ox + 12.6 || player.pos.x > r.ox + 17.6 || player.pos.z > r.oz + 4.0 || player.pos.z < r.oz + 0.2) player.pos.set(Math.min(Math.max(player.pos.x, r.ox + 12.8), r.ox + 17.4), 0, Math.max(Math.min(player.pos.z, r.oz + 3.8), r.oz + 0.4)); }
+  if (left <= 0) { L.prison.free = true; L.prison = null; banner('🔓 Libéré', 2000); phoneNotify('🚓 Police', 'Tu es libre'); if (inside) exitInterior(true); }
   else if (Math.random() < 0.01) banner('⛓️ Prison : encore ' + Math.ceil(left) + ' min', 1200);
 }
 // ---- sirens on service vehicles (police, ambulance, fire): flashing lights, no fines while on duty
@@ -5380,13 +5393,16 @@ function buildHotelRoom() {
   iput('I_Toilet_01', 7.6, 3.6, -Math.PI / 2);
   curRoom.spots = { bed: new THREE.Vector3(curRoom.ox + 2.4, 0, curRoom.oz + 3.0) }; curRoom.hotel = true;
 }
-function hotelMenu(door) {
-  const mine = L.hotel && L.hotel.until > gameNow();
-  openMenu('🏨 Hôtel — réception', [
-    { sep: mine ? 'Ta chambre est réservée jusqu’à demain ' + String(Math.floor((L.hotel.until % 1440) / 60)).padStart(2, '0') + ' h' : 'Chambre studio : lit double, TV, coin salon' },
-    { t: '🛏️ Louer une chambre pour la nuit — 45 $', dis: mine, fn: () => { if (payMoney(45)) { L.hotel = { until: (Math.floor(gameNow() / 1440) + 1) * 1440 + 11 * 60 }; phoneNotify('🏨 Hôtel', 'Chambre réservée jusqu’à 11 h demain'); } } },
-    { t: '🛗 Monter à ma chambre', dis: !mine, fn: () => { closeMenu(); inside = null; enterDoor(hotelRoomDoor(door)); }, keep: false },
-  ]);
+const HOTEL_NIGHT = 45;
+function hotelMenu(door) { // hotel reception: nights only (no flats, no lease)
+  const now = gameNow(), mine = L.hotel && L.hotel.until > now, nights = mine ? Math.max(1, Math.round((L.hotel.until - now) / 1440)) : 0;
+  const checkout = n => (Math.floor(now / 1440) + n) * 1440 + 11 * 60; // leaving at 11:00 after the last night
+  const book = n => { const p = n >= 7 ? Math.round(HOTEL_NIGHT * n * 0.8) : n >= 3 ? Math.round(HOTEL_NIGHT * n * 0.9) : HOTEL_NIGHT * n; return { p, fn: () => { if (!payMoney(p)) return; const base = mine ? Math.floor(L.hotel.until / 1440) - Math.floor(now / 1440) : 0; L.hotel = { until: checkout(base + n), door: door.id }; phoneNotify('🏨 Hôtel', 'Chambre réservée : ' + n + ' nuit(s) de plus, départ à 11 h'); menu(() => hotelMenu(door)); }, keep: true }; };
+  const rows = [{ sep: mine ? '🔑 Ta chambre : départ le jour ' + Math.floor(L.hotel.until / 1440) + ' à 11 h (' + nights + ' nuit(s) restante(s))' : 'Chambre studio : lit double, TV, coin salon · départ à 11 h' }];
+  for (const n of [1, 3, 7]) { const b = book(n); rows.push({ t: (mine ? '➕ Prolonger de ' : '🛏️ Réserver ') + n + ' nuit' + (n > 1 ? 's' : '') + ' — ' + b.p + ' $' + (n >= 3 ? ' (' + (n >= 7 ? '-20' : '-10') + ' %)' : ''), fn: b.fn, keep: true }); }
+  rows.push({ t: '🛗 Monter à ma chambre', dis: !mine, fn: () => { closeMenu(); inside = null; enterDoor(hotelRoomDoor(door)); }, keep: false });
+  if (mine) rows.push({ t: '🧳 Libérer la chambre (sans remboursement)', fn: () => { L.hotel = null; phoneNotify('🏨 Hôtel', 'Chambre libérée'); menu(() => hotelMenu(door)); }, keep: true });
+  openMenu('🏨 Hôtel — réception', rows, 'Nuits d’hôtel uniquement : l’hôtel ne loue pas d’appartement.');
 }
 function hotelRoomDoor(d) { if (!d.room) d.room = { id: 80000 + d.id, type: 'hotelroom', of: d, x: d.x, z: d.z, out: d.out, built: null, _viaLobby: true }; return d.room; }
 // ---- big map: tap to choose a destination (GPS) or to send the taxi there
@@ -6357,11 +6373,36 @@ function start() {
           const m3 = M.money; release(propOf(us[0].id), true); out.sold = M.money - m3; out.expectedSale = Math.round((us[0].base + furnitureValue()) * 0.8);
           const js = JSON.stringify(out); for (let i = 0; i < js.length; i += 250) console.log('IMMO' + i + ' ' + js.slice(i, i + 250));
         })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'npcpose') {
+        game.on = true; window.PENDING = (async () => { const o = { clips: Object.keys(clips).filter(k => /Idle/.test(k)), rooms: {} };
+          for (const svc of (Q.get('svc') ? [Q.get('svc')] : ['finance', 'banque', 'mairie', 'police', 'hotel'])) { const d = doors.find(x => x.service === svc); if (!d) continue; inside = null; await enterDoor(d); for (let i = 0; i < 30; i++) step(); await new Promise(r => setTimeout(r, 300));
+            o.rooms[svc] = inside.room.npcs.map(ch => { let skinnedMesh = null; ch.o.traverse(m => { if (m.isSkinnedMesh && !skinnedMesh) skinnedMesh = m; }); const acts = ch.mixer._actions.filter(a => a.isRunning()).map(a => a.getClip().name);
+              const bound = acts.length ? ch.mixer._actions.filter(a => a.isRunning()).every(a => a._propertyBindings.some(b => b && b.binding && b.binding.node)) : false; return { acts, bound, inMix: mixers.includes(ch.mixer) }; });
+            if (!Q.get('svc')) exitInterior(true); else { const r = inside.room; player.pos.set(r.ox + 8.75, 0, r.oz + 9); player.heading = Math.PI; } }
+          console.log('NPCPOSE ' + JSON.stringify(o)); })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'jail') {
+        game.on = true; window.PENDING = (async () => { const o = {}, W = ms => new Promise(r => setTimeout(r, ms)), inPol = () => !!(inside && inside.door.service === 'police');
+          L.fines = 400; step(); await W(1500); await W(4000); o.dbg = [!!inside, inside && inside.door.service, L.prison && L.prison.entering]; o.arrested = !!L.prison && inPol();
+          exitInterior(true); await W(300); o.exitBlocked = inPol();
+          inside = null; player.pos.set(0, 0, 0); step(); await W(1500); o.backInCell = inPol();
+          if (inside) { const r = inside.room; player.pos.set(r.ox + 5, 0, r.oz + 10); step(); o.clamped = player.pos.x >= r.ox + 12.7 && player.pos.z <= r.oz + 3.9; }
+          L.prison.until = gameNow() - 1; step(); await W(800); o.freed = !L.prison && !inside;
+          console.log('JAIL ' + JSON.stringify(o)); })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'flatbfs') { // every room of a furnished flat reachable from the entrance (player radius 0.35)
+        game.on = true; window.PENDING = (async () => { const res = [];
+          for (let k = 0; k < 4; k++) { const b = doors.filter(d => d.type === 'appart' && !d.unit && !d.service)[k]; const u = unitsOf(b)[0]; u.furnished = true; inside = null; await enterDoor(u); const r = inside.room, cols = r.cols, S = 0.15, rad = 0.35;
+            const free = (x, z) => !cols.some(c => x > c[0] - rad && x < c[2] + rad && z > c[1] - rad && z < c[3] + rad);
+            const key = (i, j) => i + ',' + j, i0 = Math.round((r.spawn.x - r.ox) / S), j0 = Math.round((r.spawn.z - r.oz) / S), seen = new Set([key(i0, j0)]), q = [[i0, j0]];
+            while (q.length) { const [i, j] = q.pop(); for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b2 = j + dj, x = r.ox + a * S, z = r.oz + b2 * S; if (a < 0 || b2 < 0 || a * S > r.w || b2 * S > r.d || seen.has(key(a, b2)) || !free(x, z)) continue; seen.add(key(a, b2)); q.push([a, b2]); } }
+            const reach = (x, z) => { for (let dx = -0.6; dx <= 0.6; dx += S) for (let dz = -0.6; dz <= 0.6; dz += S) if (seen.has(key(Math.round((x + dx) / S), Math.round((z + dz) / S)))) return true; return false; };
+            const P = { chambre1: [2.5, 3.2], chambre2: [2.8, 9.0], cuisine: [8.0, 1.6], sdb: [15.0, 2.6], bureau: [14.5, 9.5], salon: [9.5, 8.5], tv: [11.0, 11.3], canape: [7.4, 10.2], toilette: [13.3, 1.5] };
+            res.push(Object.fromEntries(Object.entries(P).map(([n, [x, z]]) => [n, reach(x, z)]))); exitInterior(true); }
+          console.log('FLATBFS ' + JSON.stringify(res)); })().catch(e => console.log('ERR ' + e.stack));
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
           const hd = doors.find(d => d.service === 'hotel'); out.hotelExists = !!hd; M.money = 500;
-          await enterDoor(hd); player.pos.copy(inside.room.counter); lifeAction(); [...document.querySelectorAll('#menu button')].find(b => /Louer une chambre/.test(b.textContent)).click(); out.booked = !!L.hotel; closeMenu();
+          await enterDoor(hd); player.pos.copy(inside.room.counter); lifeAction(); [...document.querySelectorAll('#menu button')].find(b => /Réserver 1 nuit/.test(b.textContent)).click(); out.booked = !!L.hotel; closeMenu();
           await enterDoor(hotelRoomDoor(hd)); out.inRoom = inside.door.type === 'hotelroom'; out.canSleep = !!homeRoom(); exitInterior(true);
           M.money = 0; L.bank = 0; out.bill = payBill(100) && L.bank === -100; out.billOverLimit = !payBill(450);
           L.earned = 0; J.job = null; L.interim = false;
