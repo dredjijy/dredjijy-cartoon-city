@@ -929,7 +929,9 @@ function blockFactory(cx, cz, bi, bj, big) {
   put('ForkLift', cx - 4, SW, cz + 8, 1.2);
 }
 
+const consLots = [];
 function blockConstruction(cx, cz, bi, bj) {
+  consLots.push([cx, cz]);
   blockBase(cx, cz, { interior: 'none' });
   sidewalkProps(cx, cz, bi, bj, { excl: busExcl(bi, bj), noBays: true });
   const g = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: 0xc9a46a, roughness: 1 }));
@@ -2238,6 +2240,7 @@ function invCount() { return Object.values(J.inv).reduce((a, b) => a + b, 0); }
 // ---- E key
 function jobAction() {
   const car = player.inCar;
+  if (deliveryAction()) return true;
   // job spots (take / quit job, sell, garage)
   for (const s of jobSpots) {
     if (Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) > (car ? 6 : 2.6)) continue;
@@ -2390,6 +2393,7 @@ function jobTarget() {
   return null;
 }
 function jobPrompt() {
+  { const d = deliveryPrompt(); if (d) return d; }
   for (const s of jobSpots) {
     if (Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) > (player.inCar ? 6 : 2.6)) continue;
     if (s.def.sell) return s.kind === 'factory' ? 'E : usine (gestion / vente)' : 'E : vendre tes ressources (' + invCount() + ')';
@@ -4126,6 +4130,13 @@ function ecoTick() {
   const co = myCompany(); if (!co) return;
   for (const ev of ECO.refreshOrders(co, now)) if (ev.type === 'fail') phoneNotify('🏭 ' + co.name, 'Commande échouée (délai dépassé) : ' + ev.o.client + ' · réputation ' + co.rep + '/3' + (co.rep === ECO.REP_MIN ? ' — attention, une commande ratée de plus et tu perds ton usine' : ''));
   if (checkRepLoss(co)) return;
+  for (const ev of ECO.tickDeliveries(co, dm, now)) {
+    const who = ev.o.mode === 'ext' ? 'Transporteur extérieur' : 'Chauffeur';
+    if (ev.type === 'ext-accept') phoneNotify('🚚 ' + co.name, 'Un transporteur extérieur a accepté la livraison pour ' + ev.o.client);
+    if (ev.type === 'trip') phoneNotify('🚚 ' + co.name, who + ' : ' + ev.o.delivered + '/' + ev.o.qty + ' livrés à ' + ev.o.client);
+    if (ev.type === 'done') phoneNotify('✅ ' + co.name, 'Commande livrée à ' + ev.o.client + ' : +' + ev.r.amount + ' $');
+    if (ev.type === 'nostock') phoneNotify('🚚 ' + co.name, who + ' en attente : stock insuffisant de ' + ECO.itemName(ev.o.pid));
+  }
   for (const ev of ECO.tickProduction(co, dm)) {
     if (ev.type === 'done') phoneNotify('🏭 ' + co.name, ev.n + ' × ' + ECO.itemName(ev.pid) + ' fabriqué' + (ev.n > 1 ? 's' : ''));
     if (ev.type === 'stop') phoneNotify('🏭 ' + co.name, 'Fabrication automatique arrêtée : ' + ev.why);
@@ -4134,6 +4145,44 @@ function ecoTick() {
   if (FAC.open) facRender();
 }
 const myCompany = () => ecoState().companies[playerId()] || null;
+// ---- deliveries (phase 5): order destinations are real places of the city
+const DEST_SVC = { 'Restaurant de la ville': { type: 'resto' }, 'Supermarché': { svc: 'supermarche' }, 'Café / Bar': { svc: 'cafe' }, 'Hôtel': { svc: 'hotel' }, 'Magasin de meubles': { svc: 'meubles' },
+  'Concession auto': { svc: 'concession' }, 'Bureaux': { svc: 'bureaux' }, 'Agence immobilière': { svc: 'immobilier' }, 'Mairie (travaux publics)': { svc: 'mairie' }, 'Mairie (véhicules de service)': { svc: 'mairie' },
+  'Station-service': { job: 'gas' }, 'Garage': { job: 'garage' }, 'Agence de taxis': { job: 'taxi' }, 'Dépôt de livraison': { job: 'delivery' }, 'Entrepôt logistique': { job: 'warehouse' },
+  'Usine de mobilier': { job: 'factory' }, 'Usine d’assemblage automobile': { job: 'factory' }, 'Chantier de la ville': { site: true } };
+function factoryPos() { const s = jobSpots.find(s => s.kind === 'factory'); return s ? s.pos : player.pos; }
+function destPos(o) {
+  if (o.pos) return new THREE.Vector3(o.pos[0], 0, o.pos[1]);
+  const D = DEST_SVC[o.client] || {}, f = factoryPos(); let p = null;
+  const near = (arr) => arr.sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z))[0];
+  if (D.svc || D.type) { const d = near(doors.filter(x => (D.svc ? x.service === D.svc : x.type === D.type && !x.service)).slice()); if (d) p = new THREE.Vector3(d.x + d.out[0] * 2, 0, d.z + d.out[1] * 2); }
+  if (D.job) { const s = D.job === 'factory' ? jobSpots.filter(s => s.kind === 'factory' && s.pos.distanceTo(f) > 30)[0] : jobSpots.find(s => s.kind === D.job); if (s) p = s.pos.clone(); }
+  if (D.site && consLots.length) { const c = consLots[0]; p = new THREE.Vector3(c[0], 0, c[1] + 21); }
+  if (!p) p = new THREE.Vector3(f.x + 120, 0, f.z + 80);
+  o.pos = [p.x, p.z]; return p;
+}
+const tripMinutes = (o) => Math.max(10, Math.round(destPos(o).distanceTo(factoryPos()) / 25)); // trajet aller en minutes de jeu (camion ~10 m/s)
+let coTruck = null, delivMk = null;
+function companyTruck() {
+  if (coTruck && coTruck.obj.parent) return coTruck;
+  const f = factoryPos(), o = new THREE.Group(); o.position.set(f.x + 4, SW + 0.24, f.z + 2); scene.add(o);
+  loadVeh('Truck_001').then(() => { if (proto.V_Truck_001) o.add(makeObject('V_Truck_001')); });
+  coTruck = { obj: o, speed: 0, fuel: 100, hp: 100, name: 'Camion de l’entreprise', company: true }; parkedPlayerCars.push(coTruck); return coTruck;
+}
+function delivMarker(p) { if (!delivMk) { delivMk = makeMarker(0x16a34a, 30); } delivMk.visible = !!p; if (p) delivMk.position.set(p.x, SW, p.z); }
+function selfOrder() { const co = myCompany(); return co && (co.orders || []).find(o => o.state === 'acceptée' && o.mode === 'self'); }
+function deliveryPrompt() {
+  const o = selfOrder(); if (!o || !player.inCar || player.inCar !== coTruck) return null;
+  if (o.loaded && player.pos.distanceTo(destPos(o)) < 9) return 'E : décharger ' + o.loaded + ' × ' + ECO.itemName(o.pid);
+  if (!o.loaded && player.pos.distanceTo(factoryPos()) < 12) return 'E : charger le camion (' + (o.qty - o.delivered) + ' restants)';
+  return null;
+}
+function deliveryAction() {
+  const o = selfOrder(), co = myCompany(); if (!o || player.inCar !== coTruck) return false;
+  if (o.loaded && player.pos.distanceTo(destPos(o)) < 9) { const r = ECO.unloadCargo(co, o.id, Math.floor(gameNow())); if (r.done) { banner('✅ Commande livrée : +' + r.amount + ' $', 2200); delivMarker(null); L.gps = null; } else if (r.ok) { banner('📦 ' + r.n + ' déchargés · reste ' + r.left + ' : retourne à l’usine', 2200); delivMarker(factoryPos()); L.gps = factoryPos().clone(); L.gpsLabel = 'Usine'; } else banner(r.why, 1500); return true; }
+  if (!o.loaded && player.pos.distanceTo(factoryPos()) < 12) { const r = ECO.loadCargo(co, o.id); if (r.ok) { banner('🚚 ' + r.n + ' chargés · direction ' + o.client, 2000); const p = destPos(o); delivMarker(p); L.gps = p.clone(); L.gpsLabel = o.client; } else banner(r.why, 1500); return true; }
+  return false;
+}
 function checkRepLoss(co) { if (!co || !ECO.repLost(co)) return false; ECO.loseCompany(ecoState().companies, playerId()); phoneNotify('🏭 ' + co.name, 'Réputation trop basse : tu as perdu ton usine (stocks et trésorerie saisis).'); banner('🏭 Usine perdue : réputation trop basse', 3000); if (FAC.open) facRender(); return true; }
 // ---- factory management (GDD §17.6 / §17.8): no interior, the factory door opens this screen. Tabs: Production, Stocks, Livraisons, Ventes, Commandes, Employés
 const FAC = { open: false, tab: 'production', qty: 1, pick: null };
@@ -4189,9 +4238,18 @@ function facRender() {
     h += '<p class="ux">Réputation : ' + '★'.repeat(co.rep ?? 2) + '☆'.repeat(ECO.REP_MAX - (co.rep ?? 2)) + ' (sous ' + ECO.REP_MIN + ' ★ tu perds ton usine)' + ' · CA des commandes : ' + Math.round(co.ordersRevenue || 0).toLocaleString('fr-FR') + ' $</p><table class="ue"><tr><td><b>Client / destination</b></td><td><b>Produit</b></td><td><b>Qté</b></td><td><b>Montant</b></td><td><b>Délai</b></td><td><b>État</b></td><td></td></tr>';
     for (const o of os) { const st = co.stockProd[o.pid] || 0;
       h += '<tr><td>' + esc(o.client) + '</td><td>' + ECO.itemName(o.pid) + '</td><td>' + o.qty + (o.state === 'acceptée' ? ' (stock ' + st + ')' : '') + '</td><td>' + o.amount.toLocaleString('fr-FR') + ' $</td><td>' + (['offre', 'acceptée'].includes(o.state) ? fmtMin(o.deadline - now) : '—') + '</td><td>' + o.state + '</td><td>' +
-        (o.state === 'offre' ? '<button data-ord="' + o.id + '|accept">Accepter</button><button data-ord="' + o.id + '|refuse">Refuser</button>' : o.state === 'acceptée' ? '<button data-ord="' + o.id + '|deliver" ' + (st >= o.qty ? '' : 'disabled') + '>Livrer</button><button data-ord="' + o.id + '|abandon">Abandonner</button>' : '') + '</td></tr>'; }
+        (o.state === 'offre' ? '<button data-ord="' + o.id + '|accept">Accepter</button><button data-ord="' + o.id + '|refuse">Refuser</button>' : o.state === 'acceptée' ? (o.mode ? '<small>' + ECO.MODES[o.mode] + ' · ' + (o.delivered || 0) + '/' + o.qty + ' livrés' + (o.loaded ? ' · ' + o.loaded + ' en route' : '') + (o.ext > 0 ? ' · en attente d’un transporteur' : '') + '</small>' : '<button data-ord="' + o.id + '|deliver">Livrer…</button>') + '<button data-ord="' + o.id + '|abandon">Abandonner</button>' : '') + '</td></tr>';
+      if (FAC.deliv === o.id && o.state === 'acceptée' && !o.mode) { const cap = ECO.capacityFor(o.pid, 20), trips = Math.ceil((o.qty - (o.delivered || 0)) / cap), tm = tripMinutes(o);
+        h += '<tr><td colspan=7><div class="ua"><b>Comment livrer ' + o.qty + ' × ' + ECO.itemName(o.pid) + ' à ' + esc(o.client) + ' ?</b><small>Camion de l’entreprise : ' + cap + ' par voyage → ' + trips + ' voyage' + (trips > 1 ? 's' : '') + ' · trajet ≈ ' + fmtMin(tm) + ' de jeu · stock actuel ' + st + '</small>' +
+          '<button data-mode="' + o.id + '|self">🚚 Livrer soi-même — le camion sort sur la zone de chargement, tu conduis jusqu’à la destination (allers-retours si besoin)</button>' +
+          '<button data-mode="' + o.id + '|npc" ' + (ECO.hasDriver(co) ? '' : 'disabled') + '>👷 Mon chauffeur PNJ — il charge et livre tout seul, sans frais (salaire déjà payé)' + (ECO.hasDriver(co) ? '' : ' · recrute un chauffeur') + '</button>' +
+          '<button data-mode="' + o.id + '|ext">🏢 Entreprise extérieure — un transporteur accepte la mission et livre, frais ' + Math.round(ECO.EXT_FEE * 100) + ' % du montant</button></div></td></tr>'; } }
     h += '</table>';
-  } else h += '<p class="ux">🔒 Cet onglet arrive avec la phase 5 de la feuille de route.</p>';
+  } else if (FAC.tab === 'livraisons') {
+    const L2 = (co.orders || []).filter(o => o.state === 'acceptée');
+    h += '<p class="ux">Livraisons des commandes acceptées. Choisis le mode depuis l’onglet Commandes (bouton « Livrer… »).</p>';
+    h += L2.length ? '<table class="ue"><tr><td><b>Destination</b></td><td><b>Produit</b></td><td><b>Mode</b></td><td><b>Livré</b></td><td><b>En route</b></td><td><b>Délai</b></td></tr>' + L2.map(o => '<tr><td>' + esc(o.client) + '</td><td>' + ECO.itemName(o.pid) + '</td><td>' + (o.mode ? ECO.MODES[o.mode] : '<i>à choisir</i>') + '</td><td>' + (o.delivered || 0) + ' / ' + o.qty + '</td><td>' + (o.loaded || 0) + '</td><td>' + fmtMin(o.deadline - Math.floor(gameNow())) + '</td></tr>').join('') + '</table>' : '<p class="ux"><i>Aucune livraison en cours.</i></p>';
+  }
   el.innerHTML = h + '</div>'; bindFac(el);
 }
 const NPC_NAMES = ['Paul', 'Léa', 'Karim', 'Sofia', 'Hugo', 'Inès', 'Malik', 'Chloé', 'Yanis', 'Emma'];
@@ -4210,9 +4268,13 @@ function bindFac(el) {
   el.querySelectorAll('[data-hire]').forEach(b => b.onclick = () => { ECO.hire(co, b.dataset.hire, pick(NPC_NAMES)); facRender(); });
   el.querySelectorAll('[data-train]').forEach(b => b.onclick = () => say2(ECO.train(co, b.dataset.train)));
   el.querySelectorAll('[data-fire]').forEach(b => b.onclick = () => { ECO.fire(co, b.dataset.fire); facRender(); });
+  el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { const [id, mode] = b.dataset.mode.split('|'); const o = co.orders.find(x => x.id === id);
+    const r = ECO.startDelivery(co, id, mode, { slots: 20, tripMin: tripMinutes(o), wait: Math.round(rr(30, 120)) }); if (!r.ok) return say2(r); FAC.deliv = null;
+    if (mode === 'self') { const tr = companyTruck(); const l = ECO.loadCargo(co, id); closeFactory(); const p = destPos(o); delivMarker(p); L.gps = p.clone(); L.gpsLabel = o.client; banner(l.ok ? '🚚 Camion chargé (' + l.n + ') sur la zone de chargement : conduis jusqu’à ' + o.client : l.why, 2600); }
+    else { banner(mode === 'npc' ? '👷 Le chauffeur part livrer (' + r.trips + ' voyage' + (r.trips > 1 ? 's' : '') + ')' : '🏢 Mission publiée : un transporteur va l’accepter', 2000); facRender(); } });
   el.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => { const [id, pnj] = b.dataset.buy.split('|'); const o = ECO.buyOffers().find(x => x.id === id && (x.pnj || '') === pnj); say2(ECO.buy(co, o, FAC.qty, ecoState().pnj)); });
   el.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => { const [id, d] = b.dataset.sell.split('|'); const r = ECO.sell(co, id, Math.min(FAC.qty, co.stockProd[id] || 0), d, GT.day); if (r.ok) banner('💰 +' + r.gain + ' $ (trésorerie)', 1200); say2(r); });
-  el.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => { const [id, a] = b.dataset.ord.split('|'); if (a === 'deliver') { const r = ECO.completeOrder(co, id, Math.floor(gameNow())); if (r.ok) banner('✅ Commande livrée : +' + r.amount + ' $', 1600); say2(r); } else { const r = ECO.orderAction(co, id, a); if (!checkRepLoss(co)) say2(r); } });
+  el.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => { const [id, a] = b.dataset.ord.split('|'); if (a === 'deliver') { FAC.deliv = FAC.deliv === id ? null : id; facRender(); } else { const r = ECO.orderAction(co, id, a); if (!checkRepLoss(co)) say2(r); } });
 }
 const playerId = () => (typeof sbUser !== 'undefined' && sbUser && sbUser.id) || 'local';
 window.ECO = ECO; window.ecoState = ecoState;
@@ -5845,6 +5907,14 @@ function start() {
         const bo = ECO.buyOffers().find(x => x.id === 'fer'); const b = ECO.buy(co, bo, 5, E.pnj); const s = ECO.sell(co, 'acier', 2, 'magasins', GT.day);
         console.log('FAC4 order=' + r.ok + ' +' + r.amount + ' rep=' + co.rep + ' buy=' + b.ok + ' sell=' + s.ok + ' gain=' + s.gain + ' cash=' + co.cash + ' bank=' + L.bank);
         FAC.tab = Q.get('tab') || 'production'; facRender();
+      } else if (auto === 'deliv') {
+        game.on = true; L.bank = 99999; const E = ecoState(); const co = ECO.createCompany(E.companies, playerId(), 'Test', 'agro'); co.cash = 5000; ECO.refreshOrders(co, Math.floor(gameNow()));
+        const o = co.orders[0]; ECO.orderAction(co, o.id, 'accept'); co.stockProd[o.pid] = o.qty + 5; openFactory(); FAC.tab = 'commandes'; FAC.deliv = o.id; facRender();
+        const dp = destPos(o), tm = tripMinutes(o); document.querySelector('[data-mode="' + o.id + '|self"]').click();
+        const tr = coTruck; player.inCar = tr; tr.obj.position.set(dp.x, SW + 0.24, dp.z); player.pos.copy(tr.obj.position); const pr = deliveryPrompt(); deliveryAction();
+        let k = 0; while (o.state === 'acceptée' && k++ < 20) { player.pos.copy(factoryPos()); deliveryAction(); player.pos.copy(dp); deliveryAction(); }
+        console.log('DELIV dest=' + o.client + ' at ' + dp.toArray().map(Math.round) + ' trip=' + tm + 'min prompt=' + pr + ' state=' + o.state + ' delivered=' + o.delivered + '/' + o.qty + ' cash=' + co.cash + ' rep=' + co.rep);
+        player.inCar = null; closeFactory(); FAC.tab = 'commandes'; FAC.deliv = (co.orders.find(x => x.state === 'offre') || {}).id; if (FAC.deliv) ECO.orderAction(co, FAC.deliv, 'accept'); openFactory();
       } else if (auto === 'utilnet') {
         const d = doors.find(d => d.type === 'appart' && !d.service); setHome(d, true); L.bank = 100; L.eau = L.elec = false; game.on = true; togglePhone(true); phoneGo('internet');
         const r = []; utilToggle('eau'); r.push('eau=' + L.eau + ' bank=' + L.bank); utilToggle('elec'); r.push('elec=' + L.elec + ' bank=' + L.bank); utilToggle('eau'); r.push('eauResil=' + !L.eau); utilToggle('eau'); phoneRender(); console.log('UTILNET ' + r.join(' '));

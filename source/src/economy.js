@@ -258,15 +258,18 @@ export const FACTORY_PRICE = { agro: 1500, scierie: 1500, construction: 3000, ch
 // Phase 4 — commerce, ventes et commandes (GDD §17.3, §17.8.1, §17.11, §15.3 réputation)
 // =====================================================================
 // Achats : matières premières au marché (stock numérique), produits des grandes entreprises PNJ
-export const BUY_MARKUP = 1.25;
+export const BUY_MARKUP = 1.25, PNJ_MARKUP = 1.6;
+const PNJ_FOR = { scierie: 'meubles_pnj', mobilier: 'meubles_pnj', construction: 'meubles_pnj', chimie: 'raffinerie', agro: 'raffinerie', metal: 'assemblage_auto', electronique: 'assemblage_auto', automobile: 'assemblage_auto' };
 export function buyOffers() {
   const r = Object.entries(RAW).map(([id, x]) => ({ id, n: x.n, p: Math.round(x.p * BUY_MARKUP * 100) / 100, from: 'Marché des matières premières' }));
   for (const [k, c] of Object.entries(PNJ_COMPANIES)) for (const [id, s] of Object.entries(c.sells)) r.push({ id, n: s.n, p: s.p, from: c.n, pnj: k });
+  // produits des autres usines : vendus au prix fort par la grande entreprise PNJ du secteur
+  for (const [id, P] of Object.entries(PRODUCTS)) if (!r.some(o => o.id === id)) { const k = PNJ_FOR[P.factory]; r.push({ id, n: P.n, p: Math.round(P.price * PNJ_MARKUP * 100) / 100, from: PNJ_COMPANIES[k].n + ' (prix fort)', pnj: k, unlimited: true }); }
   return r;
 }
 export function buy(co, offer, n, pnjState) {
   const cost = Math.round(offer.p * n * 100) / 100; if (co.cash < cost) return { ok: false, why: 'Trésorerie insuffisante (' + cost + ' $)' };
-  if (offer.pnj) { const s = pnjState[offer.pnj]; if ((s.stock[offer.id] || 0) < n) return { ok: false, why: 'Stock insuffisant chez ' + offer.from }; s.stock[offer.id] -= n; }
+  if (offer.pnj && !offer.unlimited) { const s = pnjState[offer.pnj]; if ((s.stock[offer.id] || 0) < n) return { ok: false, why: 'Stock insuffisant chez ' + offer.from }; s.stock[offer.id] -= n; }
   co.cash -= cost; co.stockRaw[offer.id] = (co.stockRaw[offer.id] || 0) + n; co.spent = (co.spent || 0) + cost; return { ok: true, cost };
 }
 // Ventes : destinations prévues par le GDD, prix selon la destination ; les magasins ont une demande limitée par jour
@@ -335,3 +338,57 @@ export function completeOrder(co, id, nowMin) {
 
 // retire l'usine au joueur (réputation sous le seuil) : l'entreprise et ses stocks sont supprimés
 export function loseCompany(registry, ownerId) { const co = registry[ownerId]; if (!co) return null; delete registry[ownerId]; return co; }
+
+// =====================================================================
+// Phase 5 — transport et livraisons (GDD §18.3, §18.4) : 3 modes, capacité réelle des véhicules, plusieurs voyages
+// =====================================================================
+export const MODES = { self: 'Livrer soi-même', npc: 'Livraison par mon chauffeur PNJ', ext: 'Entreprise extérieure' };
+export const EXT_FEE = 0.10;                       // l'entreprise extérieure prend 10 % du montant
+export const SLOT_UNITS = 10;                      // une case de coffre = une pile de 10 unités
+export const unitsPerItem = (pid) => (PRODUCTS[pid] && PRODUCTS[pid].factory === 'automobile') ? SLOT_UNITS * 10 : 1; // un véhicule fabriqué occupe 10 cases
+export const capacityFor = (pid, slots) => Math.max(1, Math.floor(slots * SLOT_UNITS / unitsPerItem(pid)));
+export const hasDriver = (co) => (co.employees || []).some(e => e.role === 'chauffeur');
+// prépare la livraison d'une commande acceptée : le stock est réservé (retiré) au départ de chaque chargement
+export function startDelivery(co, id, mode, opt = {}) {
+  const o = (co.orders || []).find(o => o.id === id); if (!o || o.state !== 'acceptée') return { ok: false, why: 'Commande non acceptée' };
+  if (o.mode) return { ok: false, why: 'Livraison déjà en cours (' + MODES[o.mode] + ')' };
+  if (mode === 'npc' && !hasDriver(co)) return { ok: false, why: 'Recrute un chauffeur (onglet Employés)' };
+  if (mode === 'npc' && opt.strike) return { ok: false, why: 'Grève des transports : livraison PNJ indisponible' };
+  o.delivered = o.delivered || 0; o.loaded = 0; o.mode = mode; o.cap = capacityFor(o.pid, opt.slots || 20); o.trip = opt.tripMin || 30;
+  if (mode !== 'self') { o.t = 0; o.ext = mode === 'ext' ? (opt.wait ?? 60) : 0; }
+  return { ok: true, cap: o.cap, trips: Math.ceil((o.qty - o.delivered) / o.cap) };
+}
+// chargement au départ (mode soi-même) : prend au plus la capacité, dans la limite du stock et du reste à livrer
+export function loadCargo(co, id) {
+  const o = (co.orders || []).find(o => o.id === id); if (!o || o.mode !== 'self') return { ok: false, why: 'Pas de livraison soi-même' };
+  if (o.loaded) return { ok: false, why: 'Déjà chargé : ' + o.loaded };
+  const n = Math.min(o.cap, o.qty - o.delivered, co.stockProd[o.pid] || 0); if (n <= 0) return { ok: false, why: 'Stock insuffisant' };
+  co.stockProd[o.pid] -= n; if (!co.stockProd[o.pid]) delete co.stockProd[o.pid]; o.loaded = n; return { ok: true, n };
+}
+// déchargement à destination : ajoute la quantité livrée ; la commande n'est validée que quand tout est livré
+export function unloadCargo(co, id, nowMin) {
+  const o = (co.orders || []).find(o => o.id === id); if (!o || !o.loaded) return { ok: false, why: 'Rien à décharger' };
+  o.delivered += o.loaded; const n = o.loaded; o.loaded = 0;
+  if (o.delivered >= o.qty) return finishOrder(co, o, nowMin, 0);
+  return { ok: true, n, left: o.qty - o.delivered };
+}
+function finishOrder(co, o, nowMin, fee) {
+  if (nowMin > o.deadline) return { ok: false, why: 'Délai dépassé' };
+  const pay = Math.round(o.amount * (1 - fee)); co.cash += pay; co.revenue = (co.revenue || 0) + pay; co.ordersRevenue = (co.ordersRevenue || 0) + pay;
+  o.state = 'livrée'; o.mode = null; co.rep = Math.min(REP_MAX, (co.rep ?? REP_START) + 1); return { ok: true, done: true, amount: pay };
+}
+// modes automatiques (chauffeur PNJ / entreprise extérieure) : allers-retours calculés selon la distance, plusieurs voyages si nécessaire
+export function tickDeliveries(co, dm, nowMin) {
+  const ev = [];
+  for (const o of co.orders || []) {
+    if (o.state !== 'acceptée' || !o.mode || o.mode === 'self') continue;
+    let d = dm; if (o.ext > 0) { const w = Math.min(o.ext, d); o.ext -= w; d -= w; if (o.ext <= 0) ev.push({ type: 'ext-accept', o }); }
+    let guard = 0;
+    while (d > 0 && o.state === 'acceptée' && guard++ < 200) {
+      if (!o.loaded) { const n = Math.min(o.cap, o.qty - o.delivered, co.stockProd[o.pid] || 0); if (n <= 0) { if (!o.waitStock) ev.push({ type: 'nostock', o }); o.waitStock = 1; break; } o.waitStock = 0; co.stockProd[o.pid] -= n; if (!co.stockProd[o.pid]) delete co.stockProd[o.pid]; o.loaded = n; o.t = o.trip; }
+      const s = Math.min(o.t, d); o.t -= s; d -= s;
+      if (o.t <= 0) { o.delivered += o.loaded; o.loaded = 0; ev.push({ type: 'trip', o }); if (o.delivered >= o.qty) { const r = finishOrder(co, o, nowMin, o.mode === 'ext' ? EXT_FEE : 0); ev.push({ type: r.ok ? 'done' : 'late', o, r }); break; } o.t = o.trip; d -= Math.min(d, o.trip); /* retour à l'usine */ }
+    }
+  }
+  return ev;
+}
