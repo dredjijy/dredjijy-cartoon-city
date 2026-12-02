@@ -1015,6 +1015,8 @@ const WORLD = { R: 1500, play: 1330, seaZ: 1330, beachZ: 1230, desertX: -760, ri
   farm: { n: 'Valley Farm', rect: [680, -495, 880, -345], road: [[780, 18], [780, -345]] },
   forests: [{ n: 'Forêt du Nord-Ouest', rect: [-690, -1140, -510, -1010], depot: [-600, -990] }, { n: 'Forêt du Nord', rect: [370, -1125, 530, -985], depot: [450, -1133] },
     { n: 'Forêt de l’Est', rect: [975, 335, 1105, 505], depot: [1128, 420] }, { n: 'Forêt du Sud', rect: [-600, 905, -440, 1040], depot: [-520, 1075] }],
+  // aerodromes (GDD §19.5: planes link the cities): runway strip along X, centre given
+  airfields: [{ c: 'Ville Principale', x: -100, z: -492 }, { c: 'Ville Nord', x: 280, z: -1225 }, { c: 'Ville Ouest', x: -1000, z: -140 }, { c: 'Ville Est', x: 1000, z: -130 }, { c: 'Ville Portuaire', x: 260, z: 955 }],
   quarries: [{ n: 'Carrière de pierre', res: ['pierre', 'fer'], rect: [-1080, -500, -920, -340], road: [[-1146, -420], [-1080, -420]], ground: 0xbcaaa4 },
     { n: 'Carrière de sable', res: ['sable', 'cuivre', 'argent'], rect: [-1080, 540, -920, 700], road: [[-1146, 620], [-1080, 620]], ground: 0xe3cc8f },
     { n: 'Carrière d’argile', res: ['argile', 'or'], rect: [1080, -700, 1220, -540], road: [[958, -620], [1080, -620]], ground: 0xb07a52 }] };
@@ -1022,6 +1024,7 @@ const WORLD = { R: 1500, play: 1330, seaZ: 1330, beachZ: 1230, desertX: -760, ri
 function worldZones() { const W = WORLD, z = [];
   for (const v of W.villages) { const [a, b] = v.road.slice(-2), L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, s = [b[0] - ux * 190, b[1] - uz * 190];
     z.push({ k: 'village', n: v.n, v, rect: [Math.min(s[0], b[0]) - 40, Math.min(s[1], b[1]) - 40, Math.max(s[0], b[0]) + 40, Math.max(s[1], b[1]) + 40] }); }
+  for (const a of W.airfields) z.push({ k: 'air', n: 'Aérodrome ' + a.c, rect: [a.x - 110, a.z - 22, a.x + 110, a.z + 22] });
   z.push({ k: 'farm', n: W.farm.n, rect: W.farm.rect }); for (const f of W.forests) z.push({ k: 'forest', n: f.n, rect: f.rect, f }); for (const q of W.quarries) z.push({ k: 'quarry', n: q.n, rect: q.rect, q });
   return z; }
 const mountainH = (x, z) => { // height of the border mountains (0 inside the playable square, none on the sea side)
@@ -1137,8 +1140,29 @@ const NODE_MODEL = { pierre: [/^N_Rock_/, 1.6], fer: [/^K_Iron_Nugget/, 3], cuiv
 function harvestZone(rect, list) { const [a, b, c, d] = rect;
   for (const [res, n] of list) { const M = NODE_MODEL[res]; if (!M) continue; for (let k = 0; k < n; k++) { const name = pickP(M[0]); if (!name) break; const pos = new THREE.Vector3(rr(a + 6, c - 6), 0, rr(b + 6, d - 6)), sc = M[1] * rr(0.85, 1.15);
     const o = makeObject(name); o.position.copy(pos); o.rotation.y = rr(0, 6); o.scale.setScalar(sc); scene.add(o); nodes.push({ res, pos, o, alive: true, t: 0, sc }); if (res === 'bois' || res === 'pierre') addCol(pos.x - 0.6, pos.z - 0.6, pos.x + 0.6, pos.z + 0.6, 0); } } }
+const airfields = []; const FLIGHT = 80;
+function buildAirfields() { // runway (asphalt + centre dashes) with a pack plane parked at its end and a counter
+  const PL = ['Plane_2_A', 'Plane_1_B', 'Plane_3_B'].filter(n => proto[n]);
+  WORLD.airfields.forEach((a, k) => { NOGREEN.push([a.x - 110, a.z - 22, a.x + 110, a.z + 22]);
+    flat(210, 20, a.x, 0.06, a.z, asphaltMat); for (let x = -95; x <= 95; x += 12) flat(6, 0.5, a.x + x, 0.07, a.z, paintMat);
+    const nm = PL[k % PL.length]; let o = null; if (nm) { o = makeObject(nm); o.position.set(a.x - 90, 0.06 - proto[nm].bb.min.y, a.z); o.rotation.y = 0; scene.add(o); }
+    const pos = new THREE.Vector3(a.x - 80, 0, a.z + 16), mk = makeMarker(0x29b6f6, 6); mk.position.copy(pos);
+    groundSign('✈️ Aérodrome · ' + a.c, '#0277bd', a.x - 60, a.z + 16, 0, 0.08);
+    const af = { ...a, pos, mk, plane: o, home: o && o.position.clone() }; airfields.push(af); jobSpots.push({ kind: 'air', def: { label: '✈️ Aérodrome' }, pos, mk, air: af }); });
+}
+let FL = null;
+function flightMenu(af) {
+  openMenu('✈️ Aérodrome · ' + af.c, airfields.filter(b => b !== af).map(b => ({ t: '🛫 Vol vers ' + b.c + ' — ' + FLIGHT + ' $', fn: () => { if (!af.plane) { banner('Aucun avion disponible', 1400); return; } if (!payMoney(FLIGHT)) return; closeMenu(); FL = { from: af, to: b, t: 0 }; player.onBus = { obj: af.plane, taxi: true }; player.ch.o.visible = false; banner('🛫 Décollage vers ' + b.c, 1600); }, keep: false })),
+    'Les avions relient les villes entre elles (les taxis et les bus restent dans leur ville).');
+}
+function updateFlight(dt) {
+  if (!FL) return; FL.t += dt; const p = FL.from.plane, k = Math.min(1, FL.t / 4);
+  p.position.x = FL.from.home.x + 180 * k * k; p.position.y = FL.from.home.y + Math.max(0, (k - 0.55) * 60); p.rotation.z = 0; 
+  if (FL.t > 4) { p.position.copy(FL.from.home); const to = FL.to; FL = null; player.onBus = null; player.ch.o.visible = true; const v = new THREE.Vector3(to.pos.x + 3, 0, to.pos.z + 2); collide(v, 0.6); player.pos.set(v.x, groundY(v.x, v.z), v.z);
+    GT.min += 45; banner('🛬 Arrivé : ' + to.c, 1800); phoneNotify('✈️ Vol', 'Atterrissage à ' + to.c); }
+}
 function buildZones() {
-  const W = WORLD; W.villages.forEach(buildVillage); buildValleyFarm();
+  const W = WORLD; buildAirfields(); W.villages.forEach(buildVillage); buildValleyFarm();
   for (const f of W.forests) { NOGREEN.push(f.rect); harvestZone(f.rect, [['bois', 45]]); const [a, b, c, d] = f.rect; for (let k = 0; k < 40; k++) put(pick(['N_Conifer_Tree_2_DH', 'N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC'].filter(n => proto[n])), rr(a, c), 0, rr(b, d), rr(0, 6), rr(1.2, 1.8)); depotAt(f.depot[0], f.depot[1], 'foret', f.n); }
   for (const q of W.quarries) { zoneGround(q.rect, q.ground); NOGREEN.push(q.rect); const n = { pierre: 26, sable: 14, argile: 20, fer: 8, cuivre: 8, argent: 6, or: 5 }; harvestZone(q.rect, q.res.map(r => [r, n[r]]));
     const [a, b, c, d] = q.rect, e = q.road[q.road.length - 1]; depotAt(e[0] + (e[0] < (a + c) / 2 ? 8 : -8), e[1] + 10, 'carriere', q.n); groundSign('⛏️ ' + q.n, '#546e7a', (a + c) / 2, b - 6, 0, 0.06);
@@ -1977,6 +2001,7 @@ window.startGame = (free) => {
 function updateGame(dt) {
   obstacles.length = 0;
   if (!game.on) return;
+  updateTaxi(dt); updateFlight(dt);
   if (player.onBus) player.pos.copy(player.onBus.obj.position);
   else if (player.inCar) updatePlayerCar(dt); else updatePlayerFoot(dt);
   updateMissions(dt);
@@ -2530,6 +2555,7 @@ function jobAction() {
     if (s.def.sell) { if (car && s.kind !== 'warehouse') { sellAll(); return true; } if (car) return false; openMenu(s.kind === 'warehouse' ? '📦 Comptoir général de stockage' : s.def.label || '🏭', [...(s.kind === 'factory' ? [{ t: '🏭 Gestion de mon usine', fn: () => { closeMenu(); openFactory(); }, keep: false }] : []), ...(s.kind === 'warehouse' ? comptoirRows() : []), { t: '💰 Vendre mes ressources (' + invCount() + ')', fn: () => sellAll() }, { t: '🏭 Travailler 25 s (+40 $)', fn: () => { closeMenu(); work(25, 40, s.kind === 'factory' ? 'Travail à l’usine' : 'Manutention'); }, keep: false }]); return true; }
     if (s.kind === 'farm' && J.job === 'fermier' && J.inv.legumes) { sellAll(['legumes']); return true; }
     if (s.kind === 'depot') { if (!car) depotMenu(s.dep); return !car; }
+    if (s.kind === 'air') { if (!car) flightMenu(s.air); return !car; }
     if (s.def.garage) { if (car) { if (payMoney(20)) { car.hp = 100; car.speed = 0; banner('🔧 Véhicule réparé (−20 $)', 1600); } } else buyCar(s); return true; }
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') {
       J.task.stage = 'go'; J.task.mks = J.task.list.map(d => { const m = makeMarker(0x8d6e63, 20); m.position.set(d.x, SW, d.z); return m; });
@@ -2684,6 +2710,7 @@ function jobPrompt() {
     if (s.def.garage) return player.inCar ? 'E : réparer / laver le véhicule' : 'E : acheter une voiture de sport (250 $)';
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') return 'E : charger les colis';
     if (s.kind === 'farm' && J.job === 'fermier' && J.inv.legumes) return 'E : vendre ' + J.inv.legumes + ' légumes';
+    if (s.kind === 'air') return player.inCar ? 'Aérodrome : descends du véhicule' : 'E : prendre un vol';
     if (s.kind === 'depot') return player.inCar ? 'Dépôt : descends du véhicule' : 'E : dépôt (' + s.dep.name + ')';
     const jb = s.def.job; if (jb && !player.inCar) return J.job === jb ? 'E : quitter le métier ' + JOBS[jb].label : 'E : devenir ' + JOBS[jb].label;
   }
@@ -3347,6 +3374,7 @@ function openChest() {
 // ---- E key (highest priority)
 function lifeAction() {
   if (UI.open) return true;
+  if (taxiPrompt()) { taxiBoard(); return true; }
   if (L.placing) { confirmPlace(); return true; }
   if (L.sitting) { L.sitting = null; standPose(player.ch); closeMenu(); banner('Debout', 600); return true; }
   if (!inside && !player.inCar) { const h = nearestSpot('hospital'); if (h && Math.hypot(h.pos.x - player.pos.x, h.pos.z - player.pos.z) < 7) { const hd = hospitalDoor(); if (hd) { enterDoor(hd); return true; } } }
@@ -3452,6 +3480,7 @@ function updateNeedsHud() {
   if (el._h !== h) { el._h = h; el.innerHTML = h; }
 }
 function lifePrompt() {
+  { const tp = taxiPrompt(); if (tp) return tp; }
   if (L.placing) return 'R : tourner · E : poser · Échap : annuler';
   if (L.sitting) return 'Assis (repos) · E : se lever';
   if (player.inCar && gatePrompt()) return gatePrompt();
@@ -3973,6 +4002,7 @@ function stopNearPlayer() {
 function busAtStop(st) { return buses.find(b => b.atStop === st); }
 const BUS_FARE = 2;
 function busAction() { // E key while on foot near a stop, or on a bus
+  if (player.onBus && player.onBus.taxi) { banner('🚕 Course en cours', 1000); return true; }
   if (player.onBus) {
     const b = player.onBus;
     if (!b.atStop) { banner('Attends le prochain arrêt', 1400); return true; }
@@ -3990,6 +4020,7 @@ function busAction() { // E key while on foot near a stop, or on a bus
   return true;
 }
 function busPrompt() {
+  if (player.onBus && player.onBus.taxi) return FL ? '✈️ Vol vers ' + FL.to.c : '🚕 Course vers ' + (TX && TX.dest ? TX.dest.n : '…');
   if (player.onBus) {
     const b = player.onBus, nx = nextStopOf(b);
     return BUS_LINES[b.line].name + (b.atStop ? ' · Arrêt ' + b.atStop.name + ' · E : descendre' : ' · Prochain arrêt : ' + (nx ? nx.name : '…'));
@@ -5521,7 +5552,7 @@ function openBigMap(mode) {
     const near = [...destinations(), ...L.props.map(p => ['🏠 Appartement ' + doors[p.uid].label, doors[p.uid].x, doors[p.uid].z])].sort((a, b) => Math.hypot(a[1] - x, a[2] - z) - Math.hypot(b[1] - x, b[2] - z))[0];
     const pickN = near && Math.hypot(near[1] - x, near[2] - z) < 30 ? near : ['📍 Point choisi', x, z];
     close();
-    if (mode === 'taxi') { const p = 2 + Math.round(Math.hypot(pickN[1] - player.pos.x, pickN[2] - player.pos.z) / 50); travelTo(pickN[1], pickN[2], pickN[0], p); }
+    if (mode === 'taxi') { banner('Le taxi ne va qu’aux destinations de la liste', 1500); }
     else gpsSet(pickN[1], pickN[2], pickN[0]);
   };
 }
@@ -5863,6 +5894,53 @@ function travelTo(x, z, label, price) {
   setTimeout(() => { const v = new THREE.Vector3(x, SW, z); collide(v, 0.6); player.pos.set(v.x, groundY(v.x, v.z), v.z); GT.min += Math.min(60, Math.round(Math.hypot(x, z) / 40) + 5); f.style.display = 'none'; banner('Arrivé : ' + label, 1400); phoneNotify('🚕 Taxi', 'Arrivé : ' + label); }, 1500);
   return true;
 }
+// ---- taxis (GDD §19): one service per city, they follow the road grid of their city and never leave it
+function cityGrids() { return [{ name: 'Ville Principale', x: 0, z: 0, h: HALF, n: N }].concat(TOWNS.map(T => ({ name: T.name, x: T.x, z: T.z, h: T.h, n: WORLD.townN }))); }
+function cityAt(x, z) { return cityGrids().find(c => Math.abs(x - c.x) < c.h + 6 && Math.abs(z - c.z) < c.h + 6) || null; }
+function gridRoute(c, A, B) { // A, B: world points; route on the road centre lines: A' -> crossing -> crossing -> B'
+  const L0x = c.x - c.h, L0z = c.z - c.h, snap = (v, o) => Math.max(0, Math.min(c.n, Math.round((v - o) / P))) * P + o;
+  const onRoad = (p) => { const sx = snap(p.x, L0x), sz = snap(p.z, L0z); return Math.abs(p.x - sx) < Math.abs(p.z - sz) ? { x: sx, z: Math.max(L0z, Math.min(L0z + c.n * P, p.z)), v: true } : { x: Math.max(L0x, Math.min(L0x + c.n * P, p.x)), z: sz, v: false }; };
+  const a = onRoad(A), b = onRoad(B), cross = (p, toward) => p.v ? { x: p.x, z: snap(toward.z, L0z) === p.z ? p.z : (toward.z > p.z ? Math.ceil((p.z - L0z) / P) : Math.floor((p.z - L0z) / P)) * P + L0z } : { x: (toward.x > p.x ? Math.ceil((p.x - L0x) / P) : Math.floor((p.x - L0x) / P)) * P + L0x, z: p.z };
+  const ia = cross(a, b), ib = cross(b, a), pts = [a, ia, { x: ib.x, z: ia.z }, ib, b].map(p => new THREE.Vector3(p.x, RT + 0.24, p.z));
+  return pts.filter((p, k) => k === 0 || p.distanceTo(pts[k - 1]) > 0.5);
+}
+const routeLen = (pts) => pts.reduce((s, p, k) => k ? s + p.distanceTo(pts[k - 1]) : 0, 0);
+function taxiDests(c) { // main places of THIS city + home / office / factory when owned and in this city
+  const inC = (x, z) => cityAt(x, z) === c || (cityAt(x, z) && cityAt(x, z).name === c.name), r = [];
+  if (L.home !== null && L.home !== undefined) { const h = doors[L.home], b = h.unit ? h.of : h; if (inC(b.x, b.z)) r.push(['🏠 Ma résidence principale', b.x + b.out[0] * 2, b.z + b.out[1] * 2]); }
+  if (L.fin && L.fin.desk != null) { const d = doors.find(x => x.service === 'finance'); if (d && inC(d.x, d.z)) r.push(['💼 Mon bureau', d.x + d.out[0] * 2, d.z + d.out[1] * 2]); }
+  if (myCompany()) { const f = jobSpots.filter(s => s.kind === 'factory' && inC(s.pos.x, s.pos.z)).sort((a, b) => pdist(a.pos.x, a.pos.z) - pdist(b.pos.x, b.pos.z))[0]; if (f) r.push(['🏭 Mon usine', f.pos.x, f.pos.z]); }
+  for (const [k, s] of Object.entries(SERVICES)) { const d = doors.filter(x => x.service === k && inC(x.x, x.z)).sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z))[0]; if (d) r.push([s.label, d.x + d.out[0] * 2, d.z + d.out[1] * 2]); }
+  r.push(['🏙️ Centre de ' + c.name, c.x + P / 2 - 26, c.z + P / 2 - 26]);
+  { const af = airfields.find(a => a.c === c.name); if (af) r.push(['🛫 Sortie vers l’aérodrome', Math.max(c.x - c.h + 2, Math.min(c.x + c.h - 2, af.pos.x)), Math.max(c.z - c.h + 2, Math.min(c.z + c.h - 2, af.pos.z))]); }
+  for (const s of jobSpots) if (s.def && s.def.label && s.kind !== 'depot' && inC(s.pos.x, s.pos.z) && !r.some(e => e[0] === s.def.label)) r.push([s.def.label, s.pos.x, s.pos.z]);
+  return r;
+}
+let TX = null; const TX_SPEED = 16;
+function callTaxi(c) {
+  const corners = []; for (let i = 0; i <= c.n; i++) for (let j = 0; j <= c.n; j++) corners.push(new THREE.Vector3(c.x - c.h + i * P, 0, c.z - c.h + j * P));
+  const far = corners.filter(p => pdist(p.x, p.z) > 90).sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z))[0] || corners[0];
+  const nm = ['C_Taxi', 'Taxi_1', 'Taxi', 'Taxi_2'].find(n => proto[n]); const obj = makeObject(nm); scene.add(obj);
+  const path = gridRoute(c, far, player.pos); obj.position.copy(path[0]);
+  TX = { c, obj, path, i: 1, stage: 'come', wait: player.pos.clone() }; L.gps = null; banner('🚕 Taxi en route vers toi', 1800); phoneNotify('🚕 Taxi', 'Un taxi de ' + c.name + ' arrive');
+}
+function taxiEnd() { if (!TX) return; if (TX.stage === 'ride') { player.onBus = null; player.ch.o.visible = true; } scene.remove(TX.obj); TX = null; }
+function taxiBoard() { // in the taxi: choose one of the fixed destinations
+  const c = TX.c; openMenu('🚕 Taxi · ' + c.name, taxiDests(c).map(([n, x, z]) => { const route = gridRoute(c, TX.obj.position, new THREE.Vector3(x, 0, z)), price = 2 + Math.round(routeLen(route) / 50);
+    return { t: n + ' — ' + price + ' $', fn: () => { if (!payMoney(price)) return; closeMenu(); TX.path = route; TX.i = 1; TX.stage = 'ride'; TX.dest = { x, z, n }; player.onBus = { obj: TX.obj, taxi: true }; player.ch.o.visible = false; banner('🚕 Direction : ' + n, 1600); }, keep: false }; }), 'Destinations de ' + c.name + ' uniquement : les taxis ne font pas de trajets entre les villes.');
+}
+function updateTaxi(dt) {
+  if (!TX) return; const o = TX.obj;
+  if (TX.stage === 'come' || TX.stage === 'ride') {
+    let step = TX_SPEED * dt;
+    while (step > 0 && TX.i < TX.path.length) { const tg = TX.path[TX.i], d = o.position.distanceTo(tg); if (d <= step) { o.position.copy(tg); step -= d; TX.i++; } else { const v = tg.clone().sub(o.position).normalize(); o.position.addScaledVector(v, step); o.rotation.y = Math.atan2(v.x, v.z); step = 0; } }
+    if (TX.i >= TX.path.length) {
+      if (TX.stage === 'come') { TX.stage = 'wait'; banner('🚕 Ton taxi est arrivé : E pour monter', 2200); phoneNotify('🚕 Taxi', 'Ton taxi t’attend'); }
+      else { const v = new THREE.Vector3(TX.dest.x, SW, TX.dest.z); collide(v, 0.6); player.onBus = null; player.ch.o.visible = true; player.pos.set(v.x, groundY(v.x, v.z), v.z); banner('Arrivé : ' + TX.dest.n, 1600); phoneNotify('🚕 Taxi', 'Arrivé : ' + TX.dest.n); scene.remove(o); TX = null; }
+    }
+  }
+}
+function taxiPrompt() { return TX && TX.stage === 'wait' && !player.inCar && !inside && TX.obj.position.distanceTo(player.pos) < 6 ? 'E : monter dans le taxi' : null; }
 function destinations() {
   const r = [];
   if (L.home !== null) { const h = doors[L.home]; r.push(['🏠 Mon logement', h.x + h.out[0] * 2, h.z + h.out[1] * 2]); }
@@ -5879,10 +5957,13 @@ const APP = {
     const mt = navTarget(); if (mt) s.append(prow('🎯 Suivre la mission : ' + mt.label, () => { L.gps = null; }));
     s.append(prow('🗺️ Agrandir la carte / choisir une destination', () => openBigMap('gps')));
     s.append(prow('🔎 Choisir une destination (Internet)', () => { phoneGo('internet'); })); },
-  taxi(s) {
-    s.append(prow('🗺️ Choisir sur la carte', () => openBigMap('taxi')));
-    s.append(pel('p', 'pt', 'Un taxi t’emmène où tu veux. 2 $ + 1 $ / 50 m.'));
-    for (const [n, x, z] of destinations()) { const p = 2 + Math.round(pdist(x, z) / 50); s.append(prow(n + ' · ' + p + ' $', () => travelTo(x, z, n, p))); }
+  taxi(s) { // GDD §19: call from where you are, the taxi drives to you on the roads, fixed destinations of this city only
+    const c = cityAt(player.pos.x, player.pos.z);
+    if (!c) { s.append(pel('p', 'pt', '🚫 Pas de taxi ici : les taxis roulent uniquement dans les villes (chaque ville a son propre service).')); return; }
+    s.append(pel('p', 'pt', '🚕 Taxis de ' + c.name + ' · 2 $ + 1 $ / 50 m de route'));
+    if (TX) { s.append(pel('p', 'pt', TX.stage === 'come' ? 'Ton taxi arrive…' : TX.stage === 'wait' ? 'Ton taxi t’attend : approche-toi et appuie sur E' : 'Course en cours')); if (TX.stage !== 'ride') s.append(prow('❌ Annuler le taxi', () => taxiEnd())); return; }
+    s.append(prow('📞 Appeler un taxi ici', () => { if (inside || player.inCar) { banner(inside ? 'Sors du bâtiment d’abord' : 'Descends de voiture d’abord', 1400); return; } callTaxi(c); togglePhone(false); }));
+    s.append(pel('p', 'pt', 'Destinations (choisies une fois dans le taxi) :')); for (const [n] of taxiDests(c)) s.append(pel('p', 'pt', '• ' + n));
   },
   urgences(s) {
     s.append(pel('p', 'pt', 'Santé : ' + Math.round(L.needs.sante ?? 100) + ' %' + (L.sick ? ' · malade' : '')));
@@ -6115,6 +6196,19 @@ function start() {
         const pl = plots[0]; player.pos.set(pl.x + 2.9, 0, pl.z); step(); jobAction(); jobAction(); pl.t = 0; step(); step(); jobAction();
         window.MSTATE = { job: J.job, inv: J.inv, plots: plots.map(p => p.state) }; plots[1].state = 'mur'; setPlot(plots[1]); plots[2].state = 'pousse'; setPlot(plots[2]);
         cam.yaw = -0.6; cam.dist = 24; cam.pitch = 0.6; for (let i = 0; i < 3; i++) step();
+      } else if (auto === 'taxi2') { // call a taxi, wait for it, board, ride to a destination, check that it stayed on the road lines of the city
+        game.on = true; window.PENDING = (async () => { const o = {}; const c = cityAt(player.pos.x, player.pos.z); o.city = c && c.name; M.money = 200; callTaxi(c); let n = 0, off = 0;
+          const onLine = (p) => { const L0 = c.x - c.h, Z0 = c.z - c.h, dx = Math.abs(((p.x - L0) % P + P) % P), dz = Math.abs(((p.z - Z0) % P + P) % P); return Math.min(dx, P - dx) < 0.6 || Math.min(dz, P - dz) < 0.6; };
+          while (TX && TX.stage === 'come' && n < 3000) { step(); n++; if (!onLine(TX.obj.position)) off++; } o.arrivedSteps = n; o.stage = TX && TX.stage; player.pos.copy(TX.obj.position); player.pos.x += 2; o.prompt = lifePrompt(); lifeAction();
+          const rows = [...document.querySelectorAll('#menu button')].map(b => b.textContent); o.dests = rows.length; o.sample = rows.slice(0, 4); [...document.querySelectorAll('#menu button')][1].click(); o.riding = !!player.onBus;
+          n = 0; while (TX && n < 6000) { step(); n++; if (TX && !onLine(TX.obj.position)) off++; } o.rideSteps = n; o.done = !TX; o.offRoad = off; o.money = M.money; o.pos = [Math.round(player.pos.x), Math.round(player.pos.z)];
+          player.pos.set(-900, 0, 300); o.country = !cityAt(player.pos.x, player.pos.z);
+          console.log('TAXI2 ' + JSON.stringify(o)); })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'fly') {
+        game.on = true; window.PENDING = (async () => { const o = { airfields: airfields.map(a => a.c + (a.plane ? '+avion' : '')) }; M.money = 300; const af = airfields[0]; player.pos.copy(af.pos); step(); o.prompt = jobPrompt(); jobAction();
+          const b = [...document.querySelectorAll('#menu button')]; o.rows = b.map(x => x.textContent).slice(0, 5); b[0].click(); let n = 0; while (FL && n < 2000) { step(); n++; } o.steps = n; o.pos = [Math.round(player.pos.x), Math.round(player.pos.z)]; o.city = (cityAt(player.pos.x, player.pos.z) || {}).name || 'hors ville'; o.money = M.money; o.planeBack = af.plane.position.distanceTo(af.home) < 0.1;
+          const c = cityAt(TOWNS[0].x, TOWNS[0].z); player.pos.set(TOWNS[0].x + 5, 0, TOWNS[0].z + 30); callTaxi(c); n = 0; while (TX && TX.stage === 'come' && n < 3000) { step(); n++; } o.townTaxi = TX && TX.stage; o.townDests = taxiDests(c).map(d => d[0]).slice(0, 6); taxiEnd();
+          delete o.rows; console.log('FLY ' + JSON.stringify(o)); })().catch(e => console.log('ERR ' + e.stack));
       } else if (auto === 'zones') {
         game.on = true; const o = { villages: WORLD.villages.map(v => ({ n: v.n, doors: doors.filter(d => d.village === v.n).map(d => d.type + (d.service ? ':' + d.service : '')).join(' ') })), plots: plots.length, depots: depots.map(d => d.name), nodes: {} };
         for (const n of nodes) o.nodes[n.res] = (o.nodes[n.res] || 0) + 1;
