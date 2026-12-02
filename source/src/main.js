@@ -2106,17 +2106,12 @@ function blockJob(cx, cz, bi, bj, kind) {
   const mk = makeMarker(def.job ? JOBS[def.job].color : (def.garage ? 0x90caf9 : 0xffb74d), 6); mk.position.copy(pos);
   jobSpots.push({ kind, def, pos, sprite: sp, mk, cx, cz });
 }
+// fire engines from the vehicle pack (Emergency_001 ladder truck, Emergency_006 pumper), loaded on demand into the returned group
+let fireN = 0;
 function makeFireTruck() {
-  if (proto.C_Fire_Truck) { const g = makeObject('C_Fire_Truck'); g.userData.fire = true; return g; }
-  const base = proto['Ambulance'] ? 'Ambulance' : 'Ambulance_2_A';
-  const g = new THREE.Group();
-  for (const p of proto[base].parts) {
-    const m = new THREE.Mesh(p.geo, p.mat.clone()); m.material.color = new THREE.Color(1.0, 0.32, 0.26); m.applyMatrix4(p.mtx); m.castShadow = true; g.add(m);
-  }
-  // ladder on the roof
-  const lad = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.15, 3.6), new THREE.MeshStandardMaterial({ color: 0xdddddd, metalness: 0.6, roughness: 0.4 }));
-  lad.position.set(0, proto[base].bb.max.y + 0.1, 0.2); g.add(lad);
-  g.userData.fire = true;
+  const g = new THREE.Group(); g.userData.fire = true; g.userData.name = 'FireTruck';
+  const n = (fireN++ % 2) ? 'Emergency_006' : 'Emergency_001';
+  loadVeh(n).then(() => { if (proto['V_' + n]) { const o = makeObject('V_' + n); g.add(o); } });
   return g;
 }
 
@@ -5722,7 +5717,7 @@ function start() {
             const sd = window.SIDE || 0, ax = [[0.5, 2.8], [2.8, 0.5], [-0.5, -2.8], [-2.8, -0.5]][sd]; thumbCam.position.set(c.x + r * (window.SIDE === undefined ? 2.2 : ax[0]), c.y + r * (window.SIDE === undefined ? 1.6 : 0.35), c.z + r * (window.SIDE === undefined ? 2.6 : ax[1])); thumbCam.lookAt(c); thumbCam.near = r * 0.05; thumbCam.far = r * 20; thumbCam.updateProjectionMatrix();
             renderer.setRenderTarget(thumbRT); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(thumbScene, thumbCam); const px = new Uint8Array(128 * 128 * 4); renderer.readRenderTargetPixels(thumbRT, 0, 0, 128, 128, px); renderer.setRenderTarget(null); thumbScene.remove(o);
             let s = ''; for (let i = 0; i < px.length; i += 8192) s += String.fromCharCode.apply(null, px.subarray(i, i + 8192)); return btoa(s); } catch (e) { console.log('THERR ' + nm + ' ' + e.message); return null; } };
-          const base = n => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]$/, ''); if (Q.get('front')) { window.TH = {}; const bs = n => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]$/, ''); for (const n of Q.get('front').split(',')) { const real = window.PROTOS.slice().sort().find(p => bs(p) === n) || n; for (let s = 0; s < 4; s++) { window.SIDE = s; window.TH[n + '__' + s] = window.THUMB1(real); } } window.THDONE = 1; return; } const pick = {}; for (const n of window.PROTOS.slice().sort()) if (!(base(n) in pick)) pick[base(n)] = n;
+          const base = n => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]$/, ''); if (Q.get('front')) { window.TH = {}; const bs = n => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]$/, ''); try { await loadVCat(); } catch (e) {} for (const n of Q.get('front').split(',')) if (/^V_/.test(n)) await loadVeh(n.slice(2)); window.PROTOS = Object.keys(proto); for (const n of Q.get('front').split(',')) { const real = window.PROTOS.slice().sort().find(p => bs(p) === n) || n; for (let s = 0; s < 4; s++) { window.SIDE = s; window.TH[n + '__' + s] = window.THUMB1(real); } } window.THDONE = 1; return; } const pick = {}; for (const n of window.PROTOS.slice().sort()) if (!(base(n) in pick)) pick[base(n)] = n;
           window.TH = {}; const ks = Object.keys(pick); for (let i = 0; i < ks.length; i++) { window.TH[ks[i]] = window.THUMB1(pick[ks[i]]); if (i % 200 == 0) { console.log('THP ' + i + '/' + ks.length); await new Promise(r => setTimeout(r, 0)); } } window.THDONE = 1; console.log('THP done ' + ks.length);
         })();
       } else if (auto === 'desig') {
