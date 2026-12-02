@@ -1005,7 +1005,25 @@ function blockMall(cx, cz, bi, bj) {
 const WORLD = { R: 1500, play: 1330, seaZ: 1330, beachZ: 1230, desertX: -760, ringR: 560,
   cities: { nord: [28, -1150], ouest: [-1150, 28], est: [1150, 28], port: [28, 1090] }, townN: 4, // town grids are aligned on the motorway (x or z = lineX(8) = 28)
   lakes: [['Lac Nord', -380, -700, 130], ['Lac Ouest', -720, 420, 120], ['Lac Est', 760, 420, 130]],
-  tolls: [] };
+  tolls: [],
+  // GDD §12-14 / §21.3.1: zones between the cities. rect = [x0, z0, x1, z1]; road = access from a motorway exit (villages, farm) or a short drive from the outer road (quarries)
+  villages: [
+    { n: 'Village des Pins', road: [[18, -880], [-330, -880]], station: true },
+    { n: 'Village du Lac', road: [[-700, 18], [-700, -340]], station: false },
+    { n: 'Village de la Plage', road: [[38, 850], [400, 850]], station: true },
+    { n: 'Village du Moulin', road: [[18, 700], [-380, 700]], station: false } ],
+  farm: { n: 'Valley Farm', rect: [680, -495, 880, -345], road: [[780, 18], [780, -345]] },
+  forests: [{ n: 'Forêt du Nord-Ouest', rect: [-690, -1140, -510, -1010], depot: [-600, -990] }, { n: 'Forêt du Nord', rect: [370, -1125, 530, -985], depot: [450, -1133] },
+    { n: 'Forêt de l’Est', rect: [975, 335, 1105, 505], depot: [1128, 420] }, { n: 'Forêt du Sud', rect: [-600, 905, -440, 1040], depot: [-520, 1075] }],
+  quarries: [{ n: 'Carrière de pierre', res: ['pierre', 'fer'], rect: [-1080, -500, -920, -340], road: [[-1146, -420], [-1080, -420]], ground: 0xbcaaa4 },
+    { n: 'Carrière de sable', res: ['sable', 'cuivre', 'argent'], rect: [-1080, 540, -920, 700], road: [[-1146, 620], [-1080, 620]], ground: 0xe3cc8f },
+    { n: 'Carrière d’argile', res: ['argile', 'or'], rect: [1080, -700, 1220, -540], road: [[958, -620], [1080, -620]], ground: 0xb07a52 }] };
+// every zone rectangle (villages: around the end of their road) for scenery, map and checks
+function worldZones() { const W = WORLD, z = [];
+  for (const v of W.villages) { const [a, b] = v.road.slice(-2), L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, s = [b[0] - ux * 190, b[1] - uz * 190];
+    z.push({ k: 'village', n: v.n, v, rect: [Math.min(s[0], b[0]) - 40, Math.min(s[1], b[1]) - 40, Math.max(s[0], b[0]) + 40, Math.max(s[1], b[1]) + 40] }); }
+  z.push({ k: 'farm', n: W.farm.n, rect: W.farm.rect }); for (const f of W.forests) z.push({ k: 'forest', n: f.n, rect: f.rect, f }); for (const q of W.quarries) z.push({ k: 'quarry', n: q.n, rect: q.rect, q });
+  return z; }
 const mountainH = (x, z) => { // height of the border mountains (0 inside the playable square, none on the sea side)
   const W = WORLD, d = Math.max(-z - W.play, Math.abs(x) - W.play); if (z > W.beachZ - 40 && Math.abs(x) < W.play) return 0;
   if (d <= 0) return 0; const n = Math.sin(x * 0.013) * Math.cos(z * 0.011) * 0.5 + Math.sin(x * 0.031 + z * 0.027) * 0.3 + 0.8;
@@ -1031,13 +1049,13 @@ function tileRun(pts, closed, name, off = 0) { // lays tiles along a polyline (o
 function road(pts, closed = false) { // two-way country road (Road_A_2: one lane each way) on a dark underlay that fills the joints of curves
   ribbon(pts, 8, roadMat, 0.01, closed); WORLD_ROADS.push({ pts, closed, w: 8 }); tileRun(pts, closed, 'Road_A_2');
 }
-function highway(pts) { // dual carriageway: 2 lanes each way (Road_A_1), grass median (RoadMid), guard rails (RoadBarier_2)
+function highway(pts, gaps = []) { // dual carriageway: 2 lanes each way (Road_A_1), grass median (RoadMid), guard rails (RoadBarier_2)
   ribbon(pts, 19, roadMat, 0.01); WORLD_ROADS.push({ pts, closed: false, w: 19, hw: true });
   tileRun(pts, false, 'Road_A_1', -5.5); tileRun(pts, false, 'Road_A_1', 5.5);
   const P = pts; put._raw = 1;
   for (let i = 0; i + 1 < P.length; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, rot = Math.atan2(ux, uz);
     for (let s = 2; s < L - 2; s += 4) put('RoadMid_1_A', ax + ux * s, TILE_Y + 0.02, az + uz * s, rot);
-    for (let s = 3; s < L - 3; s += 6) for (const sd of [-1, 1]) { const x = ax + ux * s + uz * 9.7 * sd, z = az + uz * s - ux * 9.7 * sd; put('RoadBarier_2_A_1', x, 0, z, rot); propCols.push([x - 0.3, z - 0.3, x + 0.3, z + 0.3]); } }
+    for (let s = 3; s < L - 3; s += 6) for (const sd of [-1, 1]) { const x = ax + ux * s + uz * 9.7 * sd, z = az + uz * s - ux * 9.7 * sd; if (gaps.some(([gx, gz]) => Math.hypot(gx - x, gz - z) < 9)) continue; put('RoadBarier_2_A_1', x, 0, z, rot); propCols.push([x - 0.3, z - 0.3, x + 0.3, z + 0.3]); } }
   put._raw = 0;
 }
 const curve = (ctrl, n = 12) => { const out = []; for (let i = 0; i + 1 < ctrl.length; i++) { const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(ctrl.length - 1, i + 2)]; for (let k = 0; k < n; k++) { const s = k / n, s2 = s * s, s3 = s2 * s; out.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * s + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * s2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * s3))); } } out.push(ctrl[ctrl.length - 1]); return out; };
@@ -1064,6 +1082,76 @@ function buildTown(key, name, ox, oz, indSide) {
     else blockCity(cx, cz, pool, bi, bj); }
   groundSign('🏙️ ' + name, '#1d4ed8', ox, oz - h - 10, 0, 0.05);
   TOWNS.push(T); return T;
+}
+// ---- zones between the cities (phase 8, step 3)
+const depots = [];
+function zoneGround(rect, color) { const [a, b, c, d] = rect; return flat(c - a, d - b, (a + c) / 2, 0.05, (b + d) / 2, new THREE.MeshStandardMaterial({ color, roughness: 1 })); }
+function depotAt(x, z, kind, name, rot = 0) { // GDD §21.3.1: small storage depot at the entrance of a harvest zone (counter hall: Kiosk of the pack), specialised in the resources of its zone
+  if (proto.Kiosk_1_A) put('Kiosk_1_A', x, 0, z, rot);
+  const deco = kind === 'foret' ? ['K_Wood_Log_Stack', 'WoodStock_1', 'K_Wood_Log_A'] : ['K_Stone_Bricks_Stack_Large', 'K_Stone_Chunks_Large', 'K_Containers_Pile_Medium'];
+  deco.filter(n => proto[n]).forEach((n, i) => put(n, x + (i - 1) * 4, 0, z + 6, rot, 1.3));
+  const pos = new THREE.Vector3(x + Math.sin(rot) * 3, 0, z + Math.cos(rot) * 3), mk = makeMarker(0x8d6e63, 6); mk.position.copy(pos);
+  groundSign('📦 Dépôt · ' + name, '#5d4037', x, z - 8, rot, 0.06);
+  const d = { kind, name, pos, mk }; depots.push(d); jobSpots.push({ kind: 'depot', def: { label: '📦 Dépôt ' + name }, pos, mk, dep: d }); return d;
+}
+function smallHouses() { return BUILD.row.filter(n => proto[n] && !DESIG_SET.has(modelBase(n)) && proto[n].bb.max.y < 11 && (() => { const f = footprint(n, 0); return f.maxx - f.minx < 16 && f.maxz - f.minz < 14; })()); }
+function buildVillage(v, idx) { // GDD §14: houses + one shop (+ fuel station for 2 of the 4), along the end of its exit road
+  const [a, b] = v.road.slice(-2), L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, px = -uz, pz = ux;
+  const pool = smallHouses().sort(() => Math.random() - 0.5); let k = 0, shop = false;
+  NOGREEN.push([Math.min(a[0], b[0]) - 30, Math.min(a[1], b[1]) - 30, Math.max(a[0], b[0]) + 30, Math.max(a[1], b[1]) + 30]);
+  for (let s = 20; s < 180; s += 26) for (const sd of [-1, 1]) {
+    if (v.station && sd === 1 && s > 120) continue; // room for the station
+    const nm = pool[k++ % pool.length]; if (!nm) break; const want = Math.atan2(-px * sd, -pz * sd), rot = faceRot(nm, want), f = footprint(nm, rot);
+    const cx = b[0] - ux * s + px * sd * 16, cz = b[1] - uz * s + pz * sd * 16; putC(nm, cx, cz, 0, rot); placed.push({ nm, x0: cx + f.minx - (f.minx + f.maxx) / 2, z0: cz + f.minz - (f.minz + f.maxz) / 2, x1: cx + f.maxx - (f.minx + f.maxx) / 2, z1: cz + f.maxz - (f.minz + f.maxz) / 2 });
+    const dx = b[0] - ux * s + px * sd * 7.5, dz = b[1] - uz * s + pz * sd * 7.5; registerDoor(dx, dz, -px * sd, -pz * sd); const d = doors[doors.length - 1]; d.village = v.n; d.nUnits = 1;
+    if (!shop) { shop = true; d.type = 'epicerie'; if (proto.MarketSign_1_A) put('MarketSign_1_A', dx - px * sd * 0.8 + ux * 3, 0, dz - pz * sd * 0.8 + uz * 3, want); } else d.type = 'appart';
+    for (const q of [-5, 5]) put(pick(['Bush_1_A_1', 'Bush_1_B_2', 'Flowers_1_A', 'Bush_2_A_1'].filter(n => proto[n])), dx + ux * q + px * sd * 1.5, 0, dz + uz * q + pz * sd * 1.5, rr(0, 6));
+  }
+  if (v.station) blockJob(b[0] - ux * 150 + px * 40, b[1] - uz * 150 + pz * 40, 200 + idx, 200, 'gas');
+  groundSign('🏡 ' + v.n, '#2e7d32', b[0] - ux * 200 + px * 9, b[1] - uz * 200 + pz * 9, Math.atan2(ux, uz), 0.06);
+}
+function buildValleyFarm() { // GDD §12: 12 plots, personal farm, house, office, depot/warehouse, car park, 2 delivery zones (two colours)
+  const F = WORLD.farm, [x0, z0, x1, z1] = F.rect, xc = (x0 + x1) / 2;
+  zoneGround(F.rect, 0x9ccc65); NOGREEN.push(F.rect);
+  for (let x = x0; x <= x1; x += 4) { put('Fence_1_A_3', x, 0, z0, Math.PI / 2); if (Math.abs(x - xc) > 6) put('Fence_1_A_3', x, 0, z1, Math.PI / 2); }
+  for (let z = z0; z <= z1; z += 4) { put('Fence_1_A_3', x0, 0, z, 0); put('Fence_1_A_3', x1, 0, z, 0); }
+  groundSign('🌾 ' + F.n, '#558b2f', xc + 12, z1 - 4, Math.PI, 0.06);
+  // house (habitation) and office on the west side, depot/warehouse on the east side
+  const house = pickP(/^Building_1_[23]_/) || 'Building_1_1_A'; putC(house, x0 + 22, z0 + 22, 0, faceRot(house, Math.PI));
+  const off = smallHouses()[0]; if (off) { putC(off, x0 + 22, z0 + 62, 0, faceRot(off, -Math.PI / 2)); groundSign('🏢 Bureau', '#455a64', x0 + 34, z0 + 62, Math.PI / 2, 0.06); }
+  putC('Building_Factory_1_A', x1 - 26, z0 + 26, 0, Math.PI); groundSign('📦 Dépôt / entrepôt de la ferme', '#5d4037', x1 - 26, z0 + 48, 0, 0.06);
+  // 12 plots (3 rows of 4) in the middle
+  for (let k = 0; k < 12; k++) { const pl = { x: xc - 30 + (k % 4) * 10, z: z0 + 30 + Math.floor(k / 4) * 18, state: 'vide', t: 0, objs: [] }; plots.push(pl); setPlot(pl); }
+  // car park and the two delivery zones (blue = arrivals, orange = departures)
+  flat(40, 16, xc + 40, 0.07, z1 - 22, asphaltMat); for (let i = 0; i <= 8; i++) flat(0.12, 5, xc + 20 + i * 5, 0.08, z1 - 24, paintMat);
+  const zcol = [[0x1e88e5, 'Zone de livraison A (arrivées)'], [0xfb8c00, 'Zone de livraison B (départs)']];
+  zcol.forEach(([c, lab], i) => { const zx = x1 - 34 + i * 14, zz = z0 + 62; flat(8, 12, zx, 0.08, zz, new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, transparent: true, opacity: 0.55 })); groundSign(lab, i ? '#e65100' : '#1565c0', zx, zz + 9, 0, 0.09); });
+  // sheep and hay as before
+  for (let k = 0; k < 10; k++) put(pick(['N_Hay_1_A', 'N_Hay_2_A', 'N_Hay_1_C'].filter(n => proto[n])), x0 + 50 + rr(-6, 10), 0, z1 - 40 + rr(-8, 8), rr(0, 6));
+  for (let k = 0; k < 8; k++) if (proto.N_Sheep) { const o = makeObject('N_Sheep'); o.position.set(x1 - 30 + rr(-15, 15), 0, z1 - 45 + rr(-12, 12)); scene.add(o); sheep.push({ o, a: rr(0, 6), t: rr(0, 4) }); }
+  // market stand / office counter where the farmer job is taken and vegetables are sold
+  const mpos = new THREE.Vector3(x0 + 40, 0, z0 + 70); if (proto.MarketSign_1_A) put('MarketSign_1_A', mpos.x, 0, mpos.z - 2.5, 0); if (proto.K_Food_Crate_Large_Apples) put('K_Food_Crate_Large_Apples', mpos.x + 2, 0, mpos.z - 2, 0, 1.6);
+  const mk = makeMarker(JOBS.fermier.color, 6); mk.position.copy(mpos); jobSpots.push({ kind: 'farm', def: { label: '🌾 Valley Farm', job: 'fermier' }, pos: mpos, mk });
+}
+const NODE_MODEL = { pierre: [/^N_Rock_/, 1.6], fer: [/^K_Iron_Nugget/, 3], cuivre: [/^K_Copper_Nugget/, 3], argent: [/^K_Silver_Nugget/, 3], or: [/^K_Gold_Nugget/, 3], sable: [/^SandHill_/, 0.45], bois: [/^N_(Conifer|Big|Poplar)_Tree/, 1.4] }; // argile: no clay model in the packs
+function harvestZone(rect, list) { const [a, b, c, d] = rect;
+  for (const [res, n] of list) { const M = NODE_MODEL[res]; if (!M) continue; for (let k = 0; k < n; k++) { const name = pickP(M[0]); if (!name) break; const pos = new THREE.Vector3(rr(a + 6, c - 6), 0, rr(b + 6, d - 6)), sc = M[1] * rr(0.85, 1.15);
+    const o = makeObject(name); o.position.copy(pos); o.rotation.y = rr(0, 6); o.scale.setScalar(sc); scene.add(o); nodes.push({ res, pos, o, alive: true, t: 0, sc }); if (res === 'bois' || res === 'pierre') addCol(pos.x - 0.6, pos.z - 0.6, pos.x + 0.6, pos.z + 0.6, 0); } } }
+function buildZones() {
+  const W = WORLD; W.villages.forEach(buildVillage); buildValleyFarm();
+  for (const f of W.forests) { NOGREEN.push(f.rect); harvestZone(f.rect, [['bois', 45]]); const [a, b, c, d] = f.rect; for (let k = 0; k < 40; k++) put(pick(['N_Conifer_Tree_2_DH', 'N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC'].filter(n => proto[n])), rr(a, c), 0, rr(b, d), rr(0, 6), rr(1.2, 1.8)); depotAt(f.depot[0], f.depot[1], 'foret', f.n); }
+  for (const q of W.quarries) { zoneGround(q.rect, q.ground); NOGREEN.push(q.rect); const n = { pierre: 26, sable: 14, argile: 20, fer: 8, cuivre: 8, argent: 6, or: 5 }; harvestZone(q.rect, q.res.map(r => [r, n[r]]));
+    const [a, b, c, d] = q.rect, e = q.road[q.road.length - 1]; depotAt(e[0] + (e[0] < (a + c) / 2 ? 8 : -8), e[1] + 10, 'carriere', q.n); groundSign('⛏️ ' + q.n, '#546e7a', (a + c) / 2, b - 6, 0, 0.06);
+    if (proto.C_Quarry) { const o = makeObject('C_Quarry'); o.position.set(a + 15, 0.24, d - 15); o.rotation.y = 1; scene.add(o); parkedPlayerCars.push({ obj: o, speed: 0 }); } }
+}
+function depotMenu(dp) { // §20 / §21.3.1: deposit and take back the zone's resources; paid sending to the company warehouse
+  const S = (L.depots || (L.depots = {}))[dp.name] || (L.depots[dp.name] = ECO.newStore(10)), acc = ECO.DEPOT_ACCEPT[dp.kind] || [];
+  const rows = [{ sep: '🏷️ Accepte : ' + acc.map(r => ECO.itemName(r)).join(', ') + ' · stock : ' + (Object.entries(S.items).map(([r, q]) => q + ' ' + ECO.itemName(r)).join(', ') || 'vide') }];
+  for (const r of acc) if (J.inv[r]) rows.push({ t: '⬇️ Déposer ' + J.inv[r] + ' ' + ECO.itemName(r), fn: () => { const n = ECO.storeIn(S, r, J.inv[r]); J.inv[r] -= n; if (!J.inv[r]) delete J.inv[r]; banner(n ? n + ' déposés' : 'Dépôt plein', 1200); } });
+  for (const [r, q] of Object.entries(S.items)) rows.push({ t: '⬆️ Reprendre ' + q + ' ' + ECO.itemName(r), fn: () => { const n = Math.min(q, INV_MAX - invCount()); ECO.takeFrom(S, r, n); J.inv[r] = (J.inv[r] || 0) + n; banner(n ? n + ' repris' : 'Inventaire plein', 1200); } });
+  const wh = (WH.list || []).map(w => ({ w, s: myWh(w) })).find(x => x.s); const tot = Object.values(S.items).reduce((a, b) => a + b, 0), fee = Math.ceil(tot * 0.5) + 20;
+  rows.push({ t: '🚚 Envoyer tout vers mon entrepôt — ' + fee + ' $', dis: !wh || !tot, fn: () => { if (!payMoney(fee)) return; for (const [r, q] of Object.entries(S.items)) { const n = ECO.storeIn(wh.s.store, r, q); ECO.takeFrom(S, r, n); } banner('🚚 Ressources envoyées vers ton entrepôt', 1800); } });
+  openMenu('📦 Dépôt · ' + dp.name, rows, wh ? 'Envoi payant vers ' + ECO.WAREHOUSE[wh.w.size].n : 'Envoi vers un entrepôt : il faut en louer ou en acheter un.');
 }
 function buildTowns() {
   const C = WORLD.cities;
@@ -1092,8 +1180,11 @@ function buildWorld() {
   const ax = lineX(8); // city avenue continuing outside
   road([[ax, -HALF], [ax, -R0]]); road([[ax, HALF], [ax, R0]]); road([[-HALF, ax], [-R0, ax]]); road([[HALF, ax], [R0, ax]]);
   // motorways (dual carriageway) from the ring to the 4 cities: straight, no junction on the way except the motorway exits added with the villages
-  const C = W.cities, TH = W.townN * P / 2 + 4; highway([[ax, -R0 - 6], [ax, C.nord[1] + TH]]); highway([[ax, R0 + 6], [ax, C.port[1] - TH]]);
-  highway([[-R0 - 6, ax], [C.ouest[0] + TH, ax]]); highway([[R0 + 6, ax], [C.est[0] - TH, ax]]);
+  const C = W.cities, TH = W.townN * P / 2 + 4, EX = W.villages.map(v => v.road[0]).concat([W.farm.road[0]]); // motorway exits = start of the village / farm roads
+  highway([[ax, -R0 - 6], [ax, C.nord[1] + TH]], EX); highway([[ax, R0 + 6], [ax, C.port[1] - TH]], EX);
+  highway([[-R0 - 6, ax], [C.ouest[0] + TH, ax]], EX); highway([[R0 + 6, ax], [C.est[0] - TH, ax]], EX);
+  // exit roads (one lane each way) to the villages and Valley Farm, short tracks from the outer road to the quarries: no other junction
+  for (const v of W.villages) road(v.road); road(W.farm.road); for (const q of W.quarries) road(q.road);
   // outer road linking neighbouring cities (through the villages): few long straight sections, it only meets the cities
   road([[C.nord[0] + TH, C.nord[1]], [760, -1150], [C.est[0], C.est[1] - TH]]);
   road([[C.est[0], C.est[1] + TH], [1150, 760], [C.port[0] + TH, C.port[1]]]);
@@ -1105,9 +1196,10 @@ function buildWorld() {
     for (const sd of [-1, 1]) { const cx2 = x + px * 5.5 * sd, cz2 = z + pz * 5.5 * sd; makeGate(cx2 - px * 4, cz2 - pz * 4, dz ? Math.PI / 2 : 0, lot); makeGate(cx2 + px * 4, cz2 + pz * 4, dz ? -Math.PI / 2 : Math.PI, lot); }
     if (proto.Kiosk_1_A) for (const sd of [-1, 1]) put('Kiosk_1_A', x + px * 12.5 * sd, 0, z + pz * 12.5 * sd, rot);
   }
+  const ZR = worldZones().map(z => z.rect);
   const nearRoad = (x, z, m) => WORLD_ROADS.some(r => { const P = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let i = 0; i + 1 < P.length; i++) { const [ax2, az2] = P[i], [bx, bz] = P[i + 1], vx = bx - ax2, vz = bz - az2, t2 = Math.max(0, Math.min(1, ((x - ax2) * vx + (z - az2) * vz) / (vx * vx + vz * vz))); if (Math.hypot(x - ax2 - vx * t2, z - az2 - vz * t2) < r.w / 2 + m) return true; } return false; });
   W.nearRoad = nearRoad;
-  const free = (x, z) => Math.abs(x) > HALF + 30 || Math.abs(z) > HALF + 30 ? !nearRoad(x, z, 8) && z < W.beachZ - 30 && !W.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 15) && !Object.values(C).some(([cx2, cz2]) => Math.hypot(x - cx2, z - cz2) < 200) : false;
+  const free = (x, z) => Math.abs(x) > HALF + 30 || Math.abs(z) > HALF + 30 ? !nearRoad(x, z, 8) && z < W.beachZ - 30 && !W.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 15) && !Object.values(C).some(([cx2, cz2]) => Math.hypot(x - cx2, z - cz2) < 200) && !ZR.some(([a, b, c, d]) => x > a - 15 && x < c + 15 && z > b - 15 && z < d + 15) : false;
   const has = n => proto[n] ? n : proto[n + '_'] ? n + '_' : null, fam = (p, k) => Array.from({ length: 8 }, (_, i) => has(p + (i + 1))).filter(Boolean);
   const TREES = ['Tree_A_', 'Tree_B_', 'Tree_C_', 'Tree_D_', 'Tree_E_', 'Tree_F_'].flatMap(p => fam(p)).concat(['N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC'].filter(n => proto[n]));
   const CONIF = ['N_Conifer_Tree_2_DH'].filter(n => proto[n]);
@@ -1459,7 +1551,7 @@ async function main() {
     else if (t && t.startsWith('job:')) blockJob(cx, cz, i, j, t.slice(4));
     else if (t && t.startsWith('wh:')) blockWarehouse(cx, cz, i, j, t.slice(3));
   }
-  buildTowns();
+  buildTowns(); buildZones();
   // report: every building used? overlaps?
   const used = new Set(placed.map(p => p.nm));
   let overlaps = 0;
@@ -1470,7 +1562,7 @@ async function main() {
   PLAN = plan;
   window.LEFT = queue.concat(solo); window.REPORT = { left: queue.concat(solo).length, buildingsTotal: BUILD.all.length, buildingsPlaced: placed.length, unique: used.size, leftInQueue: queue.length + solo.length, overlaps };
   console.log('REPORT ' + JSON.stringify(window.REPORT));
-  assignServices(); buildFarm(); buildQuarry();
+  assignServices(); // farm and quarry are now in the countryside zones (buildZones)
   for (const s of UPSTAT.filter(s => s[1] > 0.3)) console.log('UPS ' + JSON.stringify(s));
   if (Q.get('near')) { const [nx, nz] = Q.get('near').split(',').map(Number); const seen = {}; for (const [n, x, y, z] of PUTLOG) { if (Math.hypot(x - nx, z - nz) < 30 && proto[n]) { const s = proto[n].bb.getSize(new THREE.Vector3()); if (s.y > 2 && !seen[n]) { seen[n] = 1; console.log('NEAR ' + n + ' ' + [x, y, z].map(v => v.toFixed(1)) + ' size ' + [s.x, s.y, s.z].map(v => v.toFixed(1))); } } } }
   clearDoorways(); console.log('DOORWAYS cleared ' + DOORWAY_CLEARED);
@@ -1583,10 +1675,13 @@ function collide(v, r) {
     }
   }
   // city limits
-  if (!inside && v.x < 5000) { const lim = HALF + 120; v.x = Math.max(-lim, Math.min(lim, v.x)); v.z = Math.max(-lim, Math.min(lim, v.z)); }
+  if (!inside && v.x < 5000) worldClamp(v); // whole map (was the main city only: the other towns and zones could not be reached on foot)
   return hit;
 }
 function groundY(x, z) {
+  for (const T of TOWNS) if (Math.abs(x - T.x) < T.h + 4 && Math.abs(z - T.z) < T.h + 4) { // secondary towns: same block / road heights as the main city
+    const lx = x - T.x + T.h, lz = z - T.z + T.h, mx = ((lx % P) + P) % P, mz = ((lz % P) + P) % P;
+    return mx > 4 && mx < P - 4 && mz > 4 && mz < P - 4 && lx > 4 && lz > 4 && lx < 2 * T.h - 4 && lz < 2 * T.h - 4 ? SW : RT; }
   const lx = x + HALF, lz = z + HALF;
   if (lx < -4 || lz < -4 || lx > N * P + 4 || lz > N * P + 4) return 0;
   const mx = ((lx % P) + P) % P, mz = ((lz % P) + P) % P;
@@ -1965,7 +2060,7 @@ const pumpSpots = [], repairSpots = [], stationVisitors = [];
 function stopRing(color) { const m = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.9, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, toneMapped: false, transparent: true, opacity: 0.95, depthWrite: false })); m.position.y = SW + 0.05; scene.add(m); return m; } // { kind, pos, label, sprite, mk, building }
 const J = { job: null, task: null, inv: {}, cooldown: 0, spray: 0, fires: [] };
 const INV_MAX = 40;
-const PRICES = { pierre: 4, bois: 5, cuivre: 10, fer: 12, argent: 18, or: 30, gemme: 50, legumes: 8 };
+const PRICES = { sable: 3, argile: 3, pierre: 4, bois: 5, cuivre: 10, fer: 12, argent: 18, or: 30, gemme: 50, legumes: 8 };
 
 // ================================================================ PACKS: Gas Station 24h Kit (GS_), KayKit RPG Tools (T_), Kay Lousberg crates (CR_), billboard (BB_)
 const GS_NAMES = ['Canopy_Column_Round', 'Canopy_Fascia_Straight', 'Canopy_Light_Panel', 'Canopy_Roof_Corner', 'Canopy_Roof_Straight_4m', 'Wash_Tunnel_Entry', 'Wash_Tunnel_Mid_4m', 'Apron_Concrete_Slab_4m', 'Crash_Bollard_Yellow', 'Fire_Extinguisher_Post', 'Neon_Clock_Moon_Open', 'Neon_Drop_Large', 'Island_Curb_End', 'Island_Curb_Straight_4m', 'Payment_Terminal_Post', 'Pump_Modern_Double', 'Bay_Wall_Module', 'Pylon_Tall_Modern', 'Store24_Floor_Tile_4m', 'Store24_Roof_Flat_4m', 'Store24_Wall_Corner', 'Store24_Wall_Door_Auto', 'Store24_Wall_Plain', 'Store24_Wall_Window_Big', 'Coffee_Island_Self_Serve', 'Counter_Checkout_Station', 'Drink_Cooler_Wall_Doors', 'Ice_Bag_Freezer', 'Shelf_Snack_Wall_Station'];
@@ -2434,6 +2529,7 @@ function jobAction() {
     if (Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) > (car ? 6 : 2.6)) continue;
     if (s.def.sell) { if (car && s.kind !== 'warehouse') { sellAll(); return true; } if (car) return false; openMenu(s.kind === 'warehouse' ? '📦 Comptoir général de stockage' : s.def.label || '🏭', [...(s.kind === 'factory' ? [{ t: '🏭 Gestion de mon usine', fn: () => { closeMenu(); openFactory(); }, keep: false }] : []), ...(s.kind === 'warehouse' ? comptoirRows() : []), { t: '💰 Vendre mes ressources (' + invCount() + ')', fn: () => sellAll() }, { t: '🏭 Travailler 25 s (+40 $)', fn: () => { closeMenu(); work(25, 40, s.kind === 'factory' ? 'Travail à l’usine' : 'Manutention'); }, keep: false }]); return true; }
     if (s.kind === 'farm' && J.job === 'fermier' && J.inv.legumes) { sellAll(['legumes']); return true; }
+    if (s.kind === 'depot') { if (!car) depotMenu(s.dep); return !car; }
     if (s.def.garage) { if (car) { if (payMoney(20)) { car.hp = 100; car.speed = 0; banner('🔧 Véhicule réparé (−20 $)', 1600); } } else buyCar(s); return true; }
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') {
       J.task.stage = 'go'; J.task.mks = J.task.list.map(d => { const m = makeMarker(0x8d6e63, 20); m.position.set(d.x, SW, d.z); return m; });
@@ -2577,7 +2673,7 @@ function jobTarget() {
   const t = J.task;
   if (t) { if (t.type === 'fire') return t.pos; if (t.type === 'patient' || t.type === 'fare') return t.stage === 'pick' ? t.pos : t.dest; if (t.type === 'deliver') return t.stage === 'load' ? (nearestSpot('delivery') || {}).pos : t.list[0] && new THREE.Vector3(t.list[0].x, 0, t.list[0].z); }
   if (J.job === 'fermier') return nearestSpot('farm').pos;
-  if (J.job === 'recolteur') return invCount() >= INV_MAX ? (nearestSpot('warehouse') || {}).pos : new THREE.Vector3(30, 0, -HALF - 40);
+  if (J.job === 'recolteur') return invCount() >= INV_MAX ? (nearestSpot('warehouse') || {}).pos : (() => { const zs = WORLD.forests.concat(WORLD.quarries).map(z => new THREE.Vector3((z.rect[0] + z.rect[2]) / 2, 0, (z.rect[1] + z.rect[3]) / 2)); return zs.sort((p, q) => p.distanceTo(player.pos) - q.distanceTo(player.pos))[0]; })();
   return null;
 }
 function jobPrompt() {
@@ -2588,6 +2684,7 @@ function jobPrompt() {
     if (s.def.garage) return player.inCar ? 'E : réparer / laver le véhicule' : 'E : acheter une voiture de sport (250 $)';
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') return 'E : charger les colis';
     if (s.kind === 'farm' && J.job === 'fermier' && J.inv.legumes) return 'E : vendre ' + J.inv.legumes + ' légumes';
+    if (s.kind === 'depot') return player.inCar ? 'Dépôt : descends du véhicule' : 'E : dépôt (' + s.dep.name + ')';
     const jb = s.def.job; if (jb && !player.inCar) return J.job === jb ? 'E : quitter le métier ' + JOBS[jb].label : 'E : devenir ' + JOBS[jb].label;
   }
   if (J.job === 'fermier' && !player.inCar) for (const pl of plots) if (Math.abs(player.pos.x - pl.x) < 3.2 && Math.abs(player.pos.z - pl.z) < 7.5) return { vide: 'E : semer (5 $)', seme: 'E : arroser', pousse: 'Ça pousse… ' + Math.ceil(pl.t) + ' s', mur: 'E : récolter' }[pl.state];
@@ -3096,12 +3193,12 @@ function assignServices() {
   for (const [kind, s] of Object.entries(SERVICES)) for (let c = 0; c < s.n; c++) {
     const want = SERVICE_FIT[kind] || 'any';
     const M = desigModel(kind), fm = M && footprint(M, 0), mw = fm ? Math.min(fm.maxx - fm.minx, fm.maxz - fm.minz) : 0;
-    let best = null, bs = 1e9; for (const d of doors) { if (d.service || d.type === 'lobby' || d.unit) continue; const P = d.bld.p; const room = !M || lotRoom(d, M).ok ? 0 : 1; const sc = room * 1000 + ((d.id * 7919 + c * 31 + kind.length * 13) % 97); if (sc < bs) { bs = sc; best = d; } }
+    let best = null, bs = 1e9; for (const d of doors) { if (d.service || d.type === 'lobby' || d.unit || d.village) continue; const P = d.bld.p; const room = !M || lotRoom(d, M).ok ? 0 : 1; const sc = room * 1000 + ((d.id * 7919 + c * 31 + kind.length * 13) % 97); if (sc < bs) { bs = sc; best = d; } }
     if (!best) break; best.service = kind; best.type = s.interior || 'service'; if (M && !swapBuilding(best, kind)) { const f0 = footprint(M, 0), P = best.bld.p; console.log('DESIG nofit ' + kind + ' model ' + (f0.maxx - f0.minx).toFixed(1) + 'x' + (f0.maxz - f0.minz).toFixed(1) + ' lot ' + (P ? (P.x1 - P.x0).toFixed(1) + 'x' + (P.z1 - P.z0).toFixed(1) + (P.tower ? 'T' : '') : 'none')); }
   }
   // non-business doors: restaurants and grocers at street level, flats in the taller buildings
   const TYPEK = { resto: 'resto', epicerie: 'epicerie', jouets: 'jouets', entrepot: 'warehouse' };
-  for (const d of doors) if (!d.service && TYPEK[d.type] && !d.unit) { if (!swapBuilding(d, TYPEK[d.type])) d.type = 'appart'; }
+  for (const d of doors) if (!d.service && TYPEK[d.type] && !d.unit && !d.village) { if (!swapBuilding(d, TYPEK[d.type])) d.type = 'appart'; }
   { const c = {}; for (const d of doors) { const k = d.service || d.type; c[k] = (c[k] || 0) + 1; } console.log('DESIG count ' + JSON.stringify(c)); }
   for (const d of doors) if (d.service === 'cafe' || (d.type === 'resto' && !d.service)) buildTerrace(d);
   for (const d of doors) {
@@ -5125,7 +5222,7 @@ function unitsOf(b) {
   if (b.unit) return [];
   if (!b.units) {
     b.units = [];
-    for (let k = 0; k < UNITS_PER_BUILDING; k++) {
+    for (let k = 0; k < (b.nUnits || UNITS_PER_BUILDING); k++) {
       const floor = 1 + Math.floor(k / 2), u = { id: doors.length, type: 'appart', unit: true, of: b, floor, label: floor + (k % 2 ? 'B' : 'A'), x: b.x, z: b.z, out: b.out, built: null, _viaLobby: true,
         base: 1200 + floor * 150, npc: hash01(b.id * 7 + k) < 0.45, furnished: true };
       doors.push(u); b.units.push(u);
@@ -6018,6 +6115,13 @@ function start() {
         const pl = plots[0]; player.pos.set(pl.x + 2.9, 0, pl.z); step(); jobAction(); jobAction(); pl.t = 0; step(); step(); jobAction();
         window.MSTATE = { job: J.job, inv: J.inv, plots: plots.map(p => p.state) }; plots[1].state = 'mur'; setPlot(plots[1]); plots[2].state = 'pousse'; setPlot(plots[2]);
         cam.yaw = -0.6; cam.dist = 24; cam.pitch = 0.6; for (let i = 0; i < 3; i++) step();
+      } else if (auto === 'zones') {
+        game.on = true; const o = { villages: WORLD.villages.map(v => ({ n: v.n, doors: doors.filter(d => d.village === v.n).map(d => d.type + (d.service ? ':' + d.service : '')).join(' ') })), plots: plots.length, depots: depots.map(d => d.name), nodes: {} };
+        for (const n of nodes) o.nodes[n.res] = (o.nodes[n.res] || 0) + 1;
+        o.villageService = doors.some(d => d.village && d.service && d.service !== 'station'); o.stations = doors.filter(d => d.service === 'station').length;
+        J.job = 'recolteur'; const fn = nodes.find(n => n.res === 'bois'); player.pos.set(fn.pos.x + 1.5, 0, fn.pos.z); o.p0 = [fn.pos.x, fn.pos.z]; step(); o.p1 = [player.pos.x, player.pos.z].map(v => +v.toFixed(1)); keys.add('KeyE'); for (let i = 0; i < 400 && !J.inv.bois; i++) step(); keys.delete('KeyE'); o.inv = Object.assign({}, J.inv); o.dbg = [!!J.nearNode, +Math.hypot(fn.pos.x - player.pos.x, fn.pos.z - player.pos.z).toFixed(2), player.inCar ? 1 : 0, !!inside, fn.alive];
+        J.inv.pierre = 3; const dp = depots.find(d => d.kind === 'foret'); depotMenu(dp); const btn = [...document.querySelectorAll('#menu button')].map(b => b.textContent); o.depotRows = btn; [...document.querySelectorAll('#menu button')].find(b => /Déposer/.test(b.textContent))?.click(); o.depotStore = L.depots[dp.name].items; o.pierreKept = J.inv.pierre; closeMenu();
+        { const js = JSON.stringify(o); for (let i = 0; i < js.length; i += 250) console.log('ZONES' + i + ' ' + js.slice(i, i + 250)); }
       } else if (auto === 'quarry') {
         const s = jobSpots.find(s => s.kind === 'quarry') ; J.job = 'recolteur';
         const n = nodes.find(n => n.res === 'or') || nodes[0]; player.pos.set(n.pos.x + 2, 0, n.pos.z); keys.add('KeyE'); for (let i = 0; i < 60; i++) step(); keys.delete('KeyE');
