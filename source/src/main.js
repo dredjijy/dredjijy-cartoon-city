@@ -289,7 +289,11 @@ async function loadAll() {
         }
       }
     });
-    const bb = new THREE.Box3().setFromObject(g.scene);
+    let bb = new THREE.Box3().setFromObject(g.scene);
+    if (/^Building_2_3(_[A-Z])?$/.test(name) && !window.NO23) { // this model is exported lying on its side (roof toward -Z): stand it up, base on the ground
+      const R = new THREE.Matrix4().makeRotationX(Math.PI / 2); for (const p of parts) p.mtx.premultiply(R); bb = new THREE.Box3();
+      const v = new THREE.Vector3(); for (const p of parts) { const pos = p.geo.attributes.position; for (let i = 0; i < pos.count; i++) bb.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(p.mtx)); }
+      const T = new THREE.Matrix4().makeTranslation(0, -bb.min.y, 0); for (const p of parts) p.mtx.premultiply(T); bb.translate(new THREE.Vector3(0, -bb.min.y, 0)); }
     proto[name] = { parts: mergeParts(parts), bb };
   }));
 }
@@ -325,17 +329,24 @@ function benchSeat(name, x, z, rot) {
   if (s.side) return { x: x - wx * s.side, z: z - wz * s.side, y: s.y, rot: Math.atan2(wx, wz) }; // on the far plank, facing the table
   return { x: x + wx * 0.02, z: z + wz * 0.02, y: s.y, rot: Math.atan2(wx, wz) };
 }
+// ---- one reserved model per building type (the player recognises the building by its look)
+const DESIG = { mairie: 'Building_14', police: 'Building_26', hospital: 'Building_23', banque: 'Building_27', finance: 'Building_17_3', assurance: 'Building_7_1', emploi: 'Building_9_1', immobilier: 'Building_6', bureaux: 'Building_11_5', supermarche: 'Building_16_1', epicerie: 'Building_16_1', pharmacie: 'Building_12', meubles: 'Building_22_1', cafe: 'Building_19_3', resto: 'Building_13', hotel: 'Building_15', jouets: 'Building_10', concession: 'Building_16_2', taxi: 'Building_24', fire: 'Building_Factory_2', warehouse: 'Building_Factory_1', delivery: 'Building_Factory_3', usine: 'Building_Factory_4' };
+const modelBase = (n) => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]{1,2}$/, '');
+const DESIG_SET = new Set(Object.values(DESIG));
+// the reserved model, always in the same colour (first variant), never recoloured by variantOf
+function desigModel(kind) { const b = DESIG[kind]; if (!b) return null; if (proto[b + '_A']) return b + '_A'; if (proto[b]) return b; return Object.keys(proto).sort().find(n => modelBase(n) === b) || null; }
+const PUTREC = [];
 function put(name, x, y, z, rot = 0, sc = 1, sy) {
   if (!proto[name]) { console.warn('missing', name); return; }
   if (!put._raw) name = variantOf(name, x, z);
   if (name === 'Parkomat') parkomats.push({ x, z });
-  PUTLOG.push([name, x, y, z, rot, sc]);
+  PUTLOG.push([name, x, y, z, rot, sc]); const rec = { log: PUTLOG.length - 1, key: null, idx: -1 }; PUTREC.push(rec);
   if (/^Basketball_Stand_/.test(name)) hoops.push({ x, z });
   if (/^Bench/.test(name) && y < 2.5) { const s = benchSeat(name, x, z, rot || 0); benchSpots.push({ x: s.x, z: s.z, y: s.y, rot: s.rot, used: false }); }
   const key = name + '@' + Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK);
   let b = buckets.get(key); if (!b) { b = { name, mats: [] }; buckets.set(key, b); }
   _q.setFromAxisAngle(_up, rot); _s.set(sc, sy ?? sc, sc); _p.set(x, y, z);
-  b.mats.push(new THREE.Matrix4().compose(_p, _q, _s));
+  b.mats.push(new THREE.Matrix4().compose(_p, _q, _s)); rec.key = key; rec.idx = b.mats.length - 1;
   if (y < 2.5 && PROP_COL.test(name)) propCollider(name, x, z, rot, sc);
   if (/^(Lights_5|Lamp_Court|StreetLamp)/.test(name)) registerLamp(name, x, y, z, rot, sc);
   if (y < 2.5 && /^Bench_\d_[A-E](_1)?$/.test(name)) { const s = benchSeat(name, x, z, rot || 0); benches.push({ x: s.x, z: s.z, rot: s.rot, y: s.y }); }
@@ -673,7 +684,7 @@ function sidewalkProps(cx, cz, bi, bj, opts = {}) {
 
 const BUILD = {};
 function catBuildings() {
-  BUILD.all = Object.keys(proto).filter(n => /^Building_\d+/.test(n));
+  BUILD.all = Object.keys(proto).filter(n => /^Building_\d+/.test(n) && !DESIG_SET.has(modelBase(n)));
   const dims = (n) => proto[n].bb.getSize(new THREE.Vector3());
   BUILD.solo = BUILD.all.filter(n => Math.min(dims(n).x, dims(n).z) > 19);
   BUILD.row = BUILD.all.filter(n => Math.min(dims(n).x, dims(n).z) <= 19);
@@ -765,10 +776,10 @@ function buildingRow(cx, cz, side, queue, maxDepth = 19.5) {
     const f = footprint(nm, r);
     const w = f.maxx - f.minx, d = f.maxz - f.minz;
     const z0 = side === 'N' ? cz - 20 : cz + 20 - d;
-    putAt(nm, x, z0, SW, r);
-    placed.push({ nm, x0: x, z0, x1: x + w, z1: z0 + d });
+    const r0 = PUTREC.length, c0 = extraCols.length, s0 = smokers.length; putAt(nm, x, z0, SW, r);
+    const P = { nm, x0: x, z0, x1: x + w, z1: z0 + d, r0, c0, s0, side, cz }; placed.push(P);
     if (!rowDoor && w >= 5) { rowDoor = true; registerDoor(x + w / 2, side === 'N' ? cz - 20.7 : cz + 20.7, 0, side === 'N' ? -1 : 1); }
-    roofProps(x, z0, f, nm, r);
+    roofProps(x, z0, f, nm, r); P.r1 = PUTREC.length; P.c1 = extraCols.length; P.s1 = smokers.length;
     maxd = Math.max(maxd, d);
     x += w + 0.6;
   }
@@ -800,7 +811,7 @@ function blockCity(cx, cz, pool, bi, bj) {
       flat(0.12, 4.6, cx + x, SW + 0.03, z1 + 2.4, paintMat);
       if (x < 18 && chance(0.6) && Math.abs(cx + x + 1.5 - (e === 'E' ? cx + 20 : cx - 20)) > 4) parkCar(pick(CARS), cx + x + 1.5, z1 + 2.5, chance(0.5) ? 0 : Math.PI);
     }
-    lotsParking.push({ x: cx, z: zm });
+    lotsParking.push({ x: cx, z: zm }); for (const q of placed) if (q.cz === cz && q.side && Math.abs((q.x0 + q.x1) / 2 - cx) < 21) q.park = q.z1 - q.z0 + 0.01; // courtyard car park: rows can't grow
   } else courtyard(cx, cz, z1, z2);
   sidewalkProps(cx, cz, bi, bj, { excl });
 }
@@ -813,10 +824,10 @@ function blockTower(cx, cz, bi, bj, nm) {
   if ((f.maxz - f.minz) > 36 && (f.maxx - f.minx) < (f.maxz - f.minz)) { rot = Math.PI / 2; f = footprint(nm, rot); }
   const w = f.maxx - f.minx, d = f.maxz - f.minz;
   const x0 = cx - w / 2, z0 = cz - 20;
-  putAt(nm, x0, z0, SW, rot);
-  placed.push({ nm, x0, z0, x1: x0 + w, z1: z0 + d });
+  const r0 = PUTREC.length, c0 = extraCols.length, s0 = smokers.length; putAt(nm, x0, z0, SW, rot);
+  const P = { nm, x0, z0, x1: x0 + w, z1: z0 + d, r0, c0, s0, side: 'N', cz, tower: true }; placed.push(P);
   registerDoor(cx, cz - 20.7, 0, -1);
-  roofProps(x0, z0, f, nm, rot);
+  roofProps(x0, z0, f, nm, rot); P.r1 = PUTREC.length; P.c1 = extraCols.length; P.s1 = smokers.length;
   const free = 20 - (z0 + d - cz);
   if (free > 3) for (const s of [-1, 1]) { put('Tree_A_5', cx + s * 16, SW, cz + 20 - free / 2, rr(0, 6), 1.4); put('Bench_4_A', cx + s * 8, SW, cz + 20 - free / 2, Math.PI / 2); }
   if (free > 6) put('Fountain_1_A', cx, SW, cz + 20 - free / 2, 0);
@@ -908,11 +919,10 @@ function blockFactory(cx, cz, bi, bj, big) {
     putC('GasTank_2_A', cx + 10, cz - 12, SW, 0);
     smokers.push(...stackTops('Building_Factory_4_A', cx - 20, cz - 20));
   } else {
-    putAt('Building_Factory_1_A', cx - 20, cz - 20, SW, 0);
-    putAt('Building_Factory_2_A', cx + 4, cz - 20, SW, 0);
+    putAt('Building_Factory_4_A', cx - 20, cz - 20, SW, 0); // the factory model is reserved for factories
     for (let i = 0; i < 6; i++) put(pick(['Container_1_1', 'Container_1_2', 'Container_1_3', 'Container_1_4']), cx - 16 + i * 3, SW + (i % 3 === 0 ? 1.9 : 0) * 0, cz + 14, 0);
     put('GasTank_1_A', cx + 15, SW, cz + 12, 0);
-    smokers.push(...stackTops('Building_Factory_1_A', cx - 20, cz - 20), ...stackTops('Building_Factory_2_A', cx + 4, cz - 20));
+    smokers.push(...stackTops('Building_Factory_4_A', cx - 20, cz - 20));
   }
   for (let i = 0; i < 8; i++) put(pick(['Pallet_1_1', 'Barrel_1_1', 'WoodStock_1', 'PipesBulk']), cx + rr(-18, 18), SW, cz + rr(5, 18), rr(0, 6));
   put('ForkLift', cx - 4, SW, cz + 8, 1.2);
@@ -1766,10 +1776,10 @@ const JOBS = {
   recolteur: { icon: '⛏️', label: 'Récolteur', color: 0x90a4ae, building: 'quarry' },
 };
 const JB = {
-  fire: { label: '🚒 Caserne de pompiers', model: 'Building_12_A', color: '#c62828', job: 'pompier', veh: ['FIRE', 'FIRE', 'FIRE'] },
+  fire: { label: '🚒 Caserne de pompiers', model: 'Building_Factory_2_A', twin: true, color: '#c62828', job: 'pompier', veh: ['FIRE', 'FIRE', 'FIRE'] },
   hospital: { label: '🏥 Hôpital', model: 'Building_23_A', color: '#1e88e5', job: 'ambulancier', veh: ['C_Ambulance', 'Ambulance', 'C_Ambulance'] },
-  taxi: { label: '🚕 Agence de taxis', model: 'Building_14_A', color: '#f9a825', job: 'taxi', veh: ['C_Taxi', 'Taxi', 'C_Taxi', 'Taxi_2'] },
-  delivery: { label: '🚚 Dépôt de livraison', model: 'Building_Factory_2_A', color: '#6d4c41', job: 'livreur', veh: ['C_Pizza_Time', 'C_X_van', 'Van_3', 'PostCar_4'] },
+  taxi: { label: '🚕 Agence de taxis', model: 'Building_24_A', color: '#f9a825', job: 'taxi', veh: ['C_Taxi', 'Taxi', 'C_Taxi', 'Taxi_2'] },
+  delivery: { label: '🚚 Dépôt de livraison', model: 'Building_Factory_3_A', color: '#6d4c41', job: 'livreur', veh: ['C_Pizza_Time', 'C_X_van', 'Van_3', 'PostCar_4'] },
   warehouse: { label: '📦 Entrepôt logistique', model: 'Building_Factory_1_A', color: '#5d4037', sell: true },
   gas: { label: '⛽ Station-service', model: 'X_Gas_station', color: '#f9a825', gas: true },
   garage: { label: '🔧 Garage & atelier', model: 'X_Garage', color: '#455a64', garage: true },
@@ -2052,7 +2062,13 @@ function blockJob(cx, cz, bi, bj, kind) {
   const rot = (footprint(nm, 0).maxx - footprint(nm, 0).minx) > 40 || (footprint(nm, 0).maxz - footprint(nm, 0).minz) > 26 ? Math.PI / 2 : 0;
   const w = f.maxx - f.minx, d = f.maxz - f.minz, x0 = cx - w / 2, z0 = cz - 20;
   const KIT = !!(def.gas && proto.GS_Pump_Modern_Double);
-  if (!KIT) { putAt(nm, x0, z0, SW, rot); placed.push({ nm, x0, z0, x1: x0 + w, z1: z0 + d }); }
+  if (def.twin) { // fire station: two identical buildings side by side in a fenced yard with a barrier
+    put._raw = true; for (const s of [-1, 1]) { const xs = s < 0 ? cx - 0.6 - w : cx + 0.6; putAt(nm, xs, z0, SW, rot); placed.push({ nm, x0: xs, z0, x1: xs + w, z1: z0 + d }); } put._raw = false;
+    const fence = proto.Fence_1_A_1 ? 'Fence_1_A_1' : null; if (fence) { const fl = Math.max(1, footprint(fence, 0).maxx - footprint(fence, 0).minx);
+      for (let x = -19.5; x < 19.5; x += fl) { if (Math.abs(x + fl / 2) > 5) put(fence, cx + x + fl / 2, SW, cz + 19.4, 0); }
+      for (let z = z0 + d; z < cz + 19; z += fl) for (const s of [-1, 1]) put(fence, cx + s * 19.6, SW, z + fl / 2, Math.PI / 2); }
+    const bar = Object.keys(proto).find(n => /^(Barrier|ParkingBarrier|Boom)/i.test(n)); if (bar) put(bar, cx, SW, cz + 19.4, 0);
+  } else if (!KIT) { putAt(nm, x0, z0, SW, rot); placed.push({ nm, x0, z0, x1: x0 + w, z1: z0 + d }); }
   // forecourt asphalt
   const fz0 = z0 + d + 0.5, fz1 = cz + 20;
   if ((kind === 'gas' || kind === 'garage')) { /* forecourt made of pack tiles below */ }
@@ -2863,18 +2879,42 @@ const SERVICE_FIT = { cafe: 'low', supermarche: 'low', pharmacie: 'low', meubles
 function doorBuilding(d) {
   const px = d.x - d.out[0] * 1.5, pz = d.z - d.out[1] * 1.5;
   const p = placed.find(p => px >= p.x0 - 0.5 && px <= p.x1 + 0.5 && pz >= p.z0 - 0.5 && pz <= p.z1 + 0.5 && proto[p.nm]);
-  return p ? { nm: p.nm, h: proto[p.nm].bb.max.y } : { nm: null, h: 10 };
+  return p ? { nm: p.nm, h: proto[p.nm].bb.max.y, p } : { nm: null, h: 10 };
+}
+const ZM = new THREE.Matrix4().makeScale(0, 0, 0);
+// room for model M on the lot behind door d: lot width, and depth up to the buildings of the opposite row (courtyard kept >= 1 m)
+function lotRoom(d, M) {
+  const P = d.bld && d.bld.p; if (!P || !M) return { ok: false };
+  const want = d.out[1] < 0 ? Math.PI : 0, rt = faceRot(M, want), f = footprint(M, rt), w = f.maxx - f.minx, dd = f.maxz - f.minz;
+  let ld = 40; if (!P.tower) { let opp = 0; for (const q of placed) if (q !== P && q.cz === P.cz && q.side && q.side !== P.side && q.x0 < P.x1 && q.x1 > P.x0) opp = Math.max(opp, q.z1 - q.z0); ld = 40 - opp - 1; if (P.park) ld = Math.min(ld, P.park); }
+  return { ok: w <= P.x1 - P.x0 + 0.4 && dd <= ld, rt, f, w, dd };
+}
+// replace the building behind a door by the reserved model of its type (same lot, facade on the same street)
+function swapBuilding(d, kind) {
+  const P = d.bld && d.bld.p, M = desigModel(kind); if (!P || !M || P.r1 === undefined) return false;
+  if (modelBase(P.nm) === DESIG[kind]) return true;
+  const L = lotRoom(d, M); if (!L.ok) return false; const { rt, f, w, dd } = L;
+  for (let i = P.r0; i < P.r1; i++) { const r = PUTREC[i]; if (r.key) buckets.get(r.key).mats[r.idx] = ZM; PUTLOG[r.log] = ['__gone', 0, 0, 0, 0, 1]; }
+  for (let i = P.c0; i < P.c1; i++) extraCols[i] = [0, 0, 0, 0];
+  for (let i = P.s0; i < P.s1; i++) smokers[i].set(0, -999, 0); // smoke of removed roof chimneys
+  const x0 = (P.x0 + P.x1) / 2 - w / 2, z0 = P.side === 'N' ? P.z0 : P.z1 - dd;
+  put._raw = true; putAt(M, x0, z0, SW, rt); roofProps(x0, z0, f, M, rt); put._raw = false;
+  Object.assign(P, { nm: M, x0, z0, x1: x0 + w, z1: z0 + dd }); d.bld = { nm: M, h: proto[M].bb.max.y, p: P };
+  return true;
 }
 function assignServices() {
   for (const d of doors) d.bld = doorBuilding(d);
   const fit = (d, want) => { const h = d.bld.h; return want === 'low' ? (h < 14 ? 0 : h < 22 ? 1 : 3) : want === 'tall' ? (h >= 24 ? 0 : h >= 16 ? 1 : 3) : want === 'mid' ? (h >= 12 && h < 32 ? 0 : 2) : 0; };
   for (const [kind, s] of Object.entries(SERVICES)) for (let c = 0; c < s.n; c++) {
     const want = SERVICE_FIT[kind] || 'any';
-    let best = null, bs = 1e9; for (const d of doors) { if (d.service || d.type === 'lobby' || d.unit) continue; const sc = fit(d, want) * 100 + ((d.id * 7919 + c * 31 + kind.length * 13) % 97); if (sc < bs) { bs = sc; best = d; } }
-    if (!best) break; best.service = kind; best.type = s.interior || 'service';
+    const M = desigModel(kind), fm = M && footprint(M, 0), mw = fm ? Math.min(fm.maxx - fm.minx, fm.maxz - fm.minz) : 0;
+    let best = null, bs = 1e9; for (const d of doors) { if (d.service || d.type === 'lobby' || d.unit) continue; const P = d.bld.p; const room = !M || lotRoom(d, M).ok ? 0 : 1; const sc = room * 1000 + ((d.id * 7919 + c * 31 + kind.length * 13) % 97); if (sc < bs) { bs = sc; best = d; } }
+    if (!best) break; best.service = kind; best.type = s.interior || 'service'; if (M && !swapBuilding(best, kind)) { const f0 = footprint(M, 0), P = best.bld.p; console.log('DESIG nofit ' + kind + ' model ' + (f0.maxx - f0.minx).toFixed(1) + 'x' + (f0.maxz - f0.minz).toFixed(1) + ' lot ' + (P ? (P.x1 - P.x0).toFixed(1) + 'x' + (P.z1 - P.z0).toFixed(1) + (P.tower ? 'T' : '') : 'none')); }
   }
   // non-business doors: restaurants and grocers at street level, flats in the taller buildings
-  for (const d of doors) if (!d.service && (d.type === 'resto' || d.type === 'epicerie' || d.type === 'jouets') && d.bld.h >= 24) d.type = 'appart';
+  const TYPEK = { resto: 'resto', epicerie: 'epicerie', jouets: 'jouets', entrepot: 'warehouse' };
+  for (const d of doors) if (!d.service && TYPEK[d.type] && !d.unit) { if (!swapBuilding(d, TYPEK[d.type])) d.type = 'appart'; }
+  { const c = {}; for (const d of doors) { const k = d.service || d.type; c[k] = (c[k] || 0) + 1; } console.log('DESIG count ' + JSON.stringify(c)); }
   for (const d of doors) if (d.service === 'cafe' || (d.type === 'resto' && !d.service)) buildTerrace(d);
   for (const d of doors) {
     const s = d.service ? SERVICES[d.service] : null;
@@ -5675,6 +5715,26 @@ function start() {
       } else if (auto === 'gpsoffer') {
         game.on = true; J.job = 'ambulancier'; J.cooldown = 0; hud.mm.classList.add('hidden'); for (let i = 0; i < 3; i++) step(); const off = !!J.offer && document.getElementById('joboffer').style.display; jobOfferAnswer(true); console.log('OFFER shown=' + off + ' task=' + (J.task && J.task.type));
         player.heading = Math.PI / 2; togglePhone(true); phoneGo('carte'); if (Q.get('big')) openBigMap('gps');
+      } else if (auto === 'thumbs') {
+        window.PENDING = (async () => { try { await loadInteriorPack(); } catch (e) {} console.log('THP ipack'); try { await Promise.race([loadX2(), new Promise(r => setTimeout(r, 8000))]); } catch (e) {} console.log('THP x2');
+          window.PROTOS = Object.keys(proto);
+          window.THUMB1 = (nm) => { try { ensureThumb(); const o = makeObject(nm); thumbScene.add(o); const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2 || 0.2;
+            const sd = window.SIDE || 0, ax = [[0.5, 2.8], [2.8, 0.5], [-0.5, -2.8], [-2.8, -0.5]][sd]; thumbCam.position.set(c.x + r * (window.SIDE === undefined ? 2.2 : ax[0]), c.y + r * (window.SIDE === undefined ? 1.6 : 0.35), c.z + r * (window.SIDE === undefined ? 2.6 : ax[1])); thumbCam.lookAt(c); thumbCam.near = r * 0.05; thumbCam.far = r * 20; thumbCam.updateProjectionMatrix();
+            renderer.setRenderTarget(thumbRT); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(thumbScene, thumbCam); const px = new Uint8Array(128 * 128 * 4); renderer.readRenderTargetPixels(thumbRT, 0, 0, 128, 128, px); renderer.setRenderTarget(null); thumbScene.remove(o);
+            let s = ''; for (let i = 0; i < px.length; i += 8192) s += String.fromCharCode.apply(null, px.subarray(i, i + 8192)); return btoa(s); } catch (e) { console.log('THERR ' + nm + ' ' + e.message); return null; } };
+          const base = n => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]$/, ''); if (Q.get('front')) { window.TH = {}; const bs = n => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]$/, ''); for (const n of Q.get('front').split(',')) { const real = window.PROTOS.slice().sort().find(p => bs(p) === n) || n; for (let s = 0; s < 4; s++) { window.SIDE = s; window.TH[n + '__' + s] = window.THUMB1(real); } } window.THDONE = 1; return; } const pick = {}; for (const n of window.PROTOS.slice().sort()) if (!(base(n) in pick)) pick[base(n)] = n;
+          window.TH = {}; const ks = Object.keys(pick); for (let i = 0; i < ks.length; i++) { window.TH[ks[i]] = window.THUMB1(pick[ks[i]]); if (i % 200 == 0) { console.log('THP ' + i + '/' + ks.length); await new Promise(r => setTimeout(r, 0)); } } window.THDONE = 1; console.log('THP done ' + ks.length);
+        })();
+      } else if (auto === 'desig') {
+        const seen = {}, list = []; for (const d of doors) { const k = d.service || d.type; if (['appart', 'lobby', 'station'].includes(k) || seen[k] || d.unit) continue; seen[k] = 1; list.push([k, d]); }
+        for (const j of jobLots) list.push(['job', { x: j.cx, z: j.cz + 8, out: [0, 1], job: true }]);
+        let qi = 0; setFreeCam(true);
+        const show = () => { const [k, d] = list[qi++]; const o = d.out; camera.position.set(d.x + o[0] * 13 + o[1] * 6, 30, d.z + o[1] * 13 - o[0] * 6); controls.target.set(d.x - o[0] * 6, 3, d.z - o[1] * 6); controls.update(); cullT = 0; cullCity(1); renderer.render(scene, camera); console.log('VIEW ' + (qi - 1) + ' ' + k + ' ' + (d.bld ? d.bld.nm : '')); };
+        show(); window.NEXT = qi < list.length ? () => { show(); if (qi >= list.length) window.NEXT = null; setTimeout(() => window.DONE = 1, 1500); } : null;
+      } else if (auto === 'b23') {
+        const n = Object.keys(proto).filter(k => /^Building_2_3/.test(k)); console.log('B23 ' + n.map(k => k + ':' + proto[k].bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(1))).join(' ') + ' placed=' + placed.filter(p => /^Building_2_3/.test(p.nm)).length);
+      } else if (auto === 'b23v') {
+        const p = placed.find(p => /^Building_2_3/.test(p.nm)); setFreeCam(true); camera.position.set((p.x0 + p.x1) / 2 + 12, 14, p.z1 + 14); controls.target.set((p.x0 + p.x1) / 2, 3, (p.z0 + p.z1) / 2); controls.update(); console.log('B23V ' + p.nm + ' h=' + proto[p.nm].bb.max.y.toFixed(1));
       } else if (auto === 'utilnet') {
         const d = doors.find(d => d.type === 'appart' && !d.service); setHome(d, true); L.bank = 100; L.eau = L.elec = false; game.on = true; togglePhone(true); phoneGo('internet');
         const r = []; utilToggle('eau'); r.push('eau=' + L.eau + ' bank=' + L.bank); utilToggle('elec'); r.push('elec=' + L.elec + ' bank=' + L.bank); utilToggle('eau'); r.push('eauResil=' + !L.eau); utilToggle('eau'); phoneRender(); console.log('UTILNET ' + r.join(' '));
