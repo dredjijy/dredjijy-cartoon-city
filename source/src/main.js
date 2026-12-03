@@ -6922,6 +6922,17 @@ function updateShadowCam() {
   sun.target.position.copy(controls.target);
   sun.position.copy(controls.target).addScaledVector(SUN_DIR, 400);
 }
+// ---- performance counter (pause menu → 📊): FPS, 1 % low, frame time, CPU time (game / rendering), draw calls, memory
+const PERF = { on: (() => { try { return localStorage.getItem('cc_perf') === '1' || Q.get('perf') === '1'; } catch (e) { return false; } })(), ft: [], js: [], rd: [], last: 0, at: 0, el: null };
+function perfTick(T0, T1, T2) {
+  if (PERF.last) { PERF.ft.push(T0 - PERF.last); PERF.js.push(T1 - T0); PERF.rd.push(T2 - T1); if (PERF.ft.length > 600) { PERF.ft.shift(); PERF.js.shift(); PERF.rd.shift(); } } PERF.last = T0;
+  if (!PERF.on) { if (PERF.el) PERF.el.style.display = 'none'; return; } if (T0 - PERF.at < 1000 || PERF.ft.length < 10) return; PERF.at = T0;
+  if (!PERF.el) { PERF.el = document.createElement('div'); PERF.el.style.cssText = 'position:fixed;left:6px;bottom:46px;z-index:60;background:rgba(0,0,0,.72);color:#b9f6ca;font:11px/1.35 monospace;padding:5px 7px;border-radius:6px;pointer-events:none;white-space:pre'; document.body.appendChild(PERF.el); }
+  PERF.el.style.display = 'block'; const avg = a => a.reduce((s, v) => s + v, 0) / a.length, s = [...PERF.ft].sort((a, b) => a - b), p99 = s[Math.floor(s.length * 0.99)] || s[s.length - 1];
+  const I = renderer.info, mem = performance.memory ? (performance.memory.usedJSHeapSize / 1e6).toFixed(0) + ' Mo' : '—';
+  PERF.el.textContent = `FPS ${(1000 / avg(PERF.ft)).toFixed(0)} · 1% bas ${(1000 / p99).toFixed(0)}\nimage ${avg(PERF.ft).toFixed(1)} ms (jeu ${avg(PERF.js).toFixed(1)} · rendu ${avg(PERF.rd).toFixed(1)})\ndessins ${I.render.calls} · ${(I.render.triangles / 1e6).toFixed(2)} M tri\ngéo ${I.memory.geometries} · tex ${I.memory.textures} · JS ${mem} · ${QUAL}`;
+}
+window.togglePerf = () => { PERF.on = !PERF.on; try { localStorage.setItem('cc_perf', PERF.on ? '1' : '0'); } catch (e) {} banner(PERF.on ? '📊 Compteur de performances affiché' : '📊 Compteur masqué', 1200); };
 function frame() {
   const T0 = performance.now();
   const dt = Math.min(0.05, clock.getDelta()); const t = clock.elapsedTime;
@@ -6938,7 +6949,7 @@ function frame() {
   updateShadowCam();
   const T1 = performance.now();
   if (useAO) composer.render(); else renderer.render(scene, camera);
-  const T2 = performance.now(); DYN.js += T1 - T0; DYN.rd += T2 - T1;
+  const T2 = performance.now(); DYN.js += T1 - T0; DYN.rd += T2 - T1; perfTick(T0, T1, T2);
 }
 function start() {
   setupPost();
@@ -7531,6 +7542,7 @@ function start() {
         console.log('DOORFIT n=' + n + ' bad=' + bad.length); const by = {}; for (const b of bad) { const k = b[0].replace(/[\d.]+$/, '') + ' ' + b[2]; by[k] = (by[k] || 0) + 1; } console.log('DFBY ' + JSON.stringify(by)); for (let i = 0; i < Math.min(bad.length, 30); i += 6) console.log('DFX ' + JSON.stringify(bad.slice(i, i + 6)));
       } else if (auto === 'savesize') { game.on = true; saveGame(true); const s = localStorage.getItem('cartooncity_save'); console.log('SAVESIZE ' + (s.length / 1e3).toFixed(1) + 'kB'); const o = JSON.parse(s); console.log('SAVEKEYS ' + Object.entries(o).map(([k, v]) => k + ':' + (JSON.stringify(v) || '').length).sort((a, b) => +b.split(':')[1] - +a.split(':')[1]).slice(0, 12).join(' '));
       } else if (auto === 'cloudtest') { game.on = true; let calls = 0; sb = { from: () => ({ upsert: async () => { calls++; return {}; } }) }; sbUser = { id: 'x' }; window.PENDING = (async () => { const W = () => new Promise(r => setTimeout(r, 30)); saveGame(true); await W(); const a = calls; for (let i = 0; i < 5; i++) { saveGame(true); await W(); } const b = calls; M.money += 5; saveGame(true); await W(); const c = calls; cloudAt = 0; saveGame(true); await W(); const d = calls; M.money += 5; cloudAt = 0; saveGame(true); await W(); console.log('CLOUD ' + JSON.stringify({ first: a, unchanged5x: b - a, changedWithin60s: c - b, unchangedAfter60s: d - c, changedAfter60s: calls - d })); })();
+      } else if (auto === 'perfhud') { game.on = true; PERF.on = true; let T = 100000; for (let k = 0; k < 300; k++) { const ft = k % 100 === 0 ? 50 : 16.7; T += ft; perfTick(T, T + 4, T + 9); } PERF.at = 0; T += 16.7; perfTick(T, T + 4, T + 9); console.log('PERFHUD ' + (PERF.el ? PERF.el.textContent.replace(/\n/g, ' | ') : 'none'));
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));

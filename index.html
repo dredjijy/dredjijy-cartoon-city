@@ -328,7 +328,7 @@
   <div class="scr" id="scrLoad"><div class="logo small"><span>C</span><span>a</span><span>r</span><span>t</span><span>o</span><span>o</span><span>n</span> <span>C</span><span>i</span><span>t</span><span>y</span></div><p class="tag" id="loadTip">Préparation de la ville…</p></div>
   <div id="ld"><div><i id="ldBar"></i></div><span id="ldTxt">Chargement…</span></div>
 </div>
-<div id="pause"><div class="card"><h2>⏸ Pause</h2><button class="btn" id="pResume">▶ Reprendre</button><button class="btn" id="pSet">⚙️ Paramètres</button><button class="btn" id="pSave">💾 Sauvegarder</button><button class="btn" id="pMenu">🏠 Menu principal (sauvegarde)</button></div></div>
+<div id="pause"><div class="card"><h2>⏸ Pause</h2><button class="btn" id="pResume">▶ Reprendre</button><button class="btn" id="pSet">⚙️ Paramètres</button><button class="btn" onclick="togglePerf()">📊 Performances</button><button class="btn" id="pSave">💾 Sauvegarder</button><button class="btn" id="pMenu">🏠 Menu principal (sauvegarde)</button></div></div>
 <div id="hud"><div id="hudBtns"><button id="hbSet" title="Paramètres / pause">⚙️</button><button id="hbFps" title="Afficher / masquer les FPS">📊</button></div><div id="fps" style="display:none"></div>
   <div id="top">
     <button class="btn" id="modeBtn" onclick="setFreeCam(!document.getElementById('modeBtn').textContent.startsWith('Reprendre'))">Caméra libre (C)</button>
@@ -367,6 +367,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261203s" defer></script>
+<script src="city.js?v=20261203t" defer></script>
 </body>
 </html>
