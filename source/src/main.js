@@ -6557,6 +6557,7 @@ const APP = {
     if (L.gps) s.append(prow('Effacer l’itinéraire', () => { L.gps = null; }));
     const mt = navTarget(); if (mt) s.append(prow('🎯 Suivre la mission : ' + mt.label, () => { L.gps = null; }));
     s.append(prow('🗺️ Agrandir la carte / choisir une destination', () => openBigMap('gps')));
+    s.append(prow('🌍 Carte du monde (5 villes, zones, autoroutes)', () => { togglePhone(false); openWorldMap(); }));
     s.append(prow('🔎 Choisir une destination (Internet)', () => { phoneGo('internet'); })); },
   taxi(s) { // GDD §19: call from where you are, the taxi drives to you on the roads, fixed destinations of this city only
     const c = cityAt(player.pos.x, player.pos.z);
@@ -6674,7 +6675,43 @@ function drawPhoneGps() {
   b.innerHTML = g ? '<i style="transform:rotate(' + (-g.rel) + 'rad)">⬆</i><div><b></b><br>' + fmtD(g.d) + ' restants · ' + fmtT(g.sec) + '<br>Arrivée prévue ' + g.arr + (g.manual ? '' : ' · mission') + '</div>' : '<div>Aucune destination. Choisis-en une dans Internet, Taxi, Logement ou prends une mission.</div>';
   if (g) b.querySelector('b').textContent = g.label;
 }
+// whole-world map (phase 8 step 5): drawn once from the world data — biomes, sea, lakes, river, roads, the 5 cities, zones, airports, service areas
+const WMAP = { c: null, S: 1024, ext: 4300 };
+function worldMapCanvas() {
+  if (WMAP.c) return WMAP.c; const S = WMAP.S, E = WMAP.ext, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), k = S / (2 * E), P2 = (x, z) => [(x + E) * k, (z + E) * k];
+  const im = g.createImageData(S, S); for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const x = i / k - E, z = j / k - E, o = (j * S + i) * 4; let col;
+    if (z > WORLD.beachZ + 40 && mountainH(x, z) <= 0) col = [70, 140, 210]; else if (mountainH(x, z) > 0) col = [150, 140, 128]; else if (z > WORLD.beachZ - 15) col = [236, 216, 160];
+    else { const B = biomeW(x, z), L = levelAt(x, z); col = B.d > 0.5 ? [222, 196, 140] : B.f > 0.5 ? [86, 150, 70] : [128, 190, 96]; if (L > 0) col = col.map(v => Math.max(0, v - L * 7)); }
+    im.data[o] = col[0]; im.data[o + 1] = col[1]; im.data[o + 2] = col[2]; im.data[o + 3] = 255; }
+  g.putImageData(im, 0, 0);
+  g.fillStyle = '#4a9ad8'; for (const [, lx, lz, r] of WORLD.lakes) { const [a, b] = P2(lx, lz); g.beginPath(); g.ellipse(a, b, r * k, r * 0.75 * k, 0, 0, 7); g.fill(); }
+  const line = (pts, w, col) => { g.strokeStyle = col; g.lineWidth = w; g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => { const [a, b] = P2(p[0], p[1]); i ? g.lineTo(a, b) : g.moveTo(a, b); }); g.stroke(); };
+  if (WORLD.river) line(WORLD.river, 3, '#4a9ad8');
+  for (const r of WORLD_ROADS) line(r.closed ? r.pts.concat([r.pts[0]]) : r.pts, r.hw ? 4 : 2, r.hw ? '#f7c948' : '#ececec');
+  const box = (x0, z0, x1, z1, col) => { const [a, b] = P2(x0, z0), [c2, d] = P2(x1, z1); g.fillStyle = col; g.fillRect(a, b, c2 - a, d - b); };
+  box(-HALF, -HALF, HALF, HALF, '#7c8696'); for (const T of TOWNS) box(T.x - T.h, T.z - T.h, T.x + T.h, T.z + T.h, '#7c8696');
+  for (const f of WORLD.forests) box(...f.rect, '#2e6b2a'); for (const q of WORLD.quarries) box(...q.rect, '#9e8f86'); if (WORLD.farm && WORLD.farm.rect) box(...WORLD.farm.rect, '#c9b458');
+  g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.6)'; g.fillStyle = '#fff';
+  const lab = (s, x, z) => { const [a, b] = P2(x, z); g.strokeText(s, a, b); g.fillText(s, a, b); };
+  lab('Ville Principale', 0, 30); for (const T of TOWNS) lab(T.name, T.x, T.z + 8); g.font = '16px sans-serif';
+  for (const f of WORLD.forests) lab('🌲 ' + f.n, (f.rect[0] + f.rect[2]) / 2, f.rect[1] - 14); for (const q of WORLD.quarries) lab('⛏️ ' + q.n, (q.rect[0] + q.rect[2]) / 2, q.rect[1] - 14);
+  for (const v of WORLD.villages) { const e = v.road[v.road.length - 1]; lab('🏘️ ' + v.n, e[0], e[1]); }
+  for (const A of WORLD.airports) lab('✈️', A.rx, A.rz); for (const A of WORLD.aires || []) lab('⛽', A.x, A.z);
+  return WMAP.c = c;
+}
+function drawWorldOn(cv, cx, cz, span) { // world map centred on (cx, cz), span metres wide, player arrow + GPS
+  const g = cv.getContext('2d'), W = cv.width, src = worldMapCanvas(), k = WMAP.S / (2 * WMAP.ext), s = span * k; g.fillStyle = '#2b3240'; g.fillRect(0, 0, W, W);
+  g.drawImage(src, (cx + WMAP.ext) * k - s / 2, (cz + WMAP.ext) * k - s / 2, s, s, 0, 0, W, W);
+  const toC = (x, z) => [((x - cx) / span + 0.5) * W, ((z - cz) / span + 0.5) * W];
+  const tg = gpsTarget(); if (tg) { const [a, b] = toC(player.pos.x, player.pos.z), [c2, d] = toC(tg.x, tg.z); g.strokeStyle = '#2196f3'; g.lineWidth = 3; g.beginPath(); g.moveTo(a, b); g.lineTo(c2, d); g.stroke(); g.fillStyle = '#e53935'; g.beginPath(); g.arc(c2, d, 6, 0, 7); g.fill(); }
+  const [px, pz] = toC(player.pos.x, player.pos.z); g.fillStyle = '#fff'; g.strokeStyle = '#1565c0'; g.lineWidth = 3; g.beginPath(); g.arc(px, pz, 7, 0, 7); g.fill(); g.stroke();
+}
+function openWorldMap() { const d = document.createElement('div'); d.id = 'wmapov'; d.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(10,14,24,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px';
+  const cv = document.createElement('canvas'), S = Math.min(innerWidth, innerHeight) - 90; cv.width = cv.height = Math.max(240, Math.floor(S)); cv.style.borderRadius = '14px'; d.append(cv);
+  const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Fermer la carte du monde'; b.onclick = () => d.remove(); d.append(b); document.body.append(d); drawWorldOn(cv, 0, 0, 8600); }
+window._wmap = openWorldMap;
 function drawPhoneMap() {
+  if (PH.mapCanvas && (Math.abs(player.pos.x) > HALF + 20 || Math.abs(player.pos.z) > HALF + 20) && !inside) { drawWorldOn(PH.mapCanvas, player.pos.x, player.pos.z, 900); return; }
   const c = PH.mapCanvas; if (!c || !hud.bg) return; const g = c.getContext('2d'), W = c.width, k = hud.k; // static road map (drawn even when the minimap is hidden)
   const span = 260 * k, sx = (player.pos.x + HALF) * k - span / 2, sz = (player.pos.z + HALF) * k - span / 2;
   g.fillStyle = '#2b3240'; g.fillRect(0, 0, W, W); g.imageSmoothingEnabled = true; g.drawImage(hud.bg, sx, sz, span, span, 0, 0, W, W);
@@ -7307,6 +7344,7 @@ function start() {
           if (!VCAT.length) await loadVCat(); const car = await buyVeh(null, VCAT[3], { x: player.pos.x + 4, z: player.pos.z }); carInit(car); car.tire = 42; car.tg = 2; car.mot = 'perf'; paintCar(car, 0x6b9bff);
           const S = wevState(); S.calm = 0; wevStart('greve'); wxState().s = 'pluie'; saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); const x = sv.x2;
           console.log('SAVE wev=' + (x.wev && x.wev.cur && x.wev.cur.k) + ' wx=' + (x.wx && x.wx.s) + ' car=' + JSON.stringify(x.cars.map(c => [c.tire, c.tg, c.mot, c.color])) + ' machine=' + x.eco.companies[playerId()].machine + ' grid=' + !!x.eco.companies[playerId()].grid.locked); })();
+      } else if (auto === 'wmap') { game.on = true; openWorldMap();
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
