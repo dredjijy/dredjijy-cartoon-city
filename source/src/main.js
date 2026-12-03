@@ -347,7 +347,7 @@ function put(name, x, y, z, rot = 0, sc = 1, sy) {
   PUTLOG.push([name, x, y, z, rot, sc]); const rec = { log: PUTLOG.length - 1, key: null, idx: -1 }; PUTREC.push(rec);
   if (/^Basketball_Stand_/.test(name)) hoops.push({ x, z });
   if (/^Bench/.test(name) && y < 2.5) { const s = benchSeat(name, x, z, rot || 0); benchSpots.push({ x: s.x, z: s.z, y: s.y, rot: s.rot, used: false }); }
-  const CK = put._inst ? 800 : CHUNK, key = name + '@' + Math.floor(x / CK) + ',' + Math.floor(z / CK) + (put._inst ? 'i' : '');
+  const CK = put._inst ? (put._ck || 800) : CHUNK, key = name + '@' + Math.floor(x / CK) + ',' + Math.floor(z / CK) + (put._inst ? 'i' : '');
   let b = buckets.get(key); if (!b) { b = { name, mats: [] }; buckets.set(key, b); } if (put._inst) b.inst = true;
   _q.setFromAxisAngle(_up, rot); _s.set(sc, sy ?? sc, sc); _p.set(x, y, z);
   b.mats.push(new THREE.Matrix4().compose(_p, _q, _s)); rec.key = key; rec.idx = b.mats.length - 1;
@@ -515,9 +515,9 @@ function buildInstances() {
       const im = new THREE.InstancedMesh(part.geo, part.mat, b.mats.length);
       (b.meshes || (b.meshes = [])).push(im);
       for (let i = 0; i < b.mats.length; i++) { _m.multiplyMatrices(b.mats[i], part.mtx); im.setMatrixAt(i, _m); }
-      im.castShadow = !/Tile|Road|Grass|Base_Basket|Court|Kerb|Pebles|ParkRoad/.test(b.name);
+      im.castShadow = !/Tile|Road|Grass|Base_Basket|Court|Kerb|Pebles|ParkRoad|KF_Hill/.test(b.name);
       im.receiveShadow = true;
-      im.computeBoundingSphere(); if (b.inst) { im.userData.small = /^(Grass|Flower|Flowers|D_Grass|D_Pebble|D_Bone|Bush)/.test(b.name); INSTC.push(im); }
+      im.computeBoundingSphere(); if (b.inst) { im.userData.small = /^(Grass|Flower|Flowers|D_Grass|D_Pebble|D_Bone|Bush|KF_Grass|KF_Bush)/.test(b.name); im.userData.near = /^(KF_|N_Conifer|N_Big|N_Poplar)/.test(b.name); INSTC.push(im); }
       scene.add(im); draws++;
     }
   }
@@ -535,12 +535,36 @@ function buildInstances() {
 }
 // draw only what is inside the view radius (fog hides the edge)
 let cullT = 0; const INSTC = [];
+// dense lawn (Forest Nature grass tufts) rebuilt around the player every few metres: a carpet near the camera, nothing far away
+const GRASS = { ims: null, cx: 1e9, cz: 1e9, t: 0, R: 38, step: 1.35 };
+function nearRiver(x, z) { const P = WORLD.river; if (!P) return false; for (let k = 0; k + 1 < P.length; k++) { const [ax, az] = P[k], [bx, bz] = P[k + 1]; if (Math.min(ax, bx) - 14 > x || Math.max(ax, bx) + 14 < x || Math.min(az, bz) - 14 > z || Math.max(az, bz) + 14 < z) continue; const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, s = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2)); if (Math.hypot(x - ax - vx * s, z - az - vz * s) < 11) return true; } return false; }
+const GRC = new Map(); function grassRoad(x, z) { const k = Math.floor(x / 4) + ',' + Math.floor(z / 4); let v = GRC.get(k); if (v === undefined) { v = !!(WORLD.nearRoad && WORLD.nearRoad(Math.floor(x / 4) * 4 + 2, Math.floor(z / 4) * 4 + 2, 6)) || nearRiver(Math.floor(x / 4) * 4 + 2, Math.floor(z / 4) * 4 + 2) || NOGREEN.some(r => x > r[0] - 2 && x < r[2] + 2 && z > r[1] - 2 && z < r[3] + 2) && !WORLD.forests.some(f => x > f.rect[0] && x < f.rect[2] && z > f.rect[1] && z < f.rect[3]); if (GRC.size > 60000) GRC.clear(); GRC.set(k, v); } return v; }
+function grassOK(x, z) { if (Math.abs(x) < HALF + 8 && Math.abs(z) < HALF + 8) return false; for (const T of TOWNS) if (Math.abs(x - T.x) < T.h + 8 && Math.abs(z - T.z) < T.h + 8) return false;
+  if (z > WORLD.beachZ - 30 || (flatF(x, z) < 0.06 && grassRoad(x, z)) || desertW(x, z) > 0.35 || WORLD.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 4)) return false;
+  const L = levelAt(x, z); if (L > 0) { const C = HILL.C, fx = ((x - TERRAIN.o) % C + C) % C, fz = ((z - TERRAIN.o) % C + C) % C; if (fx < 2.5 || fx > C - 2.5 || fz < 2.5 || fz > C - 2.5) { for (const [a, b] of [[-C, 0], [C, 0], [0, -C], [0, C]]) if (levelAt(x + a, z + b) !== L) return false; } }
+  return true; }
+function updateGrass(dt) {
+  GRASS.t -= dt; if (GRASS.t > 0) return; GRASS.t = 0.4;
+  if (!GRASS.ims) { const names = Object.keys(proto).filter(n => /^KF_Grass_[12]_[B-D]$/.test(n)); if (!names.length || !TERRAIN.ready) return; GRASS.ims = [];
+    for (const n of names) for (const part of proto[n].parts) { const im = new THREE.InstancedMesh(part.geo, part.mat, 900); im.count = 0; im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false; im.userData.mtx = part.mtx; im.userData.v = n; scene.add(im); GRASS.ims.push(im); } GRASS.names = names; }
+  const p = player.pos; if (inside || (game.freeCam && camera.position.y > 60)) { for (const im of GRASS.ims) im.visible = false; return; }
+  if (Math.hypot(p.x - GRASS.cx, p.z - GRASS.cz) < 9) return; GRASS.cx = p.x; GRASS.cz = p.z;
+  const st = GRASS.step, R = GRASS.R, cnt = new Map(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  for (const im of GRASS.ims) { im.count = 0; im.visible = true; }
+  const byName = {}; for (const im of GRASS.ims) (byName[im.userData.v] = byName[im.userData.v] || []).push(im);
+  for (let gz = Math.floor((p.z - R) / st); gz <= Math.floor((p.z + R) / st); gz++) for (let gx = Math.floor((p.x - R) / st); gx <= Math.floor((p.x + R) / st); gx++) {
+    const h = hash2(gx * 7 + 11, gz * 13 + 5); if (h > 0.62) continue; const x = (gx + hash2(gx, gz * 3)) * st, z = (gz + hash2(gx * 5, gz)) * st; if ((x - p.x) ** 2 + (z - p.z) ** 2 > R * R || !grassOK(x, z)) continue;
+    const n = GRASS.names[Math.floor(hash2(gx * 3, gz * 7) * GRASS.names.length)], list = byName[n]; if (!list || list[0].count >= 900) continue;
+    q.setFromAxisAngle(up, h * 40); const sc = 0.75 + hash2(gz, gx) * 0.55; s.set(sc, sc, sc); v.set(x, worldH(x, z), z); M.compose(v, q, s);
+    for (const im of list) { _m.multiplyMatrices(M, im.userData.mtx); im.setMatrixAt(im.count++, _m); } }
+  for (const im of GRASS.ims) im.instanceMatrix.needsUpdate = true;
+}
 function cullCity(dt) {
   cullT -= dt; if (cullT > 0) return; cullT = 0.25;
   const R = QS.view || 1e9, cx = camera.position.x, cz = camera.position.z;
   for (const r of interiors) { const want = !!(inside && inside.room === r), g = r.group; if (!g) continue; if (want && !g.parent) scene.add(g); else if (!want && g.parent === scene) scene.remove(g); }
   const RS = QS.detail || 1e9;
-  for (const im of INSTC) { const s = im.boundingSphere; if (!s) continue; const d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; im.visible = d < (im.userData.small ? R * 0.6 : R * 1.6); }
+  for (const im of INSTC) { const s = im.boundingSphere; if (!s) continue; const d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; im.visible = d < (im.userData.small ? Math.min(R * 0.6, 250) : im.userData.near ? Math.min(R * 1.3, 700) : R * 1.6); }
   for (const me of CHUNKS) { const s = me.geometry.boundingSphere, d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; me.visible = d < (me.userData.small ? RS : R); }
   const R2 = (R * 0.8) ** 2; for (const c of cars) { const o = c.obj, want = (o.position.x - cx) ** 2 + (o.position.z - cz) ** 2 < R2; if (want && !o.parent) scene.add(o); else if (!want && o.parent === scene) scene.remove(o); }
 }
@@ -1099,7 +1123,21 @@ function reliefH0(x, z, B) {
   const cliffs = terrace(Math.max(0, fbm(x / 300 + 11, z / 300) + 0.45) * 30, 6, 0.15) * smooth(WORLD.beachZ - 20, WORLD.beachZ - 160, z); // coastal cliffs dropping to the beach
   return plain * B.p + forest * B.f + (dunes + mesa) * B.d + cliffs * B.c; }
 const treeD = (x, z) => fbm(x / 230 + 5, z / 230 - 3) + fbm(x / 70 - 2, z / 70 + 9) * 0.25 - (fbm(x / 55 + 70, z / 55) > 0.5 ? 0.6 : 0); // woods density (with clearings)
-function worldH(x, z) { if (x > 5200) return 0; /* interiors are built out there, on a flat floor */ const m = mountainH(x, z); if (m > 0) return m; const f = flatF(x, z); return f > 0.001 ? f * reliefH(x, z) : 0; }
+function worldH(x, z) { if (x > 5200) return 0; /* interiors are built out there, on a flat floor */ const m = mountainH(x, z); if (m > 0) return m; const L = levelAt(x, z); if (L >= 0) return L * HILL.H; const f = flatF(x, z); return f > 0.001 ? f * reliefH(x, z) : 0; }
+// plateaus: the ground is split in 10 m cells, each at a whole level (6.67 m steps); the edges are dressed with the Hill_Top / Hill_Cliff modules (KayKit Forest Nature, scaled x3.33)
+const HILL = { S: 10 / 3, C: 10, H: 20 / 3, LV: null, n: 0 };
+function levelAt(x, z) { const L = HILL.LV; if (!L) return -1; const T = TERRAIN, i = Math.floor((x - T.o) / HILL.C), j = Math.floor((z - T.o) / HILL.C); if (i < 0 || j < 0 || i >= HILL.n || j >= HILL.n) return -1; return L[j * HILL.n + i]; }
+function buildLevels() {
+  const T = TERRAIN, C = HILL.C, n = HILL.n = Math.ceil(T.size / C), A = new Int8Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = T.o + (i + 0.5) * C, z = T.o + (j + 0.5) * C;
+    if (x > 5200 || mountainH(x, z) > 0 || z > WORLD.beachZ - 40) { A[j * n + i] = z > WORLD.beachZ - 40 && mountainH(x, z) <= 0 ? 0 : -1; continue; }
+    const f = flatF(x, z); if (f < 0.02) { A[j * n + i] = 0; continue; } if (desertW(x, z) > 0.45) { A[j * n + i] = -1; continue; }
+    A[j * n + i] = Math.max(0, Math.min(12, Math.floor(f * reliefH(x, z) / HILL.H + 0.2))); }
+  // opening (erode then dilate): no 1-cell spikes, slits or pillars, so every edge gets a proper module
+  const op = (src, fn) => { const o = new Int8Array(src); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const k = j * n + i; if (src[k] < 0) continue; let v = src[k]; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const w = src[k + dj * n + di]; if (w >= 0) v = fn(v, w); } o[k] = v; } return o; };
+  let L = op(op(A, Math.min), Math.max); for (let k = 0; k < n * n; k++) if (A[k] === 0) L[k] = 0; // roads, towns, zones stay at 0
+  HILL.LV = L;
+}
 function buildFlatGrid(feats) { // feats: segments [ax,az,bx,bz,halfwidth] and boxes [x0,z0,x1,z1]: ground kept flat on them, smooth rise from 10 m to 80 m away
   const T = TERRAIN, c = T.cell, n = T.n = Math.ceil(T.size / c) + 1, D = new Float32Array(n * n).fill(1e9), M = 160;
   const span = (a, b) => [Math.max(0, Math.floor((a - M - T.o) / c)), Math.min(n - 1, Math.ceil((b + M - T.o) / c))];
@@ -1108,7 +1146,7 @@ function buildFlatGrid(feats) { // feats: segments [ax,az,bx,bz,halfwidth] and b
   for (const [x0, z0, x1, z1] of feats.box) { const [i0, i1] = span(x0, x1), [j0, j1] = span(z0, z1);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = T.o + i * c, z = T.o + j * c, d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)); if (d < D[j * n + i]) D[j * n + i] = d; } }
   T.F = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const z = T.o + Math.floor(k / n) * c; T.F[k] = z > WORLD.beachZ - 15 ? 0 : smooth(10, 60, D[k]); }
-  T.ready = true;
+  T.ready = true; buildLevels();
 }
 // ---- terrain tiles (400 m): low-poly flat shading, coarse mesh everywhere, a fine mesh only near the camera
 let terrainMat = null;
@@ -1125,7 +1163,7 @@ function terrainTile(x0, z0, size, cells) {
   const geo = new THREE.PlaneGeometry(size, size, cells, cells); geo.rotateX(-Math.PI / 2); geo.translate(x0 + size / 2, 0, z0 + size / 2);
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), sand = new Float32Array(pos.count), o = new THREE.Color(), d = size / cells;
   const C = terrainTile.C || (terrainTile.C = { g: new THREE.Color(0x79c64b), gd: new THREE.Color(0x5ea83c), gl: new THREE.Color(0x96d25c), dry: new THREE.Color(0xb9bf63), fd: new THREE.Color(0x4f9a36), pl: new THREE.Color(0x9fd665), coast: new THREE.Color(0xa8d27a), snow: new THREE.Color(0xf4f4f4) });
-  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), h = worldH(x, z), m = mountainH(x, z); pos.setY(i, m > 0 ? m : h > 0.01 ? h - 0.02 : -0.08);
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), m = mountainH(x, z); let h = worldH(x, z); { let lo = 99; for (const e of [[-0.05, -0.05], [0.05, -0.05], [-0.05, 0.05], [0.05, 0.05]]) { const L = levelAt(x + e[0], z + e[1]); if (L >= 0 && L < lo) lo = L; } if (lo < 99 && m <= 0) h = lo * HILL.H; } pos.setY(i, m > 0 ? m : h > 0.01 ? h - 0.02 : -0.08);
     const slope = (Math.abs(worldH(x + d, z) - h) + Math.abs(worldH(x, z + d) - h)) / d; sand[i] = terrainColor(x, z, m > 0 ? m : h, slope, C, o); col[i * 3] = o.r; col[i * 3 + 1] = o.g; col[i * 3 + 2] = o.b; }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('sandW', new THREE.BufferAttribute(sand, 1)); geo.computeVertexNormals();
   const me = new THREE.Mesh(geo, terrainMat); me.receiveShadow = true; me.userData.terrain = 1; me.userData.dyn = 1; me.matrixAutoUpdate = false; me.updateMatrix(); return me;
@@ -1137,7 +1175,7 @@ function buildTerrainTiles() {
     sh.vertexShader = 'attribute float sandW;\nvarying float vSandW;\nvarying vec2 vSandUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSandW = sandW; vSandUv = (modelMatrix * vec4(position, 1.0)).xz / 12.0;');
     sh.fragmentShader = 'uniform sampler2D sandMap;\nvarying float vSandW;\nvarying vec2 vSandUv;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, texture2D(sandMap, vSandUv).rgb, vSandW);'); };
   const T = TERRAIN, n = Math.ceil(T.size / T.TS);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x0 = T.o + i * T.TS, z0 = T.o + j * T.TS; if (z0 > WORLD.seaZ + 300) continue; const lo = terrainTile(x0, z0, T.TS, 20); scene.add(lo); T.tiles.push({ x0, z0, lo, hi: null, cx: x0 + T.TS / 2, cz: z0 + T.TS / 2 }); }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x0 = T.o + i * T.TS, z0 = T.o + j * T.TS; if (z0 > WORLD.seaZ + 300) continue; const lo = terrainTile(x0, z0, T.TS, 40); scene.add(lo); T.tiles.push({ x0, z0, lo, hi: null, cx: x0 + T.TS / 2, cz: z0 + T.TS / 2 }); }
 }
 let terrT = 0;
 function updateTerrainLOD(dt) { // fine 8 m mesh for the tiles around the camera (built on demand, a few per frame), coarse 20 m mesh elsewhere
@@ -1409,7 +1447,7 @@ function forestDress(f) { // natural wood: density highest in the core, ragged e
     const px = x + rr(-2.4, 2.4), pz = z + rr(-2.4, 2.4), e = Math.max(Math.abs(px - cx) / hw, Math.abs(pz - cz) / hd) + vnoise(px / 25, pz / 25) * 0.18; if (e > 1 || road(px, pz)) continue;
     if (Math.hypot(px - cl[0], pz - cl[1]) < 16) { if (Math.random() < 0.25 && GR.length) put(pick(GR), px, 0, pz, rr(0, 6), rr(1, 1.6)); continue; } // clearing
     const core = 1 - smooth(0.55, 1, e), r = Math.random();
-    if (r < 0.5 + core * 0.45) put(pick(TR), px, 0, pz, rr(0, 6.28), 1.6 + core * 0.8 + rr(-0.2, 0.4));
+    if (r < 0.5 + core * 0.45) { put(pick(TR), px, 0, pz, rr(0, 6.28), 1.6 + core * 0.8 + rr(-0.2, 0.4)); treeCol(px, pz, 0.5); }
     else if (r < 0.32 + core * 0.45 && UN.length) put(pick(Math.random() < 0.6 ? UN : GR), px, 0, pz, rr(0, 6.28), rr(1, 1.7));
     else if (r > 0.985 && RK.length) put(pick(RK), px, 0, pz, rr(0, 6.28), rr(0.8, 1.6));
     else if (r > 0.97 && LG.length) put(pick(LG), px, 0, pz, rr(0, 6.28), rr(1.2, 1.6));
@@ -1498,24 +1536,42 @@ function buildWorld() {
     const B = biomeW(x, z); if (B.d > 0.55) continue; const td = treeD(x, z);
     const pT = B.f * (smooth(-0.25, 0.25, td) * 0.45) + B.p * (smooth(0.15, 0.5, td) * 0.35 + 0.02) + B.c * 0.05;
     if (r < pT) { if (!free(x, z)) continue; const north = smooth(-2000, -3000, z), L = (hash2(Math.floor(x / 220), Math.floor(z / 220)) < 0.3 + north * 0.5 + B.f * 0.15) && CONIF.length ? CONIF : (hash2(gx, gz) < 0.06 && BIG.length ? BIG : TREES);
-      put(pick(L), x, 0, z, rr(0, 6.28), (L === CONIF ? 1.35 : 1.15) + Math.max(0, td) * 1.2 + rr(-0.15, 0.4)); cnt.tree++; continue; }
+      put(pick(L), x, 0, z, rr(0, 6.28), (L === CONIF ? 1.35 : 1.15) + Math.max(0, td) * 1.2 + rr(-0.15, 0.4)); treeCol(x, z, 0.45); cnt.tree++; continue; }
     if (r < pT + 0.07 * (B.f * 0.8 + B.c + B.p * 0.5)) { if (!free(x, z)) continue; put(pick(hash2(gx, gz + 3) < 0.55 ? UNDER : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.8)); cnt.under++; continue; }
     if (r < 0.75 && B.p > 0.4 && fbm(x / 90 + 11, z / 90 - 4) > 0.3) { if (!free(x, z)) continue; put(pick(hash2(gx + 5, gz) < 0.65 ? FLOW : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.6)); cnt.flow++; continue; }
     if (r >= 0.985 && B.d > 0.15 && DG.length) { if (!free(x, z)) continue; put(pick(DG), x, 0, z, rr(0, 6.28), rr(1.2, 2)); cnt.dg++; continue; }
     if (r >= 0.993 && td > 0.3 && LOGS.length && free(x, z)) put(pick(LOGS), x, 0, z, rr(0, 6.28), rr(1.2, 1.7));
   }
+  put._ck = 200; // dense nature: small 200 m buckets so only what is near the camera is drawn
   // deep woods: in the forest biome core the trees stand on a 7 m grid with tall canopies (no line of sight through, room to walk between trunks)
-  const DEEP = CONIF.concat(BIG, BIG); cnt.deep = 0;
+  const KFT = Object.keys(proto).filter(n => /^KF_Tree_[1-7]_[BC]$/.test(n)), DEEP = KFT.length ? KFT : CONIF.concat(BIG, BIG); cnt.deep = 0;
   if (DEEP.length) for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 7) for (let gx = -W.play + 20; gx < W.play - 20; gx += 7) {
     const [x, z] = jit(gx, gz, 6, 9), B = biomeW(x, z); if (B.f < 0.6) continue; const td = treeD(x, z); if (td < -0.3) continue;
     if (hash2(gx * 13 + 4, gz * 7 + 1) > 0.55 + smooth(-0.3, 0.1, td) * 0.4) continue; if (!free(x, z)) continue;
     const north = smooth(-2000, -3000, z), L = hash2(Math.floor(x / 160), Math.floor(z / 160)) < 0.35 + north * 0.5 && CONIF.length ? CONIF : DEEP;
-    put(pick(L), x, 0, z, rr(0, 6.28), (L === CONIF ? 2.0 : 1.8) + rr(0, 0.8)); cnt.deep++; }
+    const nm = KFT.length && hash2(gx + 3, gz - 5) < 0.75 ? pick(KFT) : pick(L); put(nm, x, 0, z, rr(0, 6.28), /^KF_/.test(nm) ? 1.6 + rr(0, 0.6) : (L === CONIF ? 2.0 : 1.8) + rr(0, 0.8)); treeCol(x, z, /^KF_/.test(nm) ? 0.45 : 0.5); cnt.deep++; }
+  // plateau edges: one Hill_Top piece on the edge cell, Hill_Cliff pieces stacked down to the lower neighbour (Tall ones cover two levels)
+  cnt.hillTop = 0; cnt.cliff = 0; if (HILL.LV && proto.KF_Hill_Top_B_Side) { const Lv = HILL.LV, n = HILL.n, C = HILL.C, S = HILL.S, H = HILL.H, T = TERRAIN; put._raw = 1;
+    const at = (i, j) => { const v = Lv[j * n + i]; return v < 0 ? 99 : v; };
+    const stack = (base, k0, k1, x, z) => { let k = k1 - 1; while (k >= k0) { if (k - 1 >= k0 && proto['KF_Hill_Cliff_Tall_' + base]) { put('KF_Hill_Cliff_Tall_' + base, x, (k - 1) * H, z, 0, S); k -= 2; } else { put('KF_Hill_Cliff_' + base, x, k * H, z, 0, S); k--; } cnt.cliff++; } };
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const L = Lv[j * n + i]; if (L <= 0) continue;
+      const N = at(i, j - 1), Sx = at(i, j + 1), W = at(i - 1, j), E = at(i + 1, j), lo = (v) => v < L, x = T.o + (i + 0.5) * C, z = T.o + (j + 0.5) * C, y = L * H;
+      const n_ = lo(N), s_ = lo(Sx), w_ = lo(W), e_ = lo(E); let piece = null, low = L;
+      if ((n_ && s_) || (w_ && e_)) { piece = 'E'; low = Math.min(N, Sx, W, E); put('KF_Hill_Top_E_Cap', x, y, z, 0, S); }
+      else if (n_ && w_) { piece = 'A_OuterCorner'; low = Math.max(N, W); } else if (n_ && e_) { piece = 'C_OuterCorner'; low = Math.max(N, E); }
+      else if (s_ && w_) { piece = 'G_OuterCorner'; low = Math.max(Sx, W); } else if (s_ && e_) { piece = 'I_OuterCorner'; low = Math.max(Sx, E); }
+      else if (n_) { piece = 'B_Side'; low = N; } else if (s_) { piece = 'H_Side'; low = Sx; } else if (w_) { piece = 'D_Side'; low = W; } else if (e_) { piece = 'F_Side'; low = E; }
+      else { const NW = at(i - 1, j - 1), NE = at(i + 1, j - 1), SW = at(i - 1, j + 1), SE = at(i + 1, j + 1);
+        if (lo(NW)) { piece = 'A_InnerCorner'; low = NW; } else if (lo(NE)) { piece = 'C_InnerCorner'; low = NE; } else if (lo(SW)) { piece = 'G_InnerCorner'; low = SW; } else if (lo(SE)) { piece = 'I_InnerCorner'; low = SE; } }
+      if (!piece) continue; if (piece !== 'E') put('KF_Hill_Top_' + piece, x, y, z, 0, S); cnt.hillTop++;
+      stack(piece, Math.max(0, Math.min(low, L - 1)), L, x, z); }
+    put._raw = 0; }
   // boulders along the foot of the plateau cliffs (like the reference: grey rocks lining the steps)
   cnt.foot = 0; for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 9) for (let gx = -W.play + 20; gx < W.play - 20; gx += 9) {
     if (hash2(gx * 5 + 3, gz * 11 + 2) > 0.22) continue; const [x, z] = jit(gx, gz, 8, 4), B = biomeW(x, z); if (B.d > 0.5) continue;
     const h = worldH(x, z), up = Math.max(worldH(x + 6, z), worldH(x - 6, z), worldH(x, z + 6), worldH(x, z - 6)); if (up - h < 3 || !free(x, z)) continue;
-    put(pick(ROCKS), x, 0, z, rr(0, 6.28), rr(0.9, 2.2)); cnt.foot++; }
+    const KR = Object.keys(proto).filter(n => /^KF_Rock_[1-6]_[C-E]$/.test(n)); put(pick(KR.length ? KR : ROCKS), x, 0, z, rr(0, 6.28), KR.length ? rr(1.2, 2.4) : rr(0.9, 2.2)); cnt.foot++; }
+  put._ck = 0;
   // rock clusters at the foot of the cliffs and in the plains (desert-pack rocks in the desert)
   for (let gz = -W.play + 40; gz < W.beachZ - 50; gz += 70) for (let gx = -W.play + 40; gx < W.play - 40; gx += 70) {
     const [cx2, cz2] = jit(gx, gz, 70, 3); if (fbm(cx2 / 170 - 8, cz2 / 170 + 2) < 0.28) continue; const B = biomeW(cx2, cz2), L = B.d > 0.5 && DR.length ? DR : ROCKS, n = 2 + Math.floor(hash2(gx, gz) * 5);
@@ -1969,8 +2025,15 @@ function camBlocked(x, y, z) {
   return y < 0.3;
 }
 // push a circle (x,z,r) out of colliders; returns true if it hit something
+// tree trunks: a 6 m spatial hash, only the cells around the mover are checked
+const TREECOL = new Map();
+function treeCol(x, z, r) { if (!TERRAIN.ready) return; const k = Math.floor(x / 6) + ',' + Math.floor(z / 6); let a = TREECOL.get(k); if (!a) TREECOL.set(k, a = []); a.push(x, z, r); }
+function collideTrees(v, r) { const gx = Math.floor(v.x / 6), gz = Math.floor(v.z / 6); let hit = false;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const a = TREECOL.get((gx + i) + ',' + (gz + j)); if (!a) continue;
+    for (let k = 0; k < a.length; k += 3) { const dx = v.x - a[k], dz = v.z - a[k + 1], rr2 = r + a[k + 2], d2 = dx * dx + dz * dz; if (d2 >= rr2 * rr2) continue; const d = Math.sqrt(d2) || 1e-3; v.x = a[k] + dx / d * rr2; v.z = a[k + 1] + dz / d * rr2; hit = true; } }
+  return hit; }
 function collide(v, r) {
-  let hit = false;
+  let hit = inside ? false : collideTrees(v, r);
   const gx = Math.floor(v.x / CG), gz = Math.floor(v.z / CG);
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
     const list = cgrid.get((gx + i) + ',' + (gz + j)); if (!list) continue;
@@ -2417,7 +2480,7 @@ async function loadX3() {
   for (const n of ['Barrier_Long_Left', 'Barrier_Long_Right', 'Barrier_Long_Metal', 'Barrier_Short_Left', 'Barrier_Short_Right', 'Barrier_Short_Metal', 'Barrier_Double_Left', 'Barrier_Double_Right', 'Barrier_Double_Metal', 'Barrier_Double_Short_Left', 'Barrier_Double_Short_Right'])
     job.push(loadObj('x3/barrier/', n).then(o => { const P = objParts(o); regParts('RB_' + n, Object.values(P).flat()); }).catch(e => console.warn('barrier', n, e)));
   job.push(loadAirportPack());
-  job.push(loadNamedPack('x3/desert.glb', 'D_'), loadNamedPack('x3/other.glb', ''), loadNamedPack('x3/rail.glb', 'RW_', true));
+  job.push(loadNamedPack('x3/desert.glb', 'D_'), loadNamedPack('x3/other.glb', ''), loadNamedPack('x3/rail.glb', 'RW_', true), loadNamedPack('x3/kforest.glb', 'KF_'));
   await Promise.all(job);
 }
 // packs converted from the user's FBX uploads (desert pack, city 'Other' props): each model is a root 'M_<name>'; it keeps its own origin
@@ -6531,7 +6594,7 @@ function frame() {
   if (game.on) updatePhone(dt);
   if (!game.on || game.freeCam) controls.update();
   updateCars(dt); updatePeds(dt); updateSmoke(dt); updateFlyers(dt, t);
-  animLOD(dt); cullCity(dt); updateTerrainLOD(dt);
+  animLOD(dt); cullCity(dt); updateTerrainLOD(dt); updateGrass(dt);
   if (!SHOT) { shFrame++; renderer.shadowMap.autoUpdate = false; if (shFrame % QS.shEvery === 0) renderer.shadowMap.needsUpdate = true; adaptQuality(dt); }
   updateRiders(); updateWheels(dt); updateActors(dt); if (game.on) updatePedLife(dt);
   updateShadowCam();
@@ -7062,6 +7125,11 @@ function start() {
           keys.add('KeyW'); for (let i = 0; i < 60; i++) step(); keys.clear(); for (let i = 0; i < 5; i++) step(); const r = inside && inside.room; const kids = r ? r.group.children.length : 0; let vis = 0; if (r) r.group.traverse(o => { if (o.isMesh && o.visible) vis++; });
           console.log('DOORW ' + k + ' inside=' + !!inside + ' pos=' + player.pos.toArray().map(v => v.toFixed(1)) + ' g=' + groundY(player.pos.x, player.pos.z) + ' kids=' + kids + ' visMeshes=' + vis + ' grpVisible=' + (r && r.group.visible) + ' cam=' + camera.position.toArray().map(v => v.toFixed(1))); })().catch(e => console.log('ERR ' + e.stack));
       } else if (auto === 'treecol') { const L = Object.keys(proto).filter(n => /^Tree_[A-F]_\d_?$/.test(n)).sort(); console.log('TROW ' + L.join(' ')); L.forEach((n, k) => put(n, 2000 + (k % 10) * 9, 0.5, -60 + Math.floor(k / 10) * 12, 0, 1.4)); setFreeCam(true); camera.position.set(2040, 40, 10); controls.target.set(2040, 0, -40); controls.update();
+      } else if (auto === 'kfbb') { const o = []; for (const n of Object.keys(proto).filter(n => /^KF_Hill_(Top|Cliff_[A-I])/.test(n))) { const b = proto[n].bb; o.push(n.slice(8) + ' [' + [b.min.x, b.min.y, b.min.z].map(v => v.toFixed(2)) + ']..[' + [b.max.x, b.max.y, b.max.z].map(v => v.toFixed(2)) + ']'); } for (const s of o) console.log('KFBB ' + s);
+      } else if (auto === 'natwalk') { game.on = true; const x = +(Q.get('x') || 1170), z = +(Q.get('z') || -1990); player.pos.set(x, worldH(x, z), z); collide(player.pos, 0.38); cam.yaw = +(Q.get("yaw") || 0); cam.pitch = +(Q.get("p") || 0.35); cam.dist = +(Q.get("d") || 9);
+        for (let i = 0; i < 20; i++) step(); const a = player.pos.clone(); keys.add('KeyW'); let blocked = 0; for (let i = 0; i < 240; i++) { const b = player.pos.clone(); step(); if (b.distanceTo(player.pos) < 0.01) blocked++; } keys.clear(); for (let i = 0; i < 30; i++) step();
+        GRASS.cx = 1e9; GRASS.t = 0; updateGrass(1); let gr = 0; if (GRASS.ims) for (const im of GRASS.ims) gr += im.count; let near = 0; for (const [k, arr] of TREECOL) near += arr.length / 3;
+        console.log('NATW start=' + a.toArray().map(v => v.toFixed(1)) + ' end=' + player.pos.toArray().map(v => v.toFixed(1)) + ' walked=' + a.distanceTo(player.pos).toFixed(1) + ' blockedFrames=' + blocked + ' grass=' + gr + ' trunks=' + near + ' level=' + levelAt(player.pos.x, player.pos.z));
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
