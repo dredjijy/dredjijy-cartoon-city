@@ -2361,7 +2361,7 @@ function updatePlayerCar(dt) {
     if (d < 1.9 && Math.abs(car.speed) > 0.5) { car.speed *= 0.5; }
   }
   if (gateBlock(car)) hit = true;
-  if (hit) { const dmg = crashDamage(car, Math.abs(car.speed) * 3.6); if (dmg >= 15) banner('💥 Choc à ' + Math.round(Math.abs(car.speed) * 3.6) + ' km/h : moteur et pneus −' + dmg + ' %', 1800); car.speed *= -0.25; }
+  if (hit) { const kmh = Math.abs(car.speed) * 3.6, dmg = crashDamage(car, kmh), hurt = crashHurt(kmh); if (dmg >= 15) banner('💥 Choc à ' + Math.round(kmh) + ' km/h : moteur et pneus −' + dmg + ' %' + (hurt ? ' · santé −' + hurt : ''), 1800); car.speed *= -0.25; if (hurt) { L.needs.sante = Math.max(0, L.needs.sante - hurt); if (L.needs.sante <= 0) die('💀 Accident mortel à ' + Math.round(kmh) + ' km/h'); } }
   const gy = groundY(o.position.x, o.position.z) + 0.24;
   o.position.y += (gy - o.position.y) * Math.min(1, dt * 12);
   player.pos.copy(o.position);
@@ -4113,6 +4113,14 @@ function sleepNow(q) {
   const f = document.getElementById('fade'); f.style.display = 'flex'; f.textContent = '😴 Zzz…';
   setTimeout(() => { GT.min += 8 * 60; if (GT.min >= 1440) { GT.min -= 1440; GT.day++; } L.needs.sommeil = q; L.needs.faim = Math.max(0, L.needs.faim - 20); L.needs.soif = Math.max(0, L.needs.soif - 25); f.style.display = 'none'; banner('Bien dormi !', 1200); }, 1800);
 }
+// accidents hurt the driver by impact speed (provisional values): < 20 km/h nothing, 20-50 −10, 50-90 −30, 90-150 −70, 150+ fatal
+function crashHurt(kmh) { if (kmh < 20) return 0; if (kmh < 50) return 10; if (kmh < 90) return 30; if (kmh < 150) return 70; return 999; }
+// death: the player wakes up at the hospital after an emergency stay: 150 $ (or what is left), the cash carried is lost, half health
+function die(reason) { if (L.fainting) return; L.fainting = true; const hosp = jobSpots.find(s => s.kind === 'hospital'); const f = document.getElementById('fade'); f.style.display = 'flex'; f.textContent = reason + '… réanimation à l’hôpital';
+  if (player.inCar) { player.inCar.speed = 0; parkedPlayerCars.push(player.inCar); player.inCar = null; player.ch.o.visible = true; } if (inside) inside = null; L.sitting = null;
+  setTimeout(() => { if (hosp) player.pos.set(hosp.pos.x, SW, hosp.pos.z + 1); const lost = M.money; M.money = 0; const fee = Math.min(150, L.bank); L.bank -= fee;
+    Object.assign(L.needs, { sante: 50, sommeil: Math.max(L.needs.sommeil, 50), faim: Math.max(L.needs.faim, 40), soif: Math.max(L.needs.soif, 40) }); L.sick = false; L.boostUntil = 0;
+    f.style.display = 'none'; banner('🏥 Réanimé · soins −' + fee + ' $ · argent liquide perdu −' + Math.round(lost) + ' $', 3200); L.fainting = false; }, 2600); }
 function faint(reason) {
   const hosp = jobSpots.find(s => s.kind === 'hospital');
   const f = document.getElementById('fade'); f.style.display = 'flex'; f.textContent = '💫 ' + reason + '… réveil à l’hôpital';
@@ -4141,7 +4149,7 @@ function updateLife(dt) {
   n.faim -= gm * 100 / (16 * 60) * rk; n.soif -= gm * 100 / (12 * 60) * rk; n.hygiene -= gm * 100 / (24 * 60) * rk; n.sommeil -= gm * 100 / ((L.sick ? 14 : 20) * 60);
   if (n.faim <= 0 || n.soif <= 0) n.sante -= gm * 100 / (5 * 60);   // starving / dehydrated: health drains over 5 game h (12 real min)
   if (L.sick) n.sante -= gm * 100 / (18 * 60);                       // illness: slow drain until cured
-  for (const k in n) n[k] = Math.max(0, Math.min(100, n[k]));
+  for (const k in n) n[k] = Math.max(0, Math.min(k === 'sante' ? hpMax() : 100, n[k])); // boost over: back to 100 max
   lifeT += dt;
   if (lifeT > 60) { lifeT = 0; if (n.hygiene < 15 && !L.sick && Math.random() < 0.12) { L.sick = true; banner('🤒 Tu es tombé malade (hygiène) : médicament ou hôpital', 2600); } }
   if ((n.sommeil <= 0 || n.sante <= 0) && !L.fainting) { L.fainting = true; faint(n.sommeil <= 0 ? 'Épuisé, tu tombes dans les pommes' : 'Tu t’effondres'); setTimeout(() => { L.fainting = false; }, 3000); }
@@ -5577,7 +5585,8 @@ function utilToggle(k) { utilMigrate(); const u = UTILS[k];
   L[k] = true; L[k + 'Day'] = GT.day; phoneNotify('🌐 ' + u.n, 'Contrat actif · ' + u.p + ' $ / semaine'); }
 const INSURANCE = { basique: { n: 'Formule Tiers', p: 10, c: 0.3 }, confort: { n: 'Formule Confort', p: 20, c: 0.6 }, premium: { n: 'Tous risques', p: 35, c: 0.9 } };
 function repairPrice(base) { const c = L.ins ? INSURANCE[L.ins].c : 0; return Math.max(1, Math.round(base * (1 - c))); }
-function hpMax() { return L.gymUntil && gameNow() < L.gymUntil ? 120 : 100; }
+// training: temporary boost, NOT cumulative: health can go up to 120 for 6 game hours after a session (another session only refreshes it)
+function hpMax() { return L.boostUntil && gameNow() < L.boostUntil ? 120 : 100; }
 
 // ---- temp agency offers
 const OFFERS = [['bureaux', '💼 Saisie de dossiers', 15, 55], ['banque', '🏦 Classement d’archives', 12, 45], ['supermarche', '🛒 Mise en rayon', 15, 50], ['mairie', '🏛️ Accueil du public', 12, 45], ['meubles', '🪑 Montage de meubles', 18, 65], ['pharmacie', '💊 Inventaire', 12, 40]];
@@ -5701,8 +5710,8 @@ function gymMenu(title) {
   const active = L.gymUntil && gameNow() < L.gymUntil;
   openMenu(title || '🏀 Terrain de sport', [
     { sep: active ? 'Abonnement actif : santé max 120 %' : 'Pas d’abonnement' },
-    { t: '🏋️ S’entraîner 10 s', fn: () => { closeMenu(); work(10, 0, 'Entraînement'); setTimeout(() => { L.needs.sante = Math.min(hpMax(), L.needs.sante + 25); L.needs.sommeil = Math.max(0, L.needs.sommeil - 10); L.needs.hygiene = Math.max(0, L.needs.hygiene - 20); banner('💪 Entraînement terminé', 1400); }, 10500); }, keep: false },
-    { t: '🎟️ Abonnement hebdomadaire — 15 $', dis: active, fn: () => { if (payMoney(15)) { L.gymUntil = gameNow() + 7 * 1440; L.needs.sante = Math.min(120, L.needs.sante + 20); phoneNotify('🏀 Sport', 'Abonnement actif 7 jours : santé max +20 %'); } } },
+    { t: '🏋️ S’entraîner 10 s', fn: () => { closeMenu(); work(10, 0, 'Entraînement'); setTimeout(() => { L.boostUntil = gameNow() + 6 * 60; L.needs.sante = Math.min(hpMax(), L.needs.sante + 25); L.needs.sommeil = Math.max(0, L.needs.sommeil - 10); L.needs.hygiene = Math.max(0, L.needs.hygiene - 20); banner('💪 Entraînement terminé', 1400); }, 10500); }, keep: false },
+    { t: '🎟️ Abonnement hebdomadaire — 15 $', dis: active, fn: () => { if (payMoney(15)) { L.gymUntil = gameNow() + 7 * 1440; phoneNotify('🏀 Sport', 'Abonnement actif 7 jours : santé max +20 %'); } } },
   ]);
 }
 
@@ -7684,6 +7693,7 @@ function start() {
       } else if (auto === 'decoshot') { window.PENDING = (async () => { game.on = true; M.money = 1e7; const b = doors.filter(d => d.type === 'appart' && !d.unit)[3]; const us = unitsOf(b); us.forEach(u => u.npc = false); acquire(us[0], true, true, 'principal'); await goUnit(us[0]); for (let i = 0; i < 10; i++) step(); give('F:I_Sofa_05'); startPlace('F:I_Sofa_05'); const r = inside.room; L.placing.pos.set(r.ox + 1.5, 0, r.oz + 1.2); decoCheck(); const bad = L.placing.ok; L.placing.pos.set(r.ox + r.w / 2, 0, r.oz + r.d / 2 - 1); L.placing.rot = Math.PI / 2; decoCheck(); for (let i = 0; i < 30; i++) step(); console.log('DECO firstOk=' + bad + ' centreOk=' + L.placing.ok + ' bar=' + (DECOM.el && DECOM.el.style.display)); })();
       } else if (auto === 'doorblock') { const DS = doors.filter(d => !d.unit && d.out); const by = {}; let n = 0; for (const L of PUTLOG) { if (!DOOR_BLOCK.test(L[0]) || L[2] > 3) continue; const pts = propPoints(L[0], L[1], L[3], L[4]); for (const d of DS) if (pts.some(([px, pz]) => doorFrontHit(d, px, pz))) { n++; const k = L[0].replace(/_[A-Z]?\d*$/, ''); by[k] = (by[k] || 0) + 1; break; } } console.log('DOORBLOCK remaining=' + n + ' doors=' + DS.length + ' ' + JSON.stringify(by));
       } else if (auto === 'preload') { window.PENDING = (async () => { const t0 = performance.now(); while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; console.log('PRELOADT ' + ((performance.now() - t0) / 1000).toFixed(1) + 's'); })();
+      } else if (auto === 'hurt') { game.on = true; const o = { tiers: [15, 30, 70, 120, 160].map(crashHurt) }; L.needs.sante = 100; L.boostUntil = gameNow() + 360; L.needs.sante = 200; step(); o.boostCap = Math.round(L.needs.sante); L.boostUntil = 0; step(); o.afterBoost = Math.round(L.needs.sante); console.log('HURT ' + JSON.stringify(o));
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
