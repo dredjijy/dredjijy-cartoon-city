@@ -4236,7 +4236,7 @@ const topOf = (name, sc = 1) => proto[name] ? proto[name].bb.max.y * sc : 0.8;
 const pickExisting = (arr) => { const a = arr.filter(n => proto[n]); return a.length ? a[Math.floor(rnd() * a.length)] : null; };
 function iputOn(baseName, items, x, z, rot, n = 4, spread = 0.5, sc = 1) {
   const y = topOf(baseName);
-  for (let k = 0; k < n; k++) { const it = pickExisting(items); if (!it) continue; const a = rot, lx = n > 1 ? -spread + (2 * spread) * k / (n - 1) : 0, lz = 0; iput(it, x + lx * Math.cos(a) + lz * Math.sin(a), z - lx * Math.sin(a) + lz * Math.cos(a), a, y, false, sc); } // evenly spaced along the shelf / table, facing its front
+  for (let k = 0; k < n; k++) { const it = pickExisting(items); if (!it) continue; const a = rot, lx = n > 1 ? -spread + (2 * spread) * k / (n - 1) : 0, lz = 0; const bb = proto[it] && proto[it].bb, dim = bb ? Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) : 0, s2 = dim > 0 ? Math.min(sc, 0.55 / dim) : sc; /* nothing on a shelf bigger than the shelf itself */ iput(it, x + lx * Math.cos(a) + lz * Math.sin(a), z - lx * Math.sin(a) + lz * Math.cos(a), a, y, false, s2); } // evenly spaced along the shelf / table, facing its front
 }
 // room shell: W x D tiles of 2.5 m, door gap on the south wall at tile doorI
 // storage: boxes lined up and stacked (no random scatter): rows along the area, same orientation, 2-3 high depending on their size
@@ -4390,18 +4390,19 @@ function buildGym(toys) {
   shell(6, 5, 'I_Floor_12', pickExisting(['I_Wall_03', 'I_Wall_11', 'I_Wall_12']), 2);
   const R = curRoom, all = toys.filter(n => /^T_Gym_\d+$/.test(n) && proto[n]), mats = toys.filter(n => /^T_Carpet_/.test(n)), box = toys.filter(n => /^T_Boxer_/.test(n)), net = toys.find(n => /^T_Basketball_Net/.test(n));
   const size = n => { const s = proto[n].bb.getSize(new THREE.Vector3()); return Math.max(s.x, s.y, s.z); };
+  const bigBox = box.filter(b => proto[b] && size(b) > 1.2); /* toy-size boxing items are not punching bags */
   const machines = all.filter(n => size(n) > 1.0), weights = all.filter(n => size(n) <= 1.0);
   // reception just inside the door
   counter(9.6, 10.0, 2); roomNPC(9.6, 9.3, 'Idle_A-loop', 0); R.counter = new THREE.Vector3(R.ox + 9.6, 0, R.oz + 11.2); labelAt('Accueil · abonnements', 9.6, 12.2, Math.PI);
   // machines in a row on mats, 2.6 m apart
   const spots = []; machines.forEach((g, i) => { const x = 1.8 + (i % 5) * 2.6, z = i < 5 ? 2.2 : 5.6; if (mats.length) iput(mats[i % mats.length], x, z, 0, 0.01, false); iput(g, x, z, 0); spots.push({ x, z: z + 1.5, face: Math.PI }); });
   // free weights lined up along the left wall like on a rack
-  weights.forEach((g, i) => iput(g, 0.6, 5.0 + i * 0.7, Math.PI / 2, 0, false));
+  if (proto.R_StandShelf_1_A && weights.length) { for (let k = 0; k < Math.ceil(weights.length / 3); k++) { const z = 5.0 + k * 1.1; iput('R_StandShelf_1_A', 0.45, z, Math.PI / 2); iputOn('R_StandShelf_1_A', weights.slice(k * 3, k * 3 + 3), 0.45, z, Math.PI / 2, Math.min(3, weights.length - k * 3), 0.35); } } else weights.forEach((g, i) => iput(g, 0.6, 5.0 + i * 0.7, Math.PI / 2, 0, false)); // free weights on a real rack, not lying on the floor
   // boxing corner + hoop
-  box.slice(0, 2).forEach((b, i) => iput(b, 13.6, 1.6 + i * 2.4, -Math.PI / 2)); if (net) iput(net, 14.4, 7.4, -Math.PI / 2);
+  bigBox.slice(0, 2).forEach((b, i) => iput(b, 13.6, 1.6 + i * 2.4, -Math.PI / 2)); if (net) iput(net, 14.4, 7.4, -Math.PI / 2);
   PLANT('large', 0.8, 11.8); PLANT('medium', 14.2, 11.8);
   const pts = spots.map(s => ({ ...s, clip: pick(['Idle_B-loop', 'LookingAround-loop']) }));
-  box.slice(0, 2).forEach((b, i) => pts.push({ x: 12.4, z: 1.6 + i * 2.4, face: Math.PI / 2, clip: 'FightM_Combo_A' }));
+  bigBox.slice(0, 2).forEach((b, i) => pts.push({ x: 12.4, z: 1.6 + i * 2.4, face: Math.PI / 2, clip: 'FightM_Combo_A' }));
   for (let k = 0; k < Math.min(3, Math.floor(pts.length / 2)); k++) roomActor(pts.slice(k * 2).concat(pts.slice(0, k * 2)));
   R.hallBox = [1.5, 12.0, 7.8, 9.2];
 }
@@ -4411,7 +4412,7 @@ function buildJouets(toys) {
   const small = toys.filter(n => /^T_(Car_Toy|Robot_Toy|Star_Toy|Pig_Toy|Cube_Toy|Bat_Toy|Mashroom|Dice|Color_Cube|Joystick|Cap|Helmet|Boxer|Basketball_Ball|Football|Volleyball|Rugby|Beach_Ball|Bowling_Pin|Water_Gun|Referee|Laptop|Speaker|Boombox)/.test(n));
   const gym = toys.filter(n => /^T_Gym_/.test(n)), games = toys.filter(n => /^T_(Game|Bowling)_/.test(n));
   if (carpets.length) { iput(carpets[0], 3.5, 4.5, 0, 0.01, false); iput(carpets[1 % carpets.length], 9.5, 5.5, 0, 0.01, false); }
-  for (const tz of [3.0, 6.0]) for (const tx of [2.0, 4.8]) { const t = tables.length ? pick(tables) : 'R_StationTable_1_A'; iput(t, tx, tz, 0); iputOn(t, small, tx, tz, 0, 5, 0.6); }
+  for (const tz of [3.0, 6.0]) for (const tx of [2.0, 4.8]) { const t = tables.length ? pick(tables) : pickExisting(['R_StationTable_1_A', 'I_KitchenTable_01', 'I_KitchenTable_03']); if (!t || !proto[t]) continue; /* no table → no floating toys */ iput(t, tx, tz, 0); iputOn(t, small, tx, tz, 0, 5, 0.6); }
   // games corner + gym corner
   games.slice(0, 4).forEach((g, i) => iput(g, 1.0 + i * 1.6, 0.8, 0));
   gym.forEach((g, i) => iput(g, 8.0 + (i % 4) * 1.2, 1.2 + Math.floor(i / 4) * 1.6, 0));
