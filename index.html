@@ -286,6 +286,24 @@ body{font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif}
 #pause .btn:hover{transform:translateY(-2px)}
 #fps{border-radius:10px}
 }
+
+/* ===== start flow redesign ===== */
+#start{background:radial-gradient(1200px 700px at 50% 20%,rgba(56,120,255,.35),transparent 60%),linear-gradient(160deg,#0f172a 0%,#1d2740 55%,#0b1222 100%)!important}
+#start .card{background:rgba(15,23,42,.78)!important;color:#f1f5f9!important;border:1px solid rgba(255,255,255,.12);border-radius:26px!important;box-shadow:0 30px 80px rgba(0,0,0,.5)!important;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+#start .card p,#start .card label,#start .card td,#start .card summary{color:#cbd5e1}
+#start .ct{color:#fff;letter-spacing:-.5px}
+#start .lead{font-size:15px;line-height:1.5;color:#cbd5e1;margin:6px 0 14px}
+#start .btn{border-radius:14px;font-weight:800;transition:transform .12s,box-shadow .12s}
+#start .btn:hover{transform:translateY(-2px)}
+#start .btn.pri{background:linear-gradient(180deg,#ffe082,#ffc107)!important;color:#1d2740!important;box-shadow:0 8px 24px rgba(255,193,7,.35)}
+#start .card .btn:not(.pri){background:rgba(255,255,255,.1)!important;color:#fff!important;border:1px solid rgba(255,255,255,.15)}
+#start input{background:rgba(255,255,255,.08)!important;color:#fff!important;border:1px solid rgba(255,255,255,.2)!important;border-radius:12px!important;padding:12px!important}
+#start .tsub{color:#e2e8f0;font-size:13px;margin-top:10px;text-align:center;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+#titleGo{min-width:280px;font-size:22px!important;padding:18px 28px!important}
+.steps{display:flex;gap:6px;justify-content:center;margin-bottom:10px}.steps b{font-size:11px;padding:5px 10px;border-radius:99px;background:rgba(255,255,255,.08);color:#94a3b8}.steps b.on{background:#ffc107;color:#1d2740}
+#start .sexb{background:rgba(255,255,255,.08)!important;color:#fff!important;border:2px solid rgba(255,255,255,.12)!important;border-radius:18px!important}
+#start .sexb.sel{border-color:#ffc107!important;box-shadow:0 0 0 4px rgba(255,193,7,.2)}
+#start .sexb b,#start .sexb{color:#fff!important}#dlBox{margin-left:auto;margin-right:auto}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1d2740"><link rel="apple-touch-icon" href="ui/app192.png"><meta name="mobile-web-app-capable" content="yes">
 </head>
@@ -295,38 +313,38 @@ body{font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif}
   <div class="scr on" id="scrTitle">
     <div class="logo"><span>C</span><span>a</span><span>r</span><span>t</span><span>o</span><span>o</span><span>n</span><br><span>C</span><span>i</span><span>t</span><span>y</span></div>
     <p class="tag">Vis ta vie dans la ville</p>
-    <button class="btn pri huge" id="titleGo">▶ Commencer</button>
+    <button class="btn pri huge" id="titleGo">⬇️ Télécharger le jeu</button><p id="titleSub" class="tsub"></p>
     <div id="dlBox" style="display:none;margin-top:14px;max-width:420px;text-align:center">
-      <button class="btn huge" id="dlGo">⬇️ Télécharger le jeu complet</button>
+      <button class="btn huge" id="dlGo" style="display:none">⬇️</button>
       <div id="dlBar" style="display:none;height:12px;border-radius:8px;background:rgba(255,255,255,.25);overflow:hidden;margin-top:10px"><div id="dlFill" style="height:100%;width:0;background:#4ade80;transition:width .2s"></div></div>
       <div id="dlTxt" style="color:#fff;font-weight:700;margin-top:6px;font-size:13px;text-shadow:0 1px 3px rgba(0,0,0,.5)"></div>
     </div>
-    <button class="btn" id="instGo" style="display:none;margin-top:10px">📲 Installer comme une application</button>
+    <button class="btn" id="instGo" style="display:none;margin-top:12px">📲 Installer sur cet appareil</button><p id="iosHint" class="tsub" style="display:none">Sur iPhone / iPad : touche <b>Partager ⬆︎</b> puis <b>« Sur l’écran d’accueil »</b> pour installer le jeu.</p>
   </div>
   <div class="card scr" id="scrAcc">
-    <h1 class="ct">Connexion</h1>
-    <p>Connecte-toi pour sauvegarder ta partie en ligne, ou joue sans compte (sauvegarde sur cet appareil).</p>
+    <h1 class="ct">Ton compte</h1>
+    <p class="lead">Crée un compte ou connecte-toi : ta partie est sauvegardée en ligne et tu la retrouves sur tous tes appareils.</p>
     <div id="account"><span id="accStatus">…</span>
       <div id="accForm"><input id="accEmail" type="email" placeholder="e-mail" autocomplete="email"><input id="accPw" type="password" placeholder="mot de passe" autocomplete="current-password"><button id="accIn" class="btn pri">Connexion</button><button id="accUp" class="btn">Créer un compte</button></div>
       <button id="accOut" class="btn" style="display:none">Déconnexion</button></div>
-    <div class="row"><button class="btn" data-go="scrTitle">◀ Retour</button><button class="btn pri" id="accNext">Continuer ➜</button></div>
+    <div class="row"><button class="btn" data-go="scrTitle">◀ Retour</button><button class="btn" id="accNext">Continuer sans compte ➜</button></div>
   </div>
   <div class="card scr" id="scrSex">
-    <h1 class="ct">Qui es-tu ?</h1>
+    <div class="steps"><b class="on">1 · Identité</b><b>2 · Corps</b><b>3 · Style</b></div><h1 class="ct">Qui es-tu ?</h1>
     <div class="sexrow"><button class="sexb" data-sex="h">👨<b>Homme</b></button><button class="sexb" data-sex="f">👩<b>Femme</b></button></div>
     <input id="charName" maxlength="18" placeholder="Ton prénom">
     <div class="row"><button class="btn" data-go="scrAcc">◀ Retour</button><button class="btn pri" id="sexOk">Continuer ➜</button></div>
   </div>
   <div class="card scr wide" id="scrBody">
-    <h1 class="ct">Ton corps</h1><p class="wait"></p>
+    <div class="steps"><b>1 · Identité</b><b class="on">2 · Corps</b><b>3 · Style</b></div><h1 class="ct">Ton corps</h1><p class="wait"></p>
     <div id="bodyGrid" class="pgrid"></div>
     <div class="row"><button class="btn" data-go="scrSex">◀ Retour</button><button class="btn pri" id="bodyOk">Continuer ➜</button></div>
   </div>
   <div class="card scr wide" id="scrStyle">
-    <h1 class="ct">Ton style</h1>
+    <div class="steps"><b>1 · Identité</b><b>2 · Corps</b><b class="on">3 · Style</b></div><h1 class="ct">Ton style</h1>
     <div class="stylewrap"><div class="prev"><img id="charPrev"></div>
       <div class="opts"><b>Tenue</b><div id="styleGrid" class="pgrid small"></div><div id="pals"></div></div></div>
-    <div class="row"><button class="btn" data-go="scrBody">◀ Retour</button><button class="btn pri" id="styleOk">✔ Terminer</button></div>
+    <div class="row"><button class="btn" data-go="scrBody">◀ Retour</button><button class="btn pri" id="styleOk">🚀 Lancer la partie</button></div>
   </div>
   <div class="card scr" id="scrMenu">
     <h1 class="ct">Cartoon City</h1><p id="menuWho"></p>
@@ -405,6 +423,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261204c" defer></script>
+<script src="city.js?v=20261204d" defer></script>
 </body>
 </html>

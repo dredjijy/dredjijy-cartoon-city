@@ -2028,13 +2028,13 @@ async function downloadAll() {
   go.disabled = true; bar.style.display = 'block'; try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
   let list = []; try { list = await (await fetch(BASE + 'assets.json?' + ASSET_V)).json(); } catch (e) { txt.textContent = '⚠️ Liste des fichiers introuvable (connexion ?)'; go.disabled = false; return; }
   let done = 0, bytes = 0, fails = 0; const t0 = performance.now();
-  const one = async (u) => { try { let r; if (u.endsWith('?V')) { r = await cachedFetch(BASE + u.replace('?V', '?' + ASSET_V)); } else r = await fetch(BASE + u); const b = await r.arrayBuffer(); bytes += b.byteLength; } catch (e) { fails++; } done++; fill.style.width = (done / list.length * 100).toFixed(1) + '%'; txt.textContent = '⬇️ ' + done + ' / ' + list.length + ' fichiers · ' + (bytes / 1e6).toFixed(0) + ' Mo'; };
+  const one = async (u) => { try { let r; if (u.endsWith('?V')) { r = await cachedFetch(BASE + u.replace('?V', '?' + ASSET_V)); } else r = await fetch(BASE + u); const b = await r.arrayBuffer(); bytes += b.byteLength; } catch (e) { fails++; } done++; fill.style.width = (done / list.length * 100).toFixed(1) + '%'; txt.textContent = '⬇️ ' + done + ' / ' + list.length + ' fichiers · ' + (bytes / 1e6).toFixed(0) + ' Mo'; const tg = document.getElementById('titleGo'); if (tg) tg.textContent = '⬇️ Téléchargement · ' + Math.round(done / list.length * 100) + ' %'; };
   const q = list.slice(); await Promise.all(Array.from({ length: 4 }, async () => { while (q.length) await one(q.shift()); }));
-  if (fails) { txt.textContent = '⚠️ ' + fails + ' fichiers non téléchargés : réessaie avec une meilleure connexion'; go.disabled = false; go.textContent = '🔁 Réessayer'; return; }
-  try { localStorage.setItem(DL_KEY, '1'); } catch (e) {} txt.textContent = '✅ Jeu téléchargé (' + (bytes / 1e6).toFixed(0) + ' Mo) en ' + ((performance.now() - t0) / 1000).toFixed(0) + ' s · jouable hors connexion'; go.style.display = 'none';
+  if (fails) { txt.textContent = '⚠️ ' + fails + ' fichiers non téléchargés : appuie de nouveau pour réessayer'; return; }
+  try { localStorage.setItem(DL_KEY, '1'); } catch (e) {} txt.textContent = ''; bar.style.display = 'none';
 }
 function initDownloadUI() { const box = document.getElementById('dlBox'); if (!box || SHOT) return; let ok = false; try { ok = localStorage.getItem(DL_KEY) === '1'; } catch (e) {}
-  box.style.display = 'block'; if (ok) { document.getElementById('dlGo').style.display = 'none'; document.getElementById('dlTxt').textContent = '✅ Jeu téléchargé sur cet appareil'; } else document.getElementById('dlGo').onclick = downloadAll;
+  box.style.display = 'block';
   // install as an app (Chrome / Android): its own icon, full screen, no browser bar
   let ev = null; const ib = document.getElementById('instGo'); addEventListener('beforeinstallprompt', e => { e.preventDefault(); ev = e; if (ib) ib.style.display = 'inline-block'; });
   if (ib) ib.onclick = async () => { if (!ev) return; ev.prompt(); try { await ev.userChoice; } catch (e) {} ev = null; ib.style.display = 'none'; }; }
@@ -2898,8 +2898,12 @@ function initMenuEarly() {
   if (SHOT) { document.getElementById('start').style.display = 'none'; document.body.classList.remove('menu'); return; }
   document.querySelectorAll('#start [data-go]').forEach(b => b.onclick = () => showScr(b.dataset.go));
   document.querySelectorAll('#start [data-tab]').forEach(b => b.onclick = () => { document.querySelectorAll('#start [data-tab]').forEach(q => q.classList.toggle('on', q === b)); document.querySelectorAll('#start .tab').forEach(t => t.style.display = t.id === b.dataset.tab ? 'block' : 'none'); });
-  document.getElementById('titleGo').onclick = () => { goFull(); showScr('scrAcc'); };
-  document.getElementById('accNext').onclick = () => showScr('scrMenu');
+  // title: ⬇️ Télécharger (first time, the whole game into the device) → ▶ Jouer → first time: account, then identity, body, style → 🚀 Lancer
+  const tg = document.getElementById('titleGo'), dlDone = () => { try { return localStorage.getItem(DL_KEY) === '1'; } catch (e) { return false; } };
+  const setTitle = () => { const ok = dlDone(); tg.textContent = ok ? '▶ Jouer' : '⬇️ Télécharger le jeu'; document.getElementById('titleSub').textContent = ok ? '✅ Jeu installé sur cet appareil · fonctionne hors connexion' : 'Environ 115 Mo · une seule fois, ensuite tout reste sur ton appareil'; };
+  setTitle(); tg.onclick = async () => { if (!dlDone()) { tg.disabled = true; tg.textContent = '⬇️ Téléchargement…'; await downloadAll(); tg.disabled = false; setTitle(); return; } goFull(); showScr(CHAR ? 'scrMenu' : 'scrAcc'); };
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) { const h = document.getElementById('iosHint'); if (h && !matchMedia('(display-mode: standalone)').matches) h.style.display = 'block'; }
+  document.getElementById('accNext').onclick = () => { if (CHAR) showScr('scrMenu'); else { DRAFT = { sex: 'h', colors: {} }; syncSex(); showScr('scrSex'); } }; // first time: straight to the character
   document.querySelectorAll('.sexb').forEach(b => b.onclick = () => { document.querySelectorAll('.sexb').forEach(q => q.classList.toggle('sel', q === b)); DRAFT.sex = b.dataset.sex; });
   document.querySelector('#scrMenu [data-go="scrSex"]').onclick = () => { DRAFT = JSON.parse(JSON.stringify(CHAR || {})); showScr('scrSex'); syncSex(); };
   const syncSex = () => { DRAFT = DRAFT || { sex: 'h', colors: {} }; document.querySelectorAll('.sexb').forEach(q => q.classList.toggle('sel', q.dataset.sex === DRAFT.sex)); document.getElementById('charName').value = DRAFT.name || ''; };
@@ -6213,7 +6217,7 @@ try { sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: tr
 function accountUI(msg) {
   const st = document.getElementById('accStatus'); if (!st) return;
   st.textContent = msg || (sbUser ? '✔ Connecté : ' + sbUser.email + ' — ta partie est sauvegardée en ligne' : 'Non connecté : sauvegarde seulement sur cet appareil');
-  document.getElementById('accForm').style.display = sbUser ? 'none' : 'flex';
+  document.getElementById('accForm').style.display = sbUser ? 'none' : 'flex'; { const nx = document.getElementById('accNext'); if (nx) { nx.textContent = sbUser ? 'Continuer ➜' : 'Continuer sans compte ➜'; nx.classList.toggle('pri', !!sbUser); } }
   document.getElementById('accOut').style.display = sbUser ? 'inline-block' : 'none';
 }
 async function accountInit() {
