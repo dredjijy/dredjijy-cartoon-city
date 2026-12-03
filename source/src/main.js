@@ -344,10 +344,11 @@ function benchSeat(name, x, z, rot) {
   return { x: x + wx * 0.02, z: z + wz * 0.02, y: s.y, rot: Math.atan2(wx, wz) };
 }
 // ---- one reserved model per building type (the player recognises the building by its look)
-const DESIG = { mairie: 'Building_14', police: 'Building_26', hospital: 'Building_23', banque: 'Building_27', finance: 'Building_17_3', assurance: 'Building_7_1', emploi: 'Building_9_1', immobilier: 'Building_6', bureaux: 'Building_11_5', supermarche: 'Building_16_1', epicerie: 'Building_16_1', pharmacie: 'Building_12', meubles: 'Building_22_1', cafe: 'Building_19_3', resto: 'Building_13', hotel: 'Building_15', jouets: 'Building_10', concession: 'Building_16_2', taxi: 'Building_24', fire: 'Building_Factory_2', warehouse: 'Building_Factory_1', delivery: 'Building_Factory_3', usine: 'Building_Factory_4' };
+const DESIG = { mairie: 'Building_14', police: 'Building_26', hospital: 'Building_23', banque: 'Building_27', finance: 'Building_17_3', assurance: 'Building_7_1', emploi: 'Building_9_1', immobilier: 'Building_6', bureaux: 'Building_11_5', supermarche: 'Building_16_1', epicerie: 'Building_16_1', pharmacie: 'Building_3_3', meubles: 'Building_22_1', cafe: 'Building_19_2', resto: 'Building_19_1', hotel: 'Building_15', jouets: 'Building_10', concession: 'Building_16_2', taxi: 'Building_24', fire: 'Building_Factory_2', warehouse: 'Building_Factory_1', delivery: 'Building_Factory_3', usine: 'Building_Factory_4' };
 const modelBase = (n) => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]{1,2}$/, '');
 const DESIG_SET = new Set(Object.values(DESIG));
 // the reserved model, always in the same colour (first variant), never recoloured by variantOf
+const DESIG_ALT = { meubles: ['Building_22_3', 'Building_4', 'Building_25_4', 'Building_3_3', 'Building_19_1'], concession: ['Building_22_3', 'Building_4', 'Building_25_4', 'Building_3_3'], supermarche: ['Building_25_10', 'Building_4', 'Building_25_4', 'Building_3_3'], epicerie: ['Building_25_4', 'Building_3_3'], assurance: ['Building_7_3', 'Building_17_3', 'Building_27'], resto: ['Building_19_2'], cafe: ['Building_19_3'], pharmacie: ['Building_3_2'] }; // storefront models of the user's pack used when the main one is too big for the lot
 function desigModel(kind) { const b = DESIG[kind]; if (!b) return null; if (proto[b + '_A']) return b + '_A'; if (proto[b]) return b; return Object.keys(proto).sort().find(n => modelBase(n) === b) || null; }
 const PUTREC = [], NOGREEN = [];
 // street furniture registry (main city, ground level): nothing is ever placed inside another object
@@ -3761,9 +3762,10 @@ function lotRoom(d, M) {
 }
 // replace the building behind a door by the reserved model of its type (same lot, facade on the same street)
 function swapBuilding(d, kind) {
-  const P = d.bld && d.bld.p, M = desigModel(kind); if (!P || !M || P.r1 === undefined) return false;
-  if (modelBase(P.nm) === DESIG[kind]) return true;
-  const L = lotRoom(d, M); if (!L.ok) return false; const { rt, f, w, dd } = L;
+  const P = d.bld && d.bld.p; let M = desigModel(kind); if (!P || !M || P.r1 === undefined) return false;
+  if (modelBase(P.nm) === DESIG[kind] || (DESIG_ALT[kind] || []).includes(modelBase(P.nm))) return true;
+  let L = lotRoom(d, M); for (const b of (L.ok ? [] : DESIG_ALT[kind] || [])) { const M2 = proto[b + '_A'] ? b + '_A' : proto[b] ? b : null; if (!M2) continue; const L2 = lotRoom(d, M2); if (L2.ok) { M = M2; L = L2; break; } }
+  if (!L.ok) return false; const { rt, f, w, dd } = L;
   for (let i = P.r0; i < P.r1; i++) { const r = PUTREC[i]; if (r.key) buckets.get(r.key).mats[r.idx] = ZM; PUTLOG[r.log] = ['__gone', 0, 0, 0, 0, 1]; }
   for (let i = P.c0; i < P.c1; i++) extraCols[i] = [0, 0, 0, 0];
   for (let i = P.s0; i < P.s1; i++) smokers[i].set(0, -999, 0); // smoke of removed roof chimneys
@@ -3772,25 +3774,29 @@ function swapBuilding(d, kind) {
   Object.assign(P, { nm: M, x0, z0, x1: x0 + w, z1: z0 + dd }); d.bld = { nm: M, h: proto[M].bb.max.y, p: P };
   return true;
 }
+function desigFallback(kind) { /* when the designated model is too big for any lot: biggest storefront-style model of the user's pack that fits */ return null; }
+let DSIGN = +(new URLSearchParams(location.search).get('dsign') || -1);
 function assignServices() {
+  if (/bsize/.test(location.search)) { const out = []; for (const n of Object.keys(proto).filter(n => /^Building_\d+(_\d+)?_A$/.test(n)).sort()) { const f = footprint(n, 0); out.push(n + ':' + (f.maxx - f.minx).toFixed(0) + 'x' + (f.maxz - f.minz).toFixed(0) + 'h' + proto[n].bb.max.y.toFixed(0)); } for (let i = 0; i < out.length; i += 8) console.log('BSZ ' + out.slice(i, i + 8).join(' ')); }
   for (const d of doors) d.bld = doorBuilding(d);
   const fit = (d, want) => { const h = d.bld.h; return want === 'low' ? (h < 14 ? 0 : h < 22 ? 1 : 3) : want === 'tall' ? (h >= 24 ? 0 : h >= 16 ? 1 : 3) : want === 'mid' ? (h >= 12 && h < 32 ? 0 : 2) : 0; };
   const regions = [{ main: true, in: (d) => Math.abs(d.x) < HALF + 6 && Math.abs(d.z) < HALF + 6 }].concat(TOWNS.map(T => ({ in: (d) => Math.abs(d.x - T.x) < T.h + 6 && Math.abs(d.z - T.z) < T.h + 6 })));
   for (const RG of regions) for (const [kind, s] of Object.entries(SERVICES)) for (let c = 0; c < (RG.main ? s.n : Math.min(1, s.n)); c++) {
     const want = SERVICE_FIT[kind] || 'any';
     const M = desigModel(kind), fm = M && footprint(M, 0), mw = fm ? Math.min(fm.maxx - fm.minx, fm.maxz - fm.minz) : 0;
-    let best = null, bs = 1e9; for (const d of doors) { if (d.service || d.type === 'lobby' || d.unit || d.village || !RG.in(d)) continue; const P = d.bld.p; const room = !M || lotRoom(d, M).ok ? 0 : 1; const sc = room * 1000 + ((d.id * 7919 + c * 31 + kind.length * 13) % 97); if (sc < bs) { bs = sc; best = d; } }
+    let best = null, bs = 1e9; for (const d of doors) { if (d.service || d.type === 'lobby' || d.unit || d.village || !RG.in(d)) continue; const P = d.bld.p; const room = !M || lotRoom(d, M).ok || (DESIG_ALT[kind] || []).some(b => { const M2 = proto[b + '_A'] ? b + '_A' : proto[b] ? b : null; return M2 && lotRoom(d, M2).ok; }) ? 0 : 1; const sc = room * 1000 + ((d.id * 7919 + c * 31 + kind.length * 13) % 97); if (sc < bs) { bs = sc; best = d; } }
     if (!best) break; best.service = kind; best.type = s.interior || 'service'; if (M && !swapBuilding(best, kind)) { const f0 = footprint(M, 0), P = best.bld.p; console.log('DESIG nofit ' + kind + ' model ' + (f0.maxx - f0.minx).toFixed(1) + 'x' + (f0.maxz - f0.minz).toFixed(1) + ' lot ' + (P ? (P.x1 - P.x0).toFixed(1) + 'x' + (P.z1 - P.z0).toFixed(1) + (P.tower ? 'T' : '') : 'none')); }
   }
   // non-business doors: restaurants and grocers at street level, flats in the taller buildings
   const TYPEK = { resto: 'resto', epicerie: 'epicerie', jouets: 'jouets', entrepot: 'warehouse' };
   for (const d of doors) if (!d.service && TYPEK[d.type] && !d.unit && !d.village) { if (!swapBuilding(d, TYPEK[d.type])) d.type = 'appart'; }
   { const c = {}; for (const d of doors) { const k = d.service || d.type; c[k] = (c[k] || 0) + 1; } console.log('DESIG count ' + JSON.stringify(c)); }
+  { const DOFF = { Building_19: 2.3 }; /* metres from the facade centre to the model's real door, along the facade */ for (const d of doors) { const b = d.bld && d.bld.nm && modelBase(d.bld.nm), fam = b && b.replace(/_\d+$/, ''); const o = DOFF[fam]; if (!o || d._doff) continue; d._doff = 1; d.x += -d.out[1] * o * DSIGN; d.z += d.out[0] * o * DSIGN; } }
   for (const d of doors) if (d.service === 'cafe' || (d.type === 'resto' && !d.service)) buildTerrace(d);
   // street props of the user's 'Other' pack at the shop doors: awning over the door, menu board beside it; flower boxes at some flat entrances
   { const AW = Object.keys(proto).filter(n => /^Awning_\d_[A-O]$/.test(n)), CB = Object.keys(proto).filter(n => /^CafeBoard_/.test(n)), FP = Object.keys(proto).filter(n => /^FlowerPlacet_5_2_/.test(n));
     for (const d of doors) { if (d.unit || d.village) continue; const ox = d.out[0], oz = d.out[1], rot = Math.atan2(-oz, ox), px = -oz, pz = ox;
-      if ((d.type === 'resto' || d.type === 'epicerie' || d.service === 'cafe' || d.service === 'pharmacie' || d.service === 'supermarche') && AW.length) put(AW[d.id % AW.length], d.x - ox * 0.7, SW + Math.max(1.9, Math.min(2.4, (d.bld ? d.bld.h : 10) - 1.3)), d.z - oz * 0.7, rot + Math.PI);
+      if ((d.type === 'resto' || d.type === 'epicerie' || d.service === 'cafe' || d.service === 'pharmacie' || d.service === 'supermarche') && AW.length && !/^Building_19_/.test(d.bld && d.bld.nm || '')) put(AW[d.id % AW.length], d.x - ox * 0.7, SW + Math.max(1.9, Math.min(2.4, (d.bld ? d.bld.h : 10) - 1.3)), d.z - oz * 0.7, rot + Math.PI);
       if ((d.service === 'cafe' || d.type === 'resto') && CB.length) put(CB[d.id % CB.length], d.x + ox * 0.6 + px * 1.6, SW, d.z + oz * 0.6 + pz * 1.6, rot);
       if (d.type === 'appart' && FP.length && d.id % 3 === 0) for (const s of [-1.6, 1.6]) put(FP[(d.id + (s > 0 ? 1 : 0)) % FP.length], d.x - ox * 0.2 + px * s, SW, d.z - oz * 0.2 + pz * s, rot); } }
   for (const d of doors) {
@@ -7506,7 +7512,10 @@ function start() {
           const S = wevState(); S.calm = 0; wevStart('greve'); wxState().s = 'pluie'; saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); const x = sv.x2;
           console.log('SAVE wev=' + (x.wev && x.wev.cur && x.wev.cur.k) + ' wx=' + (x.wx && x.wx.s) + ' car=' + JSON.stringify(x.cars.map(c => [c.tire, c.tg, c.mot, c.color])) + ' machine=' + x.eco.companies[playerId()].machine + ' grid=' + !!x.eco.companies[playerId()].grid.locked); })();
       } else if (auto === 'wmap') { game.on = true; openWorldMap();
+      } else if (auto === 'bsize') { const out = []; for (const n of Object.keys(proto).filter(n => /^Building_\d+(_\d+)?_A$/.test(n)).sort()) { const f = footprint(n, 0); out.push(n + ':' + (f.maxx - f.minx).toFixed(0) + 'x' + (f.maxz - f.minz).toFixed(0) + 'h' + proto[n].bb.max.y.toFixed(0)); } for (let i = 0; i < out.length; i += 8) console.log('BSZ ' + out.slice(i, i + 8).join(' '));
       } else if (auto === 'names') { const re = new RegExp(Q.get('re') || 'Pallet', 'i'); const L = Object.keys(proto).filter(n => re.test(n)); for (let i = 0; i < L.length; i += 12) console.log('NAMES ' + L.slice(i, i + 12).map(n => n + ':' + proto[n].bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(1)).join('x')).join(' '));
+      } else if (auto === 'doorshot') { const k = Q.get('k') || 'resto', i = +(Q.get('i') || 0); const L = doors.filter(d => (d.service === k || (!d.service && d.type === k)) && !d.unit && Math.abs(d.x) < HALF && Math.abs(d.z) < HALF); const d = L[i % Math.max(1, L.length)]; console.log('DSHOT ' + k + ' n=' + L.length + ' at ' + (d ? d.x.toFixed(0) + ',' + d.z.toFixed(0) + ' out ' + d.out + ' ' + (d.bld && d.bld.nm) : '-') + ' outs ' + L.map(q => q.out.join('/')).join(' ')); if (d) { game.on = true; player.pos.set(d.x + d.out[0] * 5, 0, d.z + d.out[1] * 5); cam.yaw = Math.atan2(d.out[0], d.out[1]); cam.pitch = 0.15; cam.dist = 13; for (let i = 0; i < 12; i++) step(); }
+      } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
       } else if (auto === 'whlaudit') { // audit: cut every vehicle model, report wheels per model, positions, left/right symmetry
