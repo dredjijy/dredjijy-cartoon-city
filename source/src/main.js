@@ -1658,6 +1658,7 @@ function updateCars(dt) {
   const near = (c) => { const gx = Math.floor(c.obj.position.x / CGc), gz = Math.floor(c.obj.position.z / CGc), out = near.o || (near.o = []); out.length = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const a = grid.get((gx + i) * 4096 + gz + j); if (a) for (const o of a) out.push(o); } return out; };
   const fr2 = ((QS.view || 400) * 0.8) ** 2, cx0 = camera.position.x, cz0 = camera.position.z;
   for (const c of cars) {
+    if (EVB.length && evBlocked(c.obj.position, 25)) continue; // road event: traffic stops and waits
     // far cars (not drawn): simulated 4x less often with the accumulated time
     let dtc = dt; if ((c.obj.position.x - cx0) ** 2 + (c.obj.position.z - cz0) ** 2 > fr2 && !c.route) { c._a = (c._a || 0) + dt; c._i = (c._i || 0) + 1; if (c._i % 12) continue; dtc = Math.min(0.6, c._a); c._a = 0; }
     // simple following: slow down if a car ahead on same lane
@@ -2034,6 +2035,7 @@ function collideTrees(v, r) { const gx = Math.floor(v.x / 6), gz = Math.floor(v.
   return hit; }
 function collide(v, r) {
   let hit = inside ? false : collideTrees(v, r);
+  if (EVB.length && !inside) for (const b of EVB) if (v.x > b[0] - r && v.x < b[2] + r && v.z > b[1] - r && v.z < b[3] + r) { const dx = Math.min(v.x - (b[0] - r), b[2] + r - v.x), dz = Math.min(v.z - (b[1] - r), b[3] + r - v.z); if (dx < dz) v.x = v.x - (b[0] - r) < b[2] + r - v.x ? b[0] - r : b[2] + r; else v.z = v.z - (b[1] - r) < b[3] + r - v.z ? b[1] - r : b[3] + r; hit = true; }
   const gx = Math.floor(v.x / CG), gz = Math.floor(v.z / CG);
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
     const list = cgrid.get((gx + i) + ',' + (gz + j)); if (!list) continue;
@@ -2194,7 +2196,7 @@ function updatePlayerCar(dt) {
   const steer = -s * Math.min(1, Math.abs(car.speed) / 5) * (car.speed >= 0 ? 1 : -1);
   o.rotation.y += steer * 1.8 * dt * (1 - Math.min(0.5, Math.abs(car.speed) / 60));
   const h = o.rotation.y, fx = -Math.sin(h), fz = -Math.cos(h);
-  { const ox = o.position.x, oz = o.position.z; o.position.x += fx * car.speed * dt; o.position.z += fz * car.speed * dt; if (cliffBlock(ox, oz, o.position.x, o.position.z)) { o.position.x = ox; o.position.z = oz; car.speed = 0; } } { const px = o.position.x, pz = o.position.z; worldClamp(o.position); if (px !== o.position.x || pz !== o.position.z) car.speed *= 0.3; } // mountains / sea: map limit
+  { const ox = o.position.x, oz = o.position.z; o.position.x += fx * car.speed * dt; o.position.z += fz * car.speed * dt; if (cliffBlock(ox, oz, o.position.x, o.position.z) || (EVB.length && evBlocked(o.position, 1.5) && !evBlocked(new THREE.Vector3(ox, 0, oz), 1.5))) { o.position.x = ox; o.position.z = oz; car.speed = 0; if (EVB.length && evBlocked(o.position, 3)) banner(WEV_KINDS[wevState().cur.k].i + ' Route bloquée : ' + WEV_KINDS[wevState().cur.k].n, 1400); } } { const px = o.position.x, pz = o.position.z; worldClamp(o.position); if (px !== o.position.x || pz !== o.position.z) car.speed *= 0.3; } // mountains / sea: map limit
   // collisions: two circles along the car
   let hit = false;
   for (const k of [1.25, -1.25]) {
@@ -2355,7 +2357,7 @@ window.startGame = (free) => {
 function updateGame(dt) {
   obstacles.length = 0;
   if (!game.on) return;
-  updateTaxi(dt); updateFlight(dt); updateTrain(dt);
+  updateTaxi(dt); updateFlight(dt); updateTrain(dt); updateWorldEvents(); updateWeather(dt);
   if (player.onBus) player.pos.copy(player.onBus.obj.position);
   else if (player.inCar) updatePlayerCar(dt); else updatePlayerFoot(dt);
   updateMissions(dt);
@@ -3013,7 +3015,7 @@ function updateJobs(dt) {
   for (const s of jobSpots) s.mk.rotation.y += dt;
   for (const sh of sheep) { sh.t -= dt; if (sh.t < 0) { sh.a += rr(-1.5, 1.5); sh.t = rr(2, 5); } sh.o.position.x += Math.sin(sh.a) * dt * 0.5; sh.o.position.z += Math.cos(sh.a) * dt * 0.5; if (sh.box) { const [a0, b0, a1, b1] = sh.box, p = sh.o.position; if (p.x < a0 || p.x > a1 || p.z < b0 || p.z > b1) { p.x = Math.max(a0, Math.min(a1, p.x)); p.z = Math.max(b0, Math.min(b1, p.z)); sh.a += Math.PI; } } sh.o.rotation.y = sh.a; } // sheep stay in their pasture
   for (const pl of plots) if (pl.state === 'pousse') { pl.t -= dt; if (pl.t <= 0) { pl.state = 'mur'; setPlot(pl); } }
-  for (const n of nodes) if (!n.alive) { n.t -= dt; if (n.t <= 0) { n.alive = true; n.o.visible = true; } }
+  for (const n of nodes) if (!n.alive) { if (wevNodeBlocked(n)) continue; n.t -= dt; if (n.t <= 0) { n.alive = true; n.o.visible = true; } }
   // fire visuals
   const t = J.task;
   if (t && t.type === 'fire') for (const f of t.flames) { const k = t.hp / 100; f.c.scale.setScalar(Math.max(0.01, k * (0.8 + 0.3 * Math.sin(performance.now() / 120 + f.ph)))); f.c.position.y = f.base + Math.sin(performance.now() / 200 + f.ph) * 0.2; }
@@ -3053,7 +3055,8 @@ function updateJobs(dt) {
   // resource harvesting: hold E next to a node
   if (J.job === 'recolteur' && !car) {
     let near = null; for (const n of nodes) if (n.alive && Math.hypot(n.pos.x - player.pos.x, n.pos.z - player.pos.z) < 2.2 + n.sc * 0.5) { near = n; break; }
-    if (near && keys.has('KeyE')) {
+    if (near && keys.has('KeyE') && wevNodeBlocked(near)) { if (!harvesting || harvesting.n !== 'x') banner('Il n’y a plus de ' + ECO.itemName(near.res) + ' dans cette zone : reviens plus tard', 1800); harvesting = { n: 'x', p: 0 }; }
+    else if (near && keys.has('KeyE')) {
       harvesting = harvesting && harvesting.n === near ? harvesting : { n: near, p: 0 };
       harvesting.p += dt / (L.inv.pioche ? 1.25 : 2.5);
       if (harvesting.p >= 1) {
@@ -3213,6 +3216,7 @@ function updateDayNight(dt) {
   sun.color.copy(indoor ? _c1c.setHex(0xfff4e0) : k.sunC);
   hemi.intensity = indoor ? 1.25 : k.hemi; hemi.color.copy(indoor ? _c1c.setHex(0xdfefff) : k.sky);
   renderer.toneMappingExposure = indoor ? 1.05 : k.exp;
+  if (!indoor && WX.dim) { sun.intensity *= 1 - WX.dim; renderer.toneMappingExposure = k.exp * (1 - WX.dim * 0.35); }
   const night = indoor ? 0 : THREE.MathUtils.clamp((0.75 - k.hemi) / 0.5, 0, 1);
   nightU.value = THREE.MathUtils.clamp((0.95 - k.hemi) / 0.55, 0, 1);
   scene.backgroundIntensity = Math.max(0.05, Math.min(1, (k.hemi - 0.2) / 0.95));
@@ -3940,6 +3944,7 @@ function updateNeedsHud() {
   const n = L.needs; const pi = passiveIncome(); let h = '<p class="cash" onclick="_fin()"><span>💵 ' + M.money + ' $</span><small>🏦 ' + L.bank + ' $</small></p>' + (pi.rent || pi.cost ? '<p class="pas" onclick="_fin()">📈 Passif <b>' + (pi.rent - pi.cost >= 0 ? '+' : '−') + Math.abs(pi.rent - pi.cost) + ' $</b>/jour</p>' : '') + '<em>🕗 ' + hourStr() + ' · Jour ' + GT.day + ' · ' + phase(GT.min / 60) + '</em>';
   for (const k of Object.keys(NEED_ICONS)) { const v = Math.round(n[k]), c = v < 20 ? '#ff5a3c' : v < 45 ? '#ffc21a' : '#3cff8a'; h += '<div><span>' + NEED_ICONS[k] + '</span><i><b style="width:' + v + '%;background:' + c + '"></b></i></div>'; }
   if (L.sick) h += '<em>🤒 Malade</em>';
+  h += wevHud(); if (wxState().s === 'pluie' && !inside) h += '<em>🌧️ Pluie</em>';
   const car = player.inCar; if (car) h += '<em>⛽ ' + Math.round(car.fuel ?? 100) + ' % · 🔧 ' + Math.round(car.hp ?? 100) + ' %</em>';
   if (L.gps && !inside) h += '<em>📍 ' + L.gpsLabel + ' : ' + Math.round(Math.hypot(L.gps.x - player.pos.x, L.gps.z - player.pos.z)) + ' m</em>';
   if (el._h !== h) { el._h = h; el.innerHTML = h; }
@@ -3985,7 +3990,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) {
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), trunk: c.trunk || {} })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), trunk: c.trunk || {} })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush();
 }
 function loadGame() {
@@ -4912,15 +4917,78 @@ function marketTick() {
   }
   if (BOURSE.open) bourseRender();
 }
+// ================================================================ PHASE 9 — WORLD EVENTS (GDD §21) AND WEATHER (GDD §22)
+// One world event at most, occasional (random check every game hour, never right after the previous one), lasting 2 game days (2 real hours, §21.1).
+// Its effects apply to everyone and are removed at the end. Only the events listed in the GDD exist here.
+const WEV_DUR = 2 * 1440, WEV_CALM = 1440; // game minutes: duration (§21.1) and a quiet day at least after an event (provisional, to keep them occasional)
+const WEV_KINDS = {
+  rupture: { n: 'Rupture de stock chez les PNJ', i: '📉', d: (e) => 'Plus disponibles à l’achat chez les entreprises PNJ : ' + e.items.map(ECO.itemName).join(', ') },
+  foret: { n: 'Épuisement d’une zone forestière', i: '🌲', d: (e) => WORLD.forests[e.z].n + ' : le bois ne repousse plus. Va récolter dans une autre forêt.' },
+  mine: { n: 'Épuisement d’une zone minière', i: '⛏️', d: (e) => WORLD.quarries[e.z].n + ' : plus de ressources exploitables pour le moment.' },
+  travaux: { n: 'Autoroute bloquée pour travaux', i: '🚧', d: (e) => 'Autoroute vers ' + WEV_AXES[e.a].c + ' coupée par des travaux.' },
+  accident: { n: 'Accident sur l’autoroute', i: '🚨', d: (e) => 'Autoroute vers ' + WEV_AXES[e.a].c + ' bloquée par un accident : on peut en sortir, pas y entrer.' },
+  inondation: { n: 'Inondation', i: '🌊', d: (e) => 'Accès à ' + WEV_AXES[e.a].c + ' inondé, barrage sur la route.' },
+  greve: { n: 'Grève des transports', i: '✊', d: () => 'Transports PNJ suspendus : plus de livraison par PNJ pendant la grève.' } };
+const WEV_AXES = [{ c: 'Ville Nord', k: 'nord', ax: 'z', s: -1 }, { c: 'Ville Portuaire', k: 'port', ax: 'z', s: 1 }, { c: 'Ville Ouest', k: 'ouest', ax: 'x', s: -1 }, { c: 'Ville Est', k: 'est', ax: 'x', s: 1 }];
+const EVB = []; let EVP = []; // active road blocks (boxes) and the props placed for the event
+function wevState() { return L.wev || (L.wev = { cur: null, calm: 0, last: null, chk: -1 }); }
+const wevOn = (k) => { const c = wevState().cur; return !!(c && (!k || c.k === k)); };
+function wevPausesNpc() { const c = wevState().cur; return !!c && ['greve', 'travaux', 'accident', 'inondation'].includes(c.k); } // §23: PNJ stop and wait while the event blocks them
+function evBlocked(p, m = 0) { for (const b of EVB) if (p.x > b[0] - m && p.x < b[2] + m && p.z > b[1] - m && p.z < b[3] + m) return true; return false; }
+function wevBox(e) { // where the road event sits: on the motorway of that axis (half way, or at the town gate for a flood)
+  const A = WEV_AXES[e.a], C = WORLD.cities[A.k], TH = WORLD.townN * P / 2 + 4, ax = lineX(8), d = A.ax === 'z' ? Math.abs(C[1]) : Math.abs(C[0]), t = e.k === 'inondation' ? d - TH - 60 : d * 0.55, along = A.s * t;
+  return A.ax === 'z' ? { x: ax, z: along, rot: 0, box: [ax - 22, along - 4, ax + 22, along + 4] } : { x: along, z: ax, rot: Math.PI / 2, box: [along - 4, ax - 22, along + 4, ax + 22] };
+}
+function wevProps(e, on) {
+  for (const o of EVP) scene.remove(o); EVP = []; EVB.length = 0; if (!on || !['travaux', 'accident', 'inondation'].includes(e.k)) return;
+  const B = wevBox(e); EVB.push(B.box); const across = (k) => B.rot ? [B.x, B.z - 18 + k] : [B.x - 18 + k, B.z];
+  const bar = ['RB_Barrier_Long_Left', 'RB_Barrier_Long_Right', 'RB_Barrier_Long_Metal'].filter(n => proto[n]);
+  const add = (name, x, z, rot, s = 1) => { if (!proto[name]) return; const o = makeObject(name); o.position.set(x, worldH(x, z), z); o.rotation.y = rot; o.scale.setScalar(s); scene.add(o); EVP.push(o); };
+  for (let k = 0; k <= 36; k += 2.4) { const [x, z] = across(k); if (bar.length) add(bar[Math.round(k / 2.4) % bar.length], x, z, B.rot, 2.2); }
+  if (e.k === 'accident' && CARS.length) { add(CARS[e.a % CARS.length], B.x + (B.rot ? 7 : 3), B.z + (B.rot ? 3 : 7), 0.9); add(CARS[(e.a + 3) % CARS.length], B.x - 4, B.z - 5, 2.6); }
+  if (e.k === 'inondation') { const w = new THREE.Mesh(new THREE.PlaneGeometry(B.rot ? 60 : 48, B.rot ? 48 : 60).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5f8fb8, roughness: 0.3, transparent: true, opacity: 0.85 })); w.position.set(B.x + (B.rot ? -B.box[0] + B.box[0] : 0), 0.12, B.z); if (B.rot) w.position.x += Math.sign(B.x) * 26; else w.position.z += Math.sign(B.z) * 26; scene.add(w); EVP.push(w); }
+}
+function wevStart(k) {
+  const S = wevState(), now = gameNow(), e = { k, t0: now, until: now + WEV_DUR };
+  if (k === 'rupture') { const all = Object.keys(ECO.RAW).slice().sort(() => rnd() - 0.5); e.items = all.slice(0, 3); if (!e.items.length) return false; }
+  if (k === 'foret') e.z = Math.floor(rnd() * WORLD.forests.length);
+  if (k === 'mine') e.z = Math.floor(rnd() * WORLD.quarries.length);
+  if (['travaux', 'accident', 'inondation'].includes(k)) e.a = Math.floor(rnd() * 4);
+  S.cur = e; S.last = k; wevProps(e, true); const K = WEV_KINDS[k];
+  banner(K.i + ' Événement : ' + K.n, 3200); phoneNotify(K.i + ' ' + K.n, K.d(e) + ' (2 jours de jeu)'); return true;
+}
+function wevEnd() { const S = wevState(), e = S.cur; if (!e) return; wevProps(e, false); S.cur = null; S.calm = gameNow() + WEV_CALM; const K = WEV_KINDS[e.k]; phoneNotify('✅ Fin de l’événement', K.n + ' : tout est revenu à la normale.'); banner('✅ Fin de l’événement : ' + K.n, 2400); }
+function updateWorldEvents() {
+  const S = wevState(), now = gameNow();
+  if (S.cur) { if (!EVP.length && ['travaux', 'accident', 'inondation'].includes(S.cur.k)) wevProps(S.cur, true); if (now >= S.cur.until) wevEnd(); return; }
+  const h = Math.floor(now / 60); if (h === S.chk) return; S.chk = h; if (now < S.calm || (SHOT && !window.WEVSIM)) return;
+  if (rnd() < 1 / 48) { const ks = Object.keys(WEV_KINDS).filter(k => k !== S.last); wevStart(ks[Math.floor(rnd() * ks.length)]); } // on average one every 2 game days of calm, sometimes several quiet days
+}
+function wevHud() { const c = wevState().cur; if (!c) return ''; const K = WEV_KINDS[c.k], left = Math.max(0, c.until - gameNow()); return '<em class="wev">' + K.i + ' ' + K.n + ' · ' + (left >= 1440 ? Math.floor(left / 1440) + ' j ' : '') + Math.floor(left % 1440 / 60) + ' h</em>'; }
+// zones hit by an exhaustion event: harvesting there gives a message instead of resources
+function wevNodeBlocked(n) { const c = wevState().cur; if (!c || (c.k !== 'foret' && c.k !== 'mine')) return false; const r = c.k === 'foret' ? WORLD.forests[c.z].rect : WORLD.quarries[c.z].rect; return n.pos.x > r[0] - 2 && n.pos.x < r[2] + 2 && n.pos.z > r[1] - 2 && n.pos.z < r[3] + 2; }
+// ---- weather (§22.2): clear → cloudy → rain → cloudy → clear, each state lasting a few game hours; the rain is only visual
+const WX = { rain: null };
+function wxState() { return L.wx || (L.wx = { s: 'clair', until: 0 }); }
+function updateWeather(dt) {
+  const W = wxState(), now = gameNow();
+  if (now >= W.until) { const next = { clair: rnd() < 0.5 ? 'nuageux' : 'clair', nuageux: rnd() < 0.55 ? 'pluie' : 'clair', pluie: 'nuageux' }[W.s]; W.s = next; W.until = now + 60 * (next === 'pluie' ? 2 + rnd() * 4 : 3 + rnd() * 6); }
+  const want = W.s === 'pluie' && !inside;
+  if (want && !WX.rain) { const N = 3500, g = new THREE.BufferGeometry(), p = new Float32Array(N * 6); for (let i = 0; i < N; i++) { const x = rr(-45, 45), y = rr(0, 40), z = rr(-45, 45); p.set([x, y, z, x + 0.05, y - 0.9, z + 0.05], i * 6); }
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3)); WX.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xaecbe6, transparent: true, opacity: 0.55 })); WX.rain.frustumCulled = false; scene.add(WX.rain); }
+  if (WX.rain) { WX.rain.visible = want; if (want) { const a = WX.rain.geometry.attributes.position.array; for (let i = 0; i < a.length; i += 6) { a[i + 1] -= dt * 28; a[i + 4] -= dt * 28; if (a[i + 1] < 0) { a[i + 1] += 40; a[i + 4] += 40; } } WX.rain.geometry.attributes.position.needsUpdate = true; WX.rain.position.set(camera.position.x, camera.position.y - 20, camera.position.z); } }
+  WX.dim = THREE.MathUtils.lerp(WX.dim || 0, inside ? 0 : W.s === 'pluie' ? 0.35 : W.s === 'nuageux' ? 0.15 : 0, Math.min(1, dt * 0.5)); // greyer light under clouds / rain
+}
 // ---- economy / industry foundations (GDD §17): one registry of companies (one per player) + the 4 NPC industrial companies
 function ecoState() { const E = L.eco || (L.eco = { companies: {}, pnj: {}, last: -1 }); ECO.initPnj(E.pnj); return E; }
 function ecoTick() {
   const E = ecoState(), now = Math.floor(gameNow()); if (E.last < 0) E.last = now; const dm = now - E.last; if (dm <= 0) return; E.last = now;
   ECO.pnjTick(E.pnj, Math.min(dm, 1440));
   const co = myCompany(); if (!co) return;
+  if (wevPausesNpc()) { for (const o of co.orders || []) if (o.state === 'acceptée' && o.mode && o.mode !== 'self') o.deadline += dm; } // PNJ wait, their delay is suspended
   for (const ev of ECO.refreshOrders(co, now)) if (ev.type === 'fail') phoneNotify('🏭 ' + co.name, 'Commande échouée (délai dépassé) : ' + ev.o.client + ' · réputation ' + co.rep + '/3' + (co.rep === ECO.REP_MIN ? ' — attention, une commande ratée de plus et tu perds ton usine' : ''));
   if (checkRepLoss(co)) return;
-  for (const ev of ECO.tickDeliveries(co, dm, now)) {
+  for (const ev of (wevPausesNpc() ? [] : ECO.tickDeliveries(co, dm, now))) {
     const who = ev.o.mode === 'ext' ? 'Transporteur extérieur' : 'Chauffeur';
     if (ev.type === 'ext-accept') phoneNotify('🚚 ' + co.name, 'Un transporteur extérieur a accepté la livraison pour ' + ev.o.client);
     if (ev.type === 'trip') phoneNotify('🚚 ' + co.name, who + ' : ' + ev.o.delivered + '/' + ev.o.qty + ' livrés à ' + ev.o.client);
@@ -5118,8 +5186,8 @@ function facRender() {
       if (FAC.deliv === o.id && o.state === 'acceptée' && !o.mode) { const cap = ECO.capacityFor(o.pid, 20), trips = Math.ceil((o.qty - (o.delivered || 0)) / cap), tm = tripMinutes(o);
         h += '<tr><td colspan=7><div class="ua"><b>Comment livrer ' + o.qty + ' × ' + ECO.itemName(o.pid) + ' à ' + esc(o.client) + ' ?</b><small>Camion de l’entreprise : ' + cap + ' par voyage → ' + trips + ' voyage' + (trips > 1 ? 's' : '') + ' · trajet ≈ ' + fmtMin(tm) + ' de jeu · stock actuel ' + st + '</small>' +
           '<button data-mode="' + o.id + '|self">🚚 Livrer soi-même — le camion sort sur la zone de chargement, tu conduis jusqu’à la destination (allers-retours si besoin)</button>' +
-          '<button data-mode="' + o.id + '|npc" ' + (ECO.hasDriver(co) ? '' : 'disabled') + '>👷 Mon chauffeur PNJ — il charge et livre tout seul, sans frais (salaire déjà payé)' + (ECO.hasDriver(co) ? '' : ' · recrute un chauffeur') + '</button>' +
-          '<button data-mode="' + o.id + '|ext">🏢 Entreprise extérieure — un transporteur accepte la mission et livre, frais ' + Math.round(ECO.EXT_FEE * 100) + ' % du montant</button></div></td></tr>'; } }
+          '<button data-mode="' + o.id + '|npc" ' + (ECO.hasDriver(co) && !wevOn('greve') ? '' : 'disabled') + '>' + (wevOn('greve') ? '✊ Grève des transports — ' : '') + '👷 Mon chauffeur PNJ — il charge et livre tout seul, sans frais (salaire déjà payé)' + (ECO.hasDriver(co) ? '' : ' · recrute un chauffeur') + '</button>' +
+          '<button data-mode="' + o.id + '|ext" ' + (wevOn('greve') ? 'disabled' : '') + '>' + (wevOn('greve') ? '✊ Grève des transports — ' : '') + '🏢 Entreprise extérieure — un transporteur accepte la mission et livre, frais ' + Math.round(ECO.EXT_FEE * 100) + ' % du montant</button></div></td></tr>'; } }
     h += '</table>';
   } else if (FAC.tab === 'livraisons') {
     const L2 = (co.orders || []).filter(o => o.state === 'acceptée');
@@ -5144,11 +5212,11 @@ function bindFac(el) {
   el.querySelectorAll('[data-hire]').forEach(b => b.onclick = () => { ECO.hire(co, b.dataset.hire, pick(NPC_NAMES)); facRender(); });
   el.querySelectorAll('[data-train]').forEach(b => b.onclick = () => say2(ECO.train(co, b.dataset.train)));
   el.querySelectorAll('[data-fire]').forEach(b => b.onclick = () => { ECO.fire(co, b.dataset.fire); facRender(); });
-  el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { const [id, mode] = b.dataset.mode.split('|'); const o = co.orders.find(x => x.id === id);
+  el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { const [id, mode] = b.dataset.mode.split('|'); if (mode !== 'self' && wevOn('greve')) { banner('✊ Grève des transports : livraison PNJ indisponible', 1800); return; } const o = co.orders.find(x => x.id === id);
     const r = ECO.startDelivery(co, id, mode, { slots: 20, tripMin: tripMinutes(o), wait: Math.round(rr(30, 120)) }); if (!r.ok) return say2(r); FAC.deliv = null;
     if (mode === 'self') { const tr = companyTruck(); const l = ECO.loadCargo(co, id); closeFactory(); const p = destPos(o); delivMarker(p); L.gps = p.clone(); L.gpsLabel = o.client; banner(l.ok ? '🚚 Camion chargé (' + l.n + ') sur la zone de chargement : conduis jusqu’à ' + o.client : l.why, 2600); }
     else { banner(mode === 'npc' ? '👷 Le chauffeur part livrer (' + r.trips + ' voyage' + (r.trips > 1 ? 's' : '') + ')' : '🏢 Mission publiée : un transporteur va l’accepter', 2000); facRender(); } });
-  el.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => { const [id, pnj] = b.dataset.buy.split('|'); const o = ECO.buyOffers().find(x => x.id === id && (x.pnj || '') === pnj); say2(ECO.buy(co, o, FAC.qty, ecoState().pnj)); });
+  el.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => { const [id, pnj] = b.dataset.buy.split('|'); const o = ECO.buyOffers().find(x => x.id === id && (x.pnj || '') === pnj); if (o && wevOn('rupture') && wevState().cur.items.includes(o.id)) { say2({ ok: false, why: '📉 Rupture de stock chez les PNJ : ' + ECO.itemName(o.id) + ' indisponible pendant l’événement' }); return; } say2(ECO.buy(co, o, FAC.qty, ecoState().pnj)); });
   el.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => { const [id, d] = b.dataset.sell.split('|'); const r = ECO.sell(co, id, Math.min(FAC.qty, co.stockProd[id] || 0), d, GT.day); if (r.ok) banner('💰 +' + r.gain + ' $ (trésorerie)', 1200); say2(r); });
   el.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => { const [id, a] = b.dataset.ord.split('|'); if (a === 'deliver') { FAC.deliv = FAC.deliv === id ? null : id; facRender(); } else { const r = ECO.orderAction(co, id, a); if (!checkRepLoss(co)) say2(r); } });
 }
@@ -7130,6 +7198,27 @@ function start() {
         for (let i = 0; i < 20; i++) step(); const a = player.pos.clone(); keys.add('KeyW'); let blocked = 0; for (let i = 0; i < 240; i++) { const b = player.pos.clone(); step(); if (b.distanceTo(player.pos) < 0.01) blocked++; } keys.clear(); for (let i = 0; i < 30; i++) step();
         GRASS.cx = 1e9; GRASS.t = 0; updateGrass(1); let gr = 0; if (GRASS.ims) for (const im of GRASS.ims) gr += im.count; let near = 0; for (const [k, arr] of TREECOL) near += arr.length / 3;
         console.log('NATW start=' + a.toArray().map(v => v.toFixed(1)) + ' end=' + player.pos.toArray().map(v => v.toFixed(1)) + ' walked=' + a.distanceTo(player.pos).toFixed(1) + ' blockedFrames=' + blocked + ' grass=' + gr + ' trunks=' + near + ' level=' + levelAt(player.pos.x, player.pos.z));
+      } else if (auto === 'wev') { game.on = true; const o = {}; const S = wevState();
+        const endNow = () => { S.cur.until = gameNow() - 1; updateWorldEvents(); };
+        // road events: block present, player pushed out, car stopped, traffic waits; then everything removed
+        for (const k of ['travaux', 'accident', 'inondation']) { S.calm = 0; wevStart(k); const B = EVB[0]; const r = { box: !!B, props: EVP.length };
+          const v = new THREE.Vector3((B[0] + B[2]) / 2, 0, (B[1] + B[3]) / 2); collide(v, 0.4); r.pushedOut = !evBlocked(v);
+          r.npcWait = cars.filter(c => evBlocked(c.obj.position, 25)).length; r.pauses = wevPausesNpc(); endNow(); r.afterBox = EVB.length; r.afterProps = EVP.length; r.cur = !!S.cur; o[k] = r; }
+        // exhaustion: harvest blocked in the zone, no regrowth, back to normal at the end
+        for (const k of ['foret', 'mine']) { S.calm = 0; S.cur = null; wevStart(k); const z = S.cur.z, R = k === 'foret' ? WORLD.forests[z].rect : WORLD.quarries[z].rect; const n = nodes.find(n => n.pos.x > R[0] && n.pos.x < R[2] && n.pos.z > R[1] && n.pos.z < R[3]);
+          const r = { node: !!n, blocked: n && wevNodeBlocked(n) }; if (n) { n.alive = false; n.t = 0; n.o.visible = false; for (let i = 0; i < 3; i++) step(); r.regrewDuring = n.alive; } endNow(); if (n) { for (let i = 0; i < 3; i++) step(); r.regrewAfter = n.alive; r.blockedAfter = wevNodeBlocked(n); } o[k] = r; }
+        // stock-out and strike
+        S.calm = 0; wevStart('rupture'); o.rupture = { items: S.cur.items.slice(), on: wevOn('rupture') }; endNow(); o.rupture.after = wevOn('rupture');
+        S.calm = 0; wevStart('greve'); o.greve = { on: wevOn('greve'), pauses: wevPausesNpc() }; let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Test', 'scierie'); co = myCompany(); } if (co) { const f = { state: 'acceptée', mode: 'npc', deadline: Math.floor(gameNow()) + 10, qty: 1, delivered: 0, t: 5, trip: 5, cap: 1, pid: 'x' }; o.greve.d0 = f.deadline; co.orders = (co.orders || []).concat([f]); L.eco.last = Math.floor(gameNow()) - 30; ecoTick(); o.greve.deadlineMoved = f.deadline - o.greve.d0; o.greve.state = f.state; co.orders = co.orders.filter(x => x !== f); } endNow(); o.greve.after = wevOn('greve');
+        // occasional: simulate 40 game days hour by hour — one at a time, calm after each one, quiet days happen
+        window.WEVSIM = 1; S.cur = null; S.calm = 0; let starts = 0, overlap = 0, maxQuiet = 0, quiet = 0, lastEnd = -1, minGap = 1e9; const d0 = GT.day, m0 = GT.min;
+        for (let h = 0; h < 40 * 24; h++) { GT.min += 60; if (GT.min >= 1440) { GT.min -= 1440; GT.day++; } const was = !!S.cur; updateWorldEvents(); if (!was && S.cur) { starts++; if (lastEnd >= 0) minGap = Math.min(minGap, gameNow() - lastEnd); } if (was && !S.cur) lastEnd = gameNow(); if (!S.cur) { quiet++; maxQuiet = Math.max(maxQuiet, quiet); } else quiet = 0; }
+        o.sim = { starts, minGapHours: Math.round(minGap / 60), maxQuietDays: +(maxQuiet / 24).toFixed(1) }; if (S.cur) endNow(); window.WEVSIM = 0;
+        // weather: never jumps from clear straight to rain
+        const W = wxState(); let prev = W.s, bad = 0, seen = {}; for (let h = 0; h < 30 * 24 * 4; h++) { GT.min += 15; if (GT.min >= 1440) { GT.min -= 1440; GT.day++; } updateWeather(0.016); if (W.s !== prev) { if (prev === 'clair' && W.s === 'pluie') bad++; prev = W.s; } seen[W.s] = (seen[W.s] || 0) + 1; }
+        o.weather = { bad, seen }; for (const [k, v] of Object.entries(o)) console.log('WEV ' + k + ' ' + JSON.stringify(v));
+      } else if (auto === 'wevshot') { game.on = true; const S = wevState(); S.calm = 0; wevStart(Q.get('k') || 'accident'); const B = wevBox(S.cur); if (Q.get('rain')) { wxState().s = 'pluie'; wxState().until = gameNow() + 600; for (let i = 0; i < 80; i++) updateWeather(0.05); }
+        player.pos.set(B.x + (B.rot ? -Math.sign(B.x) * 14 : 0), 0, B.z + (B.rot ? 0 : -Math.sign(B.z) * 14)); cam.yaw = B.rot ? (B.x > 0 ? -Math.PI / 2 : Math.PI / 2) : (B.z > 0 ? Math.PI : 0); cam.pitch = 0.3; cam.dist = 14; for (let i = 0; i < 10; i++) step(); updateNeedsHud();
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
