@@ -2492,10 +2492,11 @@ window.startGame = (free) => {
   if (MOBILE && !SHOT) { const el = document.documentElement; try { (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el)?.then?.(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch?.(() => {}); } catch (e) {} }
   document.getElementById('start').style.display = 'none'; document.body.classList.remove('menu');
   document.getElementById('hud').style.display = 'block';
-  if (!SHOT) { let f = document.getElementById('fadein'); if (!f) { f = document.createElement('div'); f.id = 'fadein'; document.body.append(f); } f.style.transition = 'none'; f.style.opacity = 1; requestAnimationFrame(() => { f.style.transition = 'opacity 1s'; f.style.opacity = 0; }); if (CHAR && player.ch) banner('👋 Bienvenue ' + CHAR.name + ' !', 2500); }
+  if (!SHOT) { let f = document.getElementById('fadein'); if (!f) { f = document.createElement('div'); f.id = 'fadein'; document.body.append(f); } f.style.transition = 'none'; f.style.opacity = 1; const toHotel = !game.started && !HAD_SAVE && !free; window.__fadeIn = () => requestAnimationFrame(() => { f.style.transition = 'opacity 1s'; f.style.opacity = 0; }); if (!toHotel) window.__fadeIn(); /* first game: the screen stays black until the player is in the hotel room (no glimpse of the old spawn) */ if (CHAR && player.ch) banner('👋 Bienvenue ' + CHAR.name + ' !', 2500); }
   game.on = true; const firstStart = !game.started; game.started = true; window.__started = 1;
   // brand-new game: 500 $ on the bank account and the first night booked at a hotel, the player wakes up in the room
-  if (firstStart && !HAD_SAVE && !SHOT && !free) { L.bank = 500; const hd = doors.find(d => d.service === 'hotel'); if (hd) { L.hotel = { until: (Math.floor(gameNow() / 1440) + 1) * 1440 + 11 * 60 }; enterDoor(hotelRoomDoor(hd)).catch(() => {}).then(() => banner('🏨 Bienvenue ! Ta chambre d’hôtel est payée pour cette nuit · 🏦 500 $ sur ton compte', 4200)); } updateMissionHud && updateMissionHud(); } document.getElementById('pause').classList.remove('on'); window.PAUSED = false;
+  if (firstStart && !HAD_SAVE && !SHOT && !free) { L.bank = 500; const hd = doors.find(d => d.service === 'hotel'); if (hd) { L.hotel = { until: (Math.floor(gameNow() / 1440) + 1) * 1440 + 11 * 60 }; enterDoor(hotelRoomDoor(hd)).catch(() => {}).then(() => { window.__fadeIn && window.__fadeIn(); }).then(() => banner('🏨 Bienvenue ! Ta chambre d’hôtel est payée pour cette nuit · 🏦 500 $ sur ton compte', 4200)); } updateMissionHud && updateMissionHud(); } document.getElementById('pause').classList.remove('on'); window.PAUSED = false;
+  if (firstStart && !HAD_SAVE && !SHOT && !free && !doors.some(d => d.service === 'hotel')) window.__fadeIn && window.__fadeIn();
   setFreeCam(!!free);
   if (free) setPreset('overview');
 };
@@ -2745,28 +2746,34 @@ function partStrips(name) {
 // each vertex gets a part (skin / hair / top / pants / shoes): a colour strip of the atlas belongs to the part that uses it most;
 // a part that has no strip of its own (shoes coloured like the trousers, hair like the top…) gets its vertices split off that shared strip,
 // so every part is always recoloured on its own. The geometry of the recoloured copy points to a small private texture (one cell per strip/part pair).
-const PARTVX = {};
+const PARTVX = {}; let STRIPC = null;
+function stripColor(s) { const src = getTex('city_atlas').image; if (!src || !src.width) return null; if (!STRIPC) { const cv = document.createElement('canvas'); cv.width = 48; cv.height = 6; const g = cv.getContext('2d'); g.drawImage(src, 0, 0, 48, 6); STRIPC = g.getImageData(0, 0, 48, 6).data; } const [c, r] = s.split(',').map(Number), i = (r * 48 + c) * 4; return [STRIPC[i], STRIPC[i + 1], STRIPC[i + 2]]; }
 function partCells(name) {
   if (PARTVX[name]) return PARTVX[name];
   const o = SkeletonUtils.clone(skinned[name]); o.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(o), H = box.max.y - box.min.y || 1, y0 = box.min.y, v = new THREE.Vector3();
   const meshes = []; o.traverse(m => { if (m.isMesh && m.geometry.attributes.uv) meshes.push(m); });
-  const per = meshes.map(m => { const g = m.geometry, n = g.attributes.position.count, cls = new Array(n), strip = new Array(n), mats = [].concat(m.material); const hairV = new Uint8Array(n);
+  const per = meshes.map(m => { const g = m.geometry, n = g.attributes.position.count, cls = new Array(n), strip = new Array(n), hand = new Uint8Array(n), mats = [].concat(m.material); const hairV = new Uint8Array(n);
     const groups = g.groups.length ? g.groups : [{ start: 0, count: g.index ? g.index.count : n, materialIndex: 0 }];
     for (const gr of groups) if (/hair/i.test((mats[gr.materialIndex] || mats[0]).name || '')) for (let i = gr.start; i < gr.start + gr.count; i++) hairV[g.index ? g.index.getX(i) : i] = 1;
     for (let vi = 0; vi < n; vi++) { if (m.isSkinnedMesh) m.getVertexPosition(vi, v); else v.fromBufferAttribute(g.attributes.position, vi); v.applyMatrix4(m.matrixWorld);
       const h = (v.y - y0) / H; let bn = null; if (m.isSkinnedMesh && g.attributes.skinIndex) { const si = g.attributes.skinIndex, sw = g.attributes.skinWeight; let bw = -1; for (let k = 0; k < 4; k++) { const w = sw.getComponent(vi, k); if (w > bw) { bw = w; bn = (m.skeleton.bones[si.getComponent(vi, k)] || {}).name || ''; } } }
-      cls[vi] = hairV[vi] ? 'hair' : bn ? (/Head|Hand/.test(bn) ? 'skin' : (/Foot|Toes/.test(bn) || h < 0.07) ? 'shoes' : /Leg|Hips/.test(bn) ? 'pants' : 'top') : h > 0.8 ? 'skin' : h > 0.5 ? 'top' : h > 0.1 ? 'pants' : 'shoes'; /* part = the bone that moves the vertex */
+      if (bn && /Hand/.test(bn)) hand[vi] = 1; cls[vi] = hairV[vi] ? 'hair' : bn ? (/Head|Hand/.test(bn) ? 'skin' : (/Foot|Toes/.test(bn) || h < 0.07) ? 'shoes' : /Leg|Hips/.test(bn) ? 'pants' : 'top') : h > 0.8 ? 'skin' : h > 0.5 ? 'top' : h > 0.1 ? 'pants' : 'shoes'; /* part = the bone that moves the vertex */
       const uv = g.attributes.uv; strip[vi] = Math.min(47, Math.floor(uv.getX(vi) * 48)) + ',' + Math.min(5, Math.floor(uv.getY(vi) * 6)); }
-    return { cls, strip }; });
+    return { cls, strip, hand }; });
   const cnt = {}; for (const p of per) p.cls.forEach((c, i) => { const s = p.strip[i]; (cnt[s] = cnt[s] || {})[c] = (cnt[s][c] || 0) + 1; });
   // main strip of each part = the colour most of its vertices use; details (eyes, belt, logos…) keep their own colour
-  const main = {}; for (const part of ['skin', 'hair', 'top', 'pants', 'shoes']) { let best = null, bn = 0; for (const [s, c] of Object.entries(cnt)) if ((c[part] || 0) > bn) { bn = c[part]; best = s; } main[part] = best; }
+  let skinSet = null; const main = {}; for (const part of ['skin', 'hair', 'top', 'pants', 'shoes']) { let best = null, bn = 0; for (const [s, c] of Object.entries(cnt)) if ((c[part] || 0) > bn) { bn = c[part]; best = s; } main[part] = best; }
+  { const hc = {}; for (const p of per) p.hand.forEach((h, i) => { if (h) hc[p.strip[i]] = (hc[p.strip[i]] || 0) + 1; }); const hs = Object.entries(hc).sort((a, b) => b[1] - a[1])[0]; if (hs && (cnt[hs[0]].skin || 0) > 0) main.skin = hs[0];
+    // face = the head colour covering the largest SURFACE (glasses, hat bands, beards have many small faces): area, not vertex count
+    skinSet = new Set(main.skin ? [main.skin] : []); { const ar = {}; meshes.forEach((m, mi) => { const g = m.geometry, P = g.attributes.position, I = g.index, p = per[mi], A = new THREE.Vector3(), B = new THREE.Vector3(), Cc = new THREE.Vector3(); const nt = (I ? I.count : P.count) / 3;
+      for (let f = 0; f < nt; f++) { const a = I ? I.getX(f * 3) : f * 3, b = I ? I.getX(f * 3 + 1) : f * 3 + 1, c = I ? I.getX(f * 3 + 2) : f * 3 + 2; if (p.cls[a] !== 'skin' || p.hand[a]) continue; A.fromBufferAttribute(P, a); B.fromBufferAttribute(P, b); Cc.fromBufferAttribute(P, c); const s = p.strip[a]; ar[s] = (ar[s] || 0) + B.sub(A).cross(Cc.sub(A)).length(); } });
+      const fs = Object.entries(ar).sort((a, b) => b[1] - a[1])[0]; if (fs) skinSet.add(fs[0]); } }
   const cells = [], idx = {}; const cellOf = (s, part) => { const k = s + '|' + part; if (idx[k] === undefined) { idx[k] = cells.length; cells.push({ s, part }); } return idx[k]; };
   const tot = s => Object.values(cnt[s]).reduce((a, b) => a + b, 0), shoeOnly = new Set(Object.keys(cnt).filter(s => (cnt[s].shoes || 0) >= 0.6 * tot(s))); // shoes: every colour used (almost) only by the feet
   if (shoeOnly.size) main.shoes = [...shoeOnly].sort((a, b) => cnt[b].shoes - cnt[a].shoes)[0];
-  const vcell = per.map(p => p.cls.map((c, i) => { const s = p.strip[i]; return cellOf(s, main[c] === s || (c === 'shoes' && shoeOnly.has(s)) ? c : '_'); }));
-  if (window.PCDBG && PCDBG === name) console.log('PCDBG ' + JSON.stringify(main) + ' ' + JSON.stringify(Object.fromEntries(Object.entries(cnt).filter(([s, c]) => c.shoes || c.pants))));
+  const vcell = per.map(p => p.cls.map((c, i) => { const s = p.strip[i]; return cellOf(s, (c === 'skin' && skinSet && skinSet.has(s)) ? 'skin' : (main[c] === s || (c === 'shoes' && shoeOnly.has(s))) ? c : '_'); }));
+  if (window.PCDBG && PCDBG === name) console.log('PCDBG skinSet=' + JSON.stringify([...(skinSet || [])]) + ' ' + JSON.stringify(main) + ' ' + JSON.stringify(Object.fromEntries(Object.entries(cnt).filter(([s, c]) => c.shoes || c.pants))));
   return PARTVX[name] = { cells, vcell };
 }
 function tintedCells(name, colors) {
@@ -2788,8 +2795,8 @@ function applyColors(o, name, colors) {
 function setPlayerModel(name, colors) {
   if (!skinned[name] || !player.ch) return;
   const pos = player.ch.o.position.clone(), rot = player.ch.o.rotation.y, old = player.ch;
-  old.o.parent && old.o.parent.remove(old.o); const i = mixers.indexOf(old.mixer); if (i >= 0) mixers.splice(i, 1);
-  player.ch = makeChar(name); player.modelName = name; applyColors(player.ch.o, name, colors); player.ch.o.position.copy(pos); player.ch.o.rotation.y = rot; player.actions = {}; player.cur = null;
+  const wasVis = old.o.visible; old.o.parent && old.o.parent.remove(old.o); const i = mixers.indexOf(old.mixer); if (i >= 0) mixers.splice(i, 1);
+  player.ch = makeChar(name); player.modelName = name; applyColors(player.ch.o, name, colors); player.ch.o.position.copy(pos); player.ch.o.rotation.y = rot; player.ch.o.visible = wasVis; player.actions = {}; player.cur = null;
   for (const k of ['Idle_A-loop', 'Walk_A-loop', 'Runing_A-loop', 'Jump_B_InAir-loop']) if (clips[k]) player.actions[k] = player.ch.mixer.clipAction(clips[k]);
   setAnim('Idle_A-loop', 0); player.ch.bones = null; updateCarry();
 }
@@ -3889,7 +3896,7 @@ function assignServices() {
     if (s) { const px = d.x + d.out[0] * 1.2 + d.out[1] * 2.0, pz = d.z + d.out[1] * 1.2 - d.out[0] * 2.0;
       if (proto.SignHolder_3_A) put('SignHolder_3_A', px, SW, pz, Math.atan2(d.out[0], d.out[1]));
       const sp = textPlaque(s.label, s.color, 1.6); sp.position.set(px + d.out[0] * 0.12, SW + 2.25, pz + d.out[1] * 0.12); sp.rotation.y = Math.atan2(d.out[0], d.out[1]);
-      if (d.service === 'hotel' && proto.HotelSign_3_A) { const bb = proto.HotelSign_3_A.bb, sc = Math.min(0.8, 2.4 / Math.max(bb.max.z - bb.min.z, bb.max.y - bb.min.y)); put('HotelSign_3_A', d.x - d.out[0] * 0.7, SW + 1.2, d.z - d.out[1] * 0.7, Math.atan2(d.out[1], -d.out[0]) + Math.PI / 2, sc); }
+      if (d.service === 'hotel' && proto.HotelSign_3_A) { const bb = proto.HotelSign_3_A.bb, sc = Math.min(0.8, 2.4 / Math.max(bb.max.z - bb.min.z, bb.max.y - bb.min.y)); put._raw = 1; { const bx = d.x - d.out[0] * 0.55 - d.out[1] * 2.6, bz = d.z - d.out[1] * 0.55 + d.out[0] * 2.6, ry = Math.atan2(d.out[1], -d.out[0]) - Math.PI / 2; put('HotelSign_3_A', bx, SW + 3.4, bz, ry, sc); put('HotelSign_3_A', bx - d.out[1] * 0.03, SW + 3.4, bz + d.out[0] * 0.03, ry + Math.PI, sc); } put._raw = 0; } // blade sign on the facade beside the door, two faces back to back: HOTEL reads the right way from both directions // blade sign on the facade, beside the door, 3.4 m up, letters read from the street
       if (d.service === 'station' && proto.K_Fuel_A_Barrels) put('K_Fuel_A_Barrels', d.x + d.out[0] * 1.2 + d.out[1] * 2.5, SW, d.z + d.out[1] * 1.2 + d.out[0] * 2.5, 0, 1.4);
       if (d.service === 'police') { const o = proto.C_Police ? makeObject('C_Police') : proto.PoliceCar ? makeObject('PoliceCar') : null; if (o) { o.position.set(d.x + d.out[0] * 2.9 + d.out[1] * 4, SW + 0.24, d.z + d.out[1] * 2.9 + d.out[0] * 4); o.rotation.y = Math.atan2(d.out[1], -d.out[0]); scene.add(o); parkedPlayerCars.push({ obj: o, speed: 0 }); } }
     } else {
@@ -5084,6 +5091,7 @@ function addRider(car) {
   const ch = makeChar(pick(models)); play(ch, 'Idle_A-loop'); car.rider = ch; riders.push({ ch, car });
 }
 function updateRiders() {
+  if (player.inCar && !isTwo(player.inCar.obj) && player.ch) player.ch.o.visible = false; // the body is never left standing beside the car
   for (const r of riders) { if (!r.car.obj.parent) { r.ch.o.visible = false; continue; } r.ch.o.visible = true; placeRider(r.ch, r.car.obj); seatPose(r.ch, true); }
   if (L.sitting && !player.inCar) { seatPose(player.ch); player.ch.o.position.y = player.pos.y + sitDrop(player.ch, L.sitting.y || 0.45); player.ch.o.rotation.y = L.sitting.rot; }
   for (const s of sitters) seatPose(s);
@@ -6330,23 +6338,24 @@ const FRONT = { TV: 1, I_TV: 1, I_Toilet: 1, I_Sofa: 1, I_Bed: 1, I_Bath: 1 };
 function frontSign(n) { for (const k in FRONT) if (n.startsWith(k)) return FRONT[k]; return 1; }
 function iface(n, x, z, dx, dz, y, col) { const r = Math.atan2(dx, dz) + (frontSign(n) < 0 ? Math.PI : 0); return iput(n, x, z, r, y, col); } // place n at (x,z) with its front looking along (dx,dz)
 // hotel suite 10 x 7.5 m: bedroom (top left), bathroom (top right), living room with the entrance (bottom); real walls and doors between them
-function buildHotelRoom() {
-  curRoom.wallName = pickExisting(IW); shell(4, 3, pickExisting(['I_Floor_05', 'I_Floor_08']), curRoom.wallName, 3);
+function buildHotelRoom() { // suite 12.5 x 10 m: bedroom (back left), hall with desk (back middle), bathroom (back right), living room across the front; the hall strip z 2.5..5 and the entrance stay free
+  curRoom.wallName = pickExisting(IW); shell(5, 4, pickExisting(['I_Floor_05', 'I_Floor_08']), curRoom.wallName, 3);
   partition('x', 5, 0, 2, []);            // bedroom / living room wall (z = 5, x 0..5)
   partition('z', 5, 0, 2, [1]);           // bedroom door (x = 5, z 2.5..5)
-  partition('z', 7.5, 0, 1, []);          // bathroom side wall (x = 7.5, z 0..2.5)
-  partition('x', 2.5, 3, 4, [3]);         // bathroom door (z = 2.5, x 7.5..10)
+  partition('z', 10, 0, 2, [1]);          // bathroom door (x = 10, z 2.5..5)
+  partition('x', 5, 4, 5, []);            // bathroom / living room wall (z = 5, x 10..12.5)
   // bedroom
   iface(pickExisting(['I_Bed2_01', 'I_Bed2_02']), 2.5, 1.7, 0, 1); iput('I_Bed_Table_01', 0.6, 0.45); iput('I_Bed_Table_02', 4.4, 0.45); iput(pickExisting(['I_Lamp_03', 'I_Lamp_04']), 0.6, 0.45, 0, topOf('I_Bed_Table_01'), false);
-  if (proto.R_StandShelf_1_A) iface('R_StandShelf_1_A', 0.45, 4.0, 1, 0); PLANT('small', 4.5, 4.5);
+  if (proto.R_StandShelf_1_A) iface('R_StandShelf_1_A', 0.45, 3.4, 1, 0); PLANT('small', 0.6, 4.5);
+  // hall: writing desk against the back wall, chair tucked in front of it (corridor kept free)
+  iput(pickExisting(['I_KitchenTable_01', 'I_KitchenTable_03']), 7.5, 0.9); iface('I_KitchenChair_01', 7.5, 1.75, 0, -1);
   // bathroom
-  iface('I_Toilet_01', 8.2, 0.55, 0, 1); iface(pickExisting(['I_InteractiveSink_01', 'I_InteractiveSink_02', 'R_Sink_A']), 9.45, 1.3, -1, 0); if (proto.I_Mirror_01) iput('I_Mirror_01', 9.9, 1.3, -Math.PI / 2, 1.3, false);
-  if (proto.I_Towel_01) iput('I_Towel_01', 8.9, 0.1, 0, 1.0, false);
-  // living room: TV against the west wall, sofa facing it, table and chair by the window side
-  iface('I_RoomTable_01', 0.55, 6.25, 1, 0); iface('I_TV', 0.55, 6.25, 1, 0, topOf('I_RoomTable_01'), false);
-  iface(pickExisting(['I_Sofa_06', 'I_Sofa_04']), 3.3, 6.25, -1, 0);
-  iput(pickExisting(['I_KitchenTable_01', 'I_KitchenTable_03']), 6.3, 4.2); iface('I_KitchenChair_01', 6.3, 5.0, 0, -1);
-  PLANT('large', 9.4, 3.2); PLANT('medium', 4.4, 7.0);
+  iface('I_Toilet_01', 11.2, 0.55, 0, 1); iface(pickExisting(['I_InteractiveSink_01', 'I_InteractiveSink_02', 'R_Sink_A']), 12.0, 1.9, -1, 0); if (proto.I_Mirror_01) iput('I_Mirror_01', 12.4, 1.9, -Math.PI / 2, 1.3, false);
+  if (proto.I_Towel_01) iput('I_Towel_01', 11.9, 0.1, 0, 1.0, false);
+  // living room: TV against the west wall, sofa facing it; plants in the corners away from the entrance
+  iface('I_RoomTable_01', 0.55, 7.5, 1, 0); iface('I_TV', 0.55, 7.5, 1, 0, topOf('I_RoomTable_01'), false);
+  iface(pickExisting(['I_Sofa_06', 'I_Sofa_04']), 3.6, 7.5, -1, 0);
+  PLANT('large', 12.0, 5.6); PLANT('medium', 0.6, 9.4);
   curRoom.spots = { bed: new THREE.Vector3(curRoom.ox + 2.5, 0, curRoom.oz + 3.0) }; curRoom.hotel = true;
 }
 const HOTEL_NIGHT = 45;
@@ -7638,7 +7647,7 @@ function start() {
       } else if (auto === 'wmap') { game.on = true; openWorldMap();
       } else if (auto === 'bsize') { const out = []; for (const n of Object.keys(proto).filter(n => /^Building_\d+(_\d+)?_A$/.test(n)).sort()) { const f = footprint(n, 0); out.push(n + ':' + (f.maxx - f.minx).toFixed(0) + 'x' + (f.maxz - f.minz).toFixed(0) + 'h' + proto[n].bb.max.y.toFixed(0)); } for (let i = 0; i < out.length; i += 8) console.log('BSZ ' + out.slice(i, i + 8).join(' '));
       } else if (auto === 'names') { const re = new RegExp(Q.get('re') || 'Pallet', 'i'); const L = Object.keys(proto).filter(n => re.test(n)); for (let i = 0; i < L.length; i += 12) console.log('NAMES ' + L.slice(i, i + 12).map(n => n + ':' + proto[n].bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(1)).join('x')).join(' '));
-      } else if (auto === 'doorshot') { const k = Q.get('k') || 'resto', i = +(Q.get('i') || 0); const L = doors.filter(d => (d.service === k || (!d.service && d.type === k)) && !d.unit && Math.abs(d.x) < HALF && Math.abs(d.z) < HALF); const d = L[i % Math.max(1, L.length)]; console.log('DSHOT ' + k + ' n=' + L.length + ' at ' + (d ? d.x.toFixed(0) + ',' + d.z.toFixed(0) + ' out ' + d.out + ' ' + (d.bld && d.bld.nm) : '-') + ' outs ' + L.map(q => q.out.join('/')).join(' ')); if (d) { game.on = true; player.pos.set(d.x + d.out[0] * 5, 0, d.z + d.out[1] * 5); cam.yaw = Math.atan2(d.out[0], d.out[1]); cam.pitch = 0.15; cam.dist = 13; for (let i = 0; i < 12; i++) step(); }
+      } else if (auto === 'doorshot') { const k = Q.get('k') || 'resto', i = +(Q.get('i') || 0); const L = doors.filter(d => (d.service === k || (!d.service && d.type === k)) && !d.unit && Math.abs(d.x) < HALF && Math.abs(d.z) < HALF); const d = L[i % Math.max(1, L.length)]; console.log('DSHOT ' + k + ' n=' + L.length + ' at ' + (d ? d.x.toFixed(0) + ',' + d.z.toFixed(0) + ' out ' + d.out + ' ' + (d.bld && d.bld.nm) : '-') + ' outs ' + L.map(q => q.out.join('/')).join(' ')); if (d) { game.on = true; player.pos.set(d.x + d.out[0] * 5, 0, d.z + d.out[1] * 5); cam.yaw = Math.atan2(d.out[0], d.out[1]) + +(Q.get('yaw') || 0); cam.pitch = 0.15 + +(Q.get('pitch') || 0); cam.dist = 13; for (let i = 0; i < 12; i++) step(); }
       } else if (auto === 'tile') { const tx = +(Q.get('x') || 0), tz = +(Q.get('z') || 0); game.on = true; player.pos.set(tx, 0, tz); for (let i = 0; i < 6; i++) step(); setFreeCam(true); const ch = +(Q.get('h') || 70), cd = +(Q.get('d') || 75); camera.position.set(tx, ch, tz + cd); controls.target.set(tx, 0, tz - 5); controls.update(); for (let i = 0; i < 4; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); }
       } else if (auto === 'doorfit') { const bad = []; let n = 0; for (const d of doors) { if (d.unit || d.village || Math.abs(d.x) > HALF || Math.abs(d.z) > HALF) continue; const P = d.bld && d.bld.p; if (!P) { bad.push(['nobld', d.service || d.type, d.x.toFixed(0), d.z.toFixed(0)]); continue; } n++;
           const ins = d.x > P.x0 && d.x < P.x1 && d.z > P.z0 && d.z < P.z1; const dx = Math.max(P.x0 - d.x, 0, d.x - P.x1), dz = Math.max(P.z0 - d.z, 0, d.z - P.z1), gap = Math.hypot(dx, dz);
@@ -7654,7 +7663,7 @@ function start() {
       } else if (auto === 'colaudit') { window.PENDING = (async () => { const miss = {}; let n = 0, bad = 0; const ex = [];
           for (const G of Object.values(charGroups())) for (const L of Object.values(G)) for (const nm of L) { n++; const P = partCells(nm); const has = new Set(P.cells.map(c => c.part)); const m = ['skin', 'hair', 'top', 'pants', 'shoes'].filter(p => !has.has(p)); if (m.length) { bad++; for (const p of m) miss[p] = (miss[p] || 0) + 1; if (ex.length < 8) ex.push(nm + ' ' + m.join(',')); } }
           console.log('COLAUD2 n=' + n + ' withMissingPart=' + bad + ' ' + JSON.stringify(miss)); for (const e of ex) console.log('COLX ' + e);
-          const C = { skin: '#d89c72', hair: '#ff6fae', top: '#27ae60', pants: '#2980b9', shoes: '#f1c40f' }; const imgs = []; for (const nm of ['Character_1_1_1', 'Character_1_1_9', 'Character_1_2_14', 'Character_6_1_1', 'Character_10_1_1']) if (skinned[nm]) imgs.push([nm, charThumb(nm, {}, 256), charThumb(nm, C, 256)]);
+          const C = { skin: '#f8d5c0', hair: '#ff6fae', top: '#27ae60', pants: '#2980b9', shoes: '#f1c40f' }; const imgs = []; for (const nm of (Q.get('n') || 'Character_1_1_1,Character_6_1_1,Character_10_1_1').split(',')) if (skinned[nm]) imgs.push([nm, charThumb(nm, {}, 256), charThumb(nm, C, 256)]);
           const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#ddd;display:flex;flex-wrap:wrap;gap:4px'; for (const [nm, a, b] of imgs) d.innerHTML += '<div style="text-align:center;font:12px sans-serif">' + nm + '<br><img src="' + a + '"><img src="' + b + '"></div>'; document.body.appendChild(d); })();
       } else if (auto === 'dims2') { for (const n of (Q.get('m') || '').split(',')) { const b = proto[n] && proto[n].bb; if (b) console.log('DIM ' + n + ' x ' + b.min.x.toFixed(3) + '..' + b.max.x.toFixed(3) + ' y ' + b.min.y.toFixed(3) + '..' + b.max.y.toFixed(3) + ' z ' + b.min.z.toFixed(3) + '..' + b.max.z.toFixed(3)); }
       } else if (auto === 'roadat') { const R2 = WORLD_ROADS.filter(r => Q.get('k') === 'hw' ? r.hw : r.closed && r.w === 8)[0]; const p = R2.pts[+(Q.get('i') || 0) % R2.pts.length]; console.log('ROADAT ' + p); game.on = true; player.pos.set(p[0], 0, p[1]); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); camera.position.set(p[0] + 25, 35, p[1] + 25); controls.target.set(p[0], 0, p[1]); controls.update(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); }
