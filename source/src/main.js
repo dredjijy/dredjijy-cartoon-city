@@ -236,26 +236,26 @@ async function loadExtras() {
 const GZ = typeof DecompressionStream !== 'undefined';
 // persistent cache on the device (Cache Storage): packs are kept between sessions, the next launches load from the phone, not the network.
 // Versioned by name: change ASSET_V when the packs change.
-const ASSET_V = 'cc-assets-v1';
+const ASSET_V = 'cc-assets-v2';
 async function cachedFetch(url) {
   try { if (typeof caches === 'undefined') return fetch(url); const c = await caches.open(ASSET_V); const hit = await c.match(url); if (hit) return hit;
     const r = await fetch(url); if (r.ok) { try { await c.put(url, r.clone()); } catch (e) {} } return r; } catch (e) { return fetch(url); } }
 (async () => { try { if (typeof caches !== 'undefined') for (const k of await caches.keys()) if (/^cc-assets-/.test(k) && k !== ASSET_V) await caches.delete(k); } catch (e) {} })();
 async function fetchPack(name) {
-  if (GZ) { const r = await cachedFetch(BASE + name + '.gz'); if (r.ok) {
+  if (GZ) { const r = await cachedFetch(BASE + name + '.gz?' + ASSET_V); /* the version in the URL: an old service worker or cache can never hand back a previous pack under the same name */ if (r.ok) {
     // if a host already inflated it (Content-Encoding), the bytes no longer start with the gzip magic: use them as they are
     const rd = r.body.getReader(), first = await rd.read(); const gz = first.value && first.value[0] === 0x1f && first.value[1] === 0x8b;
     const s = new ReadableStream({ start(c) { if (first.value) c.enqueue(first.value); if (first.done) c.close(); }, async pull(c) { const { done, value } = await rd.read(); if (done) c.close(); else c.enqueue(value); } });
     return gz ? s.pipeThrough(new DecompressionStream('gzip')) : s; } }
-  return (await fetch(BASE + name)).body;
+  return (await fetch(BASE + name + '?' + ASSET_V)).body;
 }
 async function fetchPackBuf(name) { try { return await new Response(await fetchPack(name)).arrayBuffer(); } catch (e) { console.warn('gz failed, raw', name, e); return await (await fetch(BASE + name)).arrayBuffer(); } }
 function floatGeo(g) { for (const k of Object.keys(g.attributes)) { const a = g.attributes[k]; if (a.isInterleavedBufferAttribute || a.array instanceof Float32Array) { if (a.isInterleavedBufferAttribute) { const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent ? a.getComponent(i, c) : [a.getX, a.getY, a.getZ, a.getW][c].call(a, i); g.setAttribute(k, new THREE.BufferAttribute(f, a.itemSize)); } continue; }
   const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) { f[i * a.itemSize] = a.getX(i); if (a.itemSize > 1) f[i * a.itemSize + 1] = a.getY(i); if (a.itemSize > 2) f[i * a.itemSize + 2] = a.getZ(i); if (a.itemSize > 3) f[i * a.itemSize + 3] = a.getW(i); } g.setAttribute(k, new THREE.BufferAttribute(f, a.itemSize)); } }
 async function loadAll() {
   say('Chargement des modèles…');
-  INDEX = await (await fetch(BASE + 'mindex.json')).json(); // meshopt-compressed packs (≈2.5× lighter to download)
-  const PP = await (await fetch(BASE + 'mpackparts.json')).json();
+  INDEX = await (await fetch(BASE + 'mindex.json?' + ASSET_V)).json(); // meshopt-compressed packs (≈2.5× lighter to download)
+  const PP = await (await fetch(BASE + 'mpackparts.json?' + ASSET_V)).json();
   const parts = PP.parts;
   const heads = parts.map(() => 0);
   const sizes = [];
@@ -2721,28 +2721,54 @@ function partStrips(name) {
   const r = {}; r.skin = best(cnt.skin, []); r.hair = best(cnt.hair, []); r.top = best(cnt.top, [r.skin]); r.pants = best(cnt.pants, [r.skin, r.top]); r.shoes = best(cnt.shoes, [r.skin, r.top, r.pants]);
   return PARTMAP[name] = r;
 }
-function tintedAtlas(name, colors) {
+// each vertex gets a part (skin / hair / top / pants / shoes): a colour strip of the atlas belongs to the part that uses it most;
+// a part that has no strip of its own (shoes coloured like the trousers, hair like the top…) gets its vertices split off that shared strip,
+// so every part is always recoloured on its own. The geometry of the recoloured copy points to a small private texture (one cell per strip/part pair).
+const PARTVX = {};
+function partCells(name) {
+  if (PARTVX[name]) return PARTVX[name];
+  const o = SkeletonUtils.clone(skinned[name]); o.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(o), H = box.max.y - box.min.y || 1, y0 = box.min.y, v = new THREE.Vector3();
+  const meshes = []; o.traverse(m => { if (m.isMesh && m.geometry.attributes.uv) meshes.push(m); });
+  const per = meshes.map(m => { const g = m.geometry, n = g.attributes.position.count, cls = new Array(n), strip = new Array(n), mats = [].concat(m.material); const hairV = new Uint8Array(n);
+    const groups = g.groups.length ? g.groups : [{ start: 0, count: g.index ? g.index.count : n, materialIndex: 0 }];
+    for (const gr of groups) if (/hair/i.test((mats[gr.materialIndex] || mats[0]).name || '')) for (let i = gr.start; i < gr.start + gr.count; i++) hairV[g.index ? g.index.getX(i) : i] = 1;
+    for (let vi = 0; vi < n; vi++) { if (m.isSkinnedMesh) m.getVertexPosition(vi, v); else v.fromBufferAttribute(g.attributes.position, vi); v.applyMatrix4(m.matrixWorld);
+      const h = (v.y - y0) / H; let bn = null; if (m.isSkinnedMesh && g.attributes.skinIndex) { const si = g.attributes.skinIndex, sw = g.attributes.skinWeight; let bw = -1; for (let k = 0; k < 4; k++) { const w = sw.getComponent(vi, k); if (w > bw) { bw = w; bn = (m.skeleton.bones[si.getComponent(vi, k)] || {}).name || ''; } } }
+      cls[vi] = hairV[vi] ? 'hair' : bn ? (/Head|Hand/.test(bn) ? 'skin' : (/Foot|Toes/.test(bn) || h < 0.07) ? 'shoes' : /Leg|Hips/.test(bn) ? 'pants' : 'top') : h > 0.8 ? 'skin' : h > 0.5 ? 'top' : h > 0.1 ? 'pants' : 'shoes'; /* part = the bone that moves the vertex */
+      const uv = g.attributes.uv; strip[vi] = Math.min(47, Math.floor(uv.getX(vi) * 48)) + ',' + Math.min(5, Math.floor(uv.getY(vi) * 6)); }
+    return { cls, strip }; });
+  const cnt = {}; for (const p of per) p.cls.forEach((c, i) => { const s = p.strip[i]; (cnt[s] = cnt[s] || {})[c] = (cnt[s][c] || 0) + 1; });
+  // main strip of each part = the colour most of its vertices use; details (eyes, belt, logos…) keep their own colour
+  const main = {}; for (const part of ['skin', 'hair', 'top', 'pants', 'shoes']) { let best = null, bn = 0; for (const [s, c] of Object.entries(cnt)) if ((c[part] || 0) > bn) { bn = c[part]; best = s; } main[part] = best; }
+  const cells = [], idx = {}; const cellOf = (s, part) => { const k = s + '|' + part; if (idx[k] === undefined) { idx[k] = cells.length; cells.push({ s, part }); } return idx[k]; };
+  const tot = s => Object.values(cnt[s]).reduce((a, b) => a + b, 0), shoeOnly = new Set(Object.keys(cnt).filter(s => (cnt[s].shoes || 0) >= 0.6 * tot(s))); // shoes: every colour used (almost) only by the feet
+  if (shoeOnly.size) main.shoes = [...shoeOnly].sort((a, b) => cnt[b].shoes - cnt[a].shoes)[0];
+  const vcell = per.map(p => p.cls.map((c, i) => { const s = p.strip[i]; return cellOf(s, main[c] === s || (c === 'shoes' && shoeOnly.has(s)) ? c : '_'); }));
+  if (window.PCDBG && PCDBG === name) console.log('PCDBG ' + JSON.stringify(main) + ' ' + JSON.stringify(Object.fromEntries(Object.entries(cnt).filter(([s, c]) => c.shoes || c.pants))));
+  return PARTVX[name] = { cells, vcell };
+}
+function tintedCells(name, colors) {
   const src = getTex('city_atlas').image; if (!src || !src.width) return null;
-  const W = src.width, Hh = src.height, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh; const g = cv.getContext('2d'); g.drawImage(src, 0, 0);
-  const S = partStrips(name), cw = W / 48, rh = Hh / 6;
-  for (const [part, hex] of Object.entries(colors || {})) {
-    if (!hex || !S[part]) continue; const [c, r] = S[part].split(',').map(Number), x = Math.floor(c * cw), y = Math.floor(r * rh), w = Math.ceil(cw), h = Math.ceil(rh);
-    const im = g.getImageData(x, y, w, h), d = im.data, t = new THREE.Color(hex); let mean = 0; for (let i = 0; i < d.length; i += 4) mean += d[i] + d[i + 1] + d[i + 2]; mean /= d.length / 4 * 3 || 1;
-    for (let i = 0; i < d.length; i += 4) { const k = ((d[i] + d[i + 1] + d[i + 2]) / 3) / (mean || 1); d[i] = Math.min(255, t.r * 255 * k); d[i + 1] = Math.min(255, t.g * 255 * k); d[i + 2] = Math.min(255, t.b * 255 * k); }
-    g.putImageData(im, x, y);
-  }
-  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.flipY = false; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; return tx;
+  const P = partCells(name), cw = Math.ceil(src.width / 48), rh = Math.ceil(src.height / 6), cv = document.createElement('canvas'); cv.width = cw * P.cells.length; cv.height = rh; const g = cv.getContext('2d');
+  P.cells.forEach(({ s, part }, i) => { const [c, r] = s.split(',').map(Number); g.drawImage(src, c * src.width / 48, r * src.height / 6, src.width / 48, src.height / 6, i * cw, 0, cw, rh); const hex = colors && colors[part]; if (!hex) return;
+    const im = g.getImageData(i * cw, 0, cw, rh), d = im.data, hx = parseInt(String(hex).replace('#', ''), 16), t = { r: (hx >> 16 & 255) / 255, g: (hx >> 8 & 255) / 255, b: (hx & 255) / 255 }; /* sRGB values straight into the sRGB canvas */ let mean = 0; for (let k = 0; k < d.length; k += 4) mean += d[k] + d[k + 1] + d[k + 2]; mean /= d.length / 4 * 3 || 1;
+    for (let k = 0; k < d.length; k += 4) { const f = 0.6 + 0.4 * Math.min(1.5, ((d[k] + d[k + 1] + d[k + 2]) / 3) / (mean || 1)); /* very dark strips: plain colour (scaling black gives black) */ d[k] = Math.min(255, t.r * 255 * f); d[k + 1] = Math.min(255, t.g * 255 * f); d[k + 2] = Math.min(255, t.b * 255 * f); }
+    g.putImageData(im, i * cw, 0); });
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.flipY = false; tx.magFilter = THREE.NearestFilter; tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; return tx;
 }
 function applyColors(o, name, colors) {
   if (!colors || !Object.values(colors).some(Boolean)) return;
-  const tx = tintedAtlas(name, colors); if (!tx) return;
-  o.traverse(m => { if (!m.isMesh) return; m.material = [].concat(m.material).map(mm => { const c = mm.clone(); c.map = tx; return c; }); if (m.material.length === 1) m.material = m.material[0]; });
+  const tx = tintedCells(name, colors); if (!tx) return; const P = partCells(name), n = P.cells.length; let mi = 0;
+  o.traverse(m => { if (!m.isMesh || !m.geometry.attributes.uv) return; const vc = P.vcell[mi++]; if (!vc) return; const g = m.geometry.clone(), uv = g.attributes.uv.clone();
+    for (let i = 0; i < uv.count; i++) { const fu = uv.getX(i) * 48 - Math.min(47, Math.floor(uv.getX(i) * 48)), fv = uv.getY(i) * 6 - Math.min(5, Math.floor(uv.getY(i) * 6)); uv.setXY(i, (vc[i] + Math.min(0.98, Math.max(0.02, fu))) / n, Math.min(0.98, Math.max(0.02, fv))); }
+    g.setAttribute('uv', uv); m.geometry = g; m.material = [].concat(m.material).map(mm => { const c = mm.clone(); c.map = tx; return c; }); if (m.material.length === 1) m.material = m.material[0]; });
 }
 function setPlayerModel(name, colors) {
   if (!skinned[name] || !player.ch) return;
   const pos = player.ch.o.position.clone(), rot = player.ch.o.rotation.y, old = player.ch;
   old.o.parent && old.o.parent.remove(old.o); const i = mixers.indexOf(old.mixer); if (i >= 0) mixers.splice(i, 1);
-  player.ch = makeChar(name); applyColors(player.ch.o, name, colors); player.ch.o.position.copy(pos); player.ch.o.rotation.y = rot; player.actions = {}; player.cur = null;
+  player.ch = makeChar(name); player.modelName = name; applyColors(player.ch.o, name, colors); player.ch.o.position.copy(pos); player.ch.o.rotation.y = rot; player.actions = {}; player.cur = null;
   for (const k of ['Idle_A-loop', 'Walk_A-loop', 'Runing_A-loop', 'Jump_B_InAir-loop']) if (clips[k]) player.actions[k] = player.ch.mixer.clipAction(clips[k]);
   setAnim('Idle_A-loop', 0); player.ch.bones = null; updateCarry();
 }
@@ -2766,7 +2792,7 @@ function showScr(id) {
   if (id === 'scrBody') fillBody(); if (id === 'scrStyle') fillStyle(); if (id === 'scrSet') fillKeys(); if (id === 'scrMenu') menuWho();
 }
 function menuWho() { const w = document.getElementById('menuWho'); if (w) w.textContent = (CHAR ? '🧍 ' + (CHAR.name || 'Joueur') : '') + (sbUser ? ' · ☁️ ' + sbUser.email : ' · 💾 sauvegarde locale'); }
-const whenWorld = (scr, fn) => { const p = document.querySelector('#' + scr + ' .wait'); if (WORLD_READY) { if (p) p.textContent = ''; return fn(); } if (p) p.textContent = '⏳ Les personnages arrivent… (' + Math.round(LOADP) + ' %)'; setTimeout(() => { if (document.getElementById(scr).classList.contains('on')) whenWorld(scr, fn); }, 1000); };
+const whenWorld = (scr, fn) => { const p = document.querySelector('#' + scr + ' .wait'); if (WORLD_READY) { if (p) p.textContent = LATE_CHARS === 'done' ? '' : '⏳ D’autres styles arrivent en arrière-plan…'; return fn(); } if (p) p.textContent = '⏳ Les personnages arrivent… (' + Math.round(LOADP) + ' %)'; setTimeout(() => { if (document.getElementById(scr).classList.contains('on')) whenWorld(scr, fn); }, 1000); };
 function fillBody() {
   const grid = document.getElementById('bodyGrid'); grid.innerHTML = '';
   whenWorld('scrBody', () => {
@@ -2853,9 +2879,21 @@ function initMenuEarly() {
   const qs = document.getElementById('qualSel'); if (qs) qs.value = QAUTO ? 'auto' : QUAL;
   loadProgress(1);
 }
-function onWorldReady() {
+// the 230 extra character variants come in a second pack, after the city is open (all of them are used: pedestrians, customers, the character editor)
+let LATE_CHARS = 'wait';
+async function loadLateChars() {
+  if (LATE_CHARS !== 'wait') return; LATE_CHARS = 'loading';
+  try { const M = await (await fetch(BASE + 'mcpack.json?' + ASSET_V)).json(); const bufs = []; for (const p of M.parts) bufs.push(new Uint8Array(await fetchPackBuf(p))); const all = new Uint8Array(bufs.reduce((s, b) => s + b.length, 0)); let o = 0; for (const b of bufs) { all.set(b, o); o += b.length; }
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); let n = 0;
+    for (const [name, [off, len]] of Object.entries(M.index)) { if (skinned[name]) continue; try { const g = await loader.parseAsync(all.buffer.slice(off, off + len), ''); g.scene.traverse(o2 => { if (o2.isMesh) { o2.material = sharedMat(o2.material); o2.castShadow = true; o2.frustumCulled = false; } }); skinned[name] = g.scene; n++; } catch (e) { console.warn('late char', name, e); } if (n % 10 === 0) await new Promise(r => setTimeout(r, 0)); /* never freezes the game */ }
+    LATE_CHARS = 'done'; console.log('LATECHARS ' + n + ' total skinned=' + Object.keys(skinned).length);
+    if (CHAR && CHAR.model && skinned[CHAR.model] && player.ch && player.modelName !== CHAR.model) setPlayerModel(CHAR.model, CHAR.colors);
+    if (document.getElementById('scrStyle') && document.getElementById('scrStyle').classList.contains('on')) fillStyle(); if (document.getElementById('scrBody') && document.getElementById('scrBody').classList.contains('on')) fillBody();
+  } catch (e) { LATE_CHARS = 'wait'; console.warn('late chars', e); setTimeout(loadLateChars, 15000); }
+}
+function onWorldReady() { setTimeout(loadLateChars, 1500);
   prof('ready'); if (REC) { const all = Object.keys(INDEX || {}); const used = all.filter(n => REC.has(n) || /^(Character_|Characters_1_Animations|PoliceMan)/.test(n)); console.log('RECN ' + used.length + ' / ' + all.length); for (let i = 0; i < used.length; i += 80) console.log('RECL ' + used.slice(i, i + 80).join(' ')); window.RECLIST = used; } WORLD_READY = true; loadProgress(100, 'Ville prête'); const ld = document.getElementById('ld'); if (ld) setTimeout(() => ld.classList.add('done'), 800);
-  if (CHAR && CHAR.model) setPlayerModel(CHAR.model, CHAR.colors);
+  if (CHAR && CHAR.model) setPlayerModel(skinned[CHAR.model] ? CHAR.model : (Object.keys(skinned).find(n => n.startsWith(CHAR.model.split('_').slice(0, 3).join('_') + '_')) || CHAR.model), CHAR.colors); // saved style not here yet: same body/outfit family until the second pack arrives
   if (LAUNCH_WAIT !== undefined) { const f = LAUNCH_WAIT; LAUNCH_WAIT = undefined; setTimeout(() => { document.body.classList.remove('loading'); window.startGame(f); }, 600); }
 }
 window.player_dbg = () => ({ ipd: ipackDone, ipf: IPFAST, ent: entering, ipr: !!ipackReady, ipn: window.__ipn || 0, pos: player.pos.toArray().map(v => +v.toFixed(1)), cam: camera.position.toArray().map(v => +v.toFixed(1)), yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, free: game.freeCam, inside: !!inside, dpr: renderer.getPixelRatio() });
@@ -7543,6 +7581,14 @@ function start() {
       } else if (auto === 'savesize') { game.on = true; saveGame(true); const s = localStorage.getItem('cartooncity_save'); console.log('SAVESIZE ' + (s.length / 1e3).toFixed(1) + 'kB'); const o = JSON.parse(s); console.log('SAVEKEYS ' + Object.entries(o).map(([k, v]) => k + ':' + (JSON.stringify(v) || '').length).sort((a, b) => +b.split(':')[1] - +a.split(':')[1]).slice(0, 12).join(' '));
       } else if (auto === 'cloudtest') { game.on = true; let calls = 0; sb = { from: () => ({ upsert: async () => { calls++; return {}; } }) }; sbUser = { id: 'x' }; window.PENDING = (async () => { const W = () => new Promise(r => setTimeout(r, 30)); saveGame(true); await W(); const a = calls; for (let i = 0; i < 5; i++) { saveGame(true); await W(); } const b = calls; M.money += 5; saveGame(true); await W(); const c = calls; cloudAt = 0; saveGame(true); await W(); const d = calls; M.money += 5; cloudAt = 0; saveGame(true); await W(); console.log('CLOUD ' + JSON.stringify({ first: a, unchanged5x: b - a, changedWithin60s: c - b, unchangedAfter60s: d - c, changedAfter60s: calls - d })); })();
       } else if (auto === 'perfhud') { game.on = true; PERF.on = true; let T = 100000; for (let k = 0; k < 300; k++) { const ft = k % 100 === 0 ? 50 : 16.7; T += ft; perfTick(T, T + 4, T + 9); } PERF.at = 0; T += 16.7; perfTick(T, T + 4, T + 9); console.log('PERFHUD ' + (PERF.el ? PERF.el.textContent.replace(/\n/g, ' | ') : 'none'));
+      } else if (auto === 'bones') { const nm = Object.keys(skinned).find(n => /^Character_6_1_1$/.test(n)); skinned[nm].traverse(m => { if (m.isSkinnedMesh) console.log('BONES ' + m.skeleton.bones.map(b => b.name).join(' ')); });
+      } else if (auto === 'pcdbg') { window.PCDBG = Q.get('n'); partCells(PCDBG);
+      } else if (auto === 'latechars') { window.PENDING = (async () => { const b = Object.keys(skinned).length; LATE_CHARS = 'wait'; await loadLateChars(); console.log('LATETEST before=' + b + ' after=' + Object.keys(skinned).length + ' state=' + LATE_CHARS + ' groups=' + Object.keys(charGroups()).length); })();
+      } else if (auto === 'colaudit') { window.PENDING = (async () => { const miss = {}; let n = 0, bad = 0; const ex = [];
+          for (const G of Object.values(charGroups())) for (const L of Object.values(G)) for (const nm of L) { n++; const P = partCells(nm); const has = new Set(P.cells.map(c => c.part)); const m = ['skin', 'hair', 'top', 'pants', 'shoes'].filter(p => !has.has(p)); if (m.length) { bad++; for (const p of m) miss[p] = (miss[p] || 0) + 1; if (ex.length < 8) ex.push(nm + ' ' + m.join(',')); } }
+          console.log('COLAUD2 n=' + n + ' withMissingPart=' + bad + ' ' + JSON.stringify(miss)); for (const e of ex) console.log('COLX ' + e);
+          const C = { skin: '#d89c72', hair: '#ff6fae', top: '#27ae60', pants: '#2980b9', shoes: '#f1c40f' }; const imgs = []; for (const nm of ['Character_1_1_1', 'Character_1_1_9', 'Character_1_2_14', 'Character_6_1_1', 'Character_10_1_1']) if (skinned[nm]) imgs.push([nm, charThumb(nm, {}, 256), charThumb(nm, C, 256)]);
+          const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#ddd;display:flex;flex-wrap:wrap;gap:4px'; for (const [nm, a, b] of imgs) d.innerHTML += '<div style="text-align:center;font:12px sans-serif">' + nm + '<br><img src="' + a + '"><img src="' + b + '"></div>'; document.body.appendChild(d); })();
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
