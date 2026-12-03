@@ -3435,7 +3435,7 @@ function buildService(kind) {
   } else if (kind === 'pharmacie') {
     counter(7.5, 6.0, 2); roomNPC(7.5, 5.45, 'Idle_A-loop', 0);
     wallShelves(0.25, 5.4, 9.6, -1, PHARMA); wallShelves(14.75, 5.4, 9.6, 1, PHARMA);
-    if (proto.G_Screen_1) iput('G_Screen_1', 7.5, 6.0, Math.PI, topOf('I_Bar_01'), false);
+    if (proto.G_Screen_1) iput('G_Screen_1', 8.9, 6.0, Math.PI, topOf('I_Bar_01'), false);
     stockPile(['K_Containers_Box_Medium', 'K_Containers_Box_Small', 'K_Containers_Box_Large'], 0.8, 0.8, 6.6, 4.2, 8);
     OFFICE(11.25, 2.0); iput('I_Library', 14.7, 2.5, -Math.PI / 2); roomNPC(11.25, 2.8, 'Idle_B-loop', Math.PI); roomLabel('Réserve', 3.75); roomLabel('Préparation', 11.25);
     DECO(4, 9.5); DECO(11, 9.5);
@@ -3469,7 +3469,7 @@ function buildService(kind) {
     for (const z of [7.0, 8.8]) { for (let k = 0; k < 4; k++) iput('R_StandShelf_1_A', 1.5 + k * 1.0, z, Math.PI / 2); stock(z < 8 ? GROCERY : BAKERY, 1.0, 5.0, z, topOf('R_StandShelf_1_A'), 0, 3, 1.6, 0.16); }
     for (let k = 0; k < 4; k++) if (proto.G_Fridge_2) iput('G_Fridge_2', 14.4, 5.8 + k * 1.05, -Math.PI / 2);
     if (proto.G_Cofe_Maker_1) iput('G_Cofe_Maker_1', 8.2, 6.0, Math.PI, topOf('I_Bar_01'), false);
-    stockPile(['K_Fuel_A_Barrels', 'K_Fuel_A_Barrel', 'K_Fuel_B_Barrels'], 0.8, 0.8, 6.5, 4.2, 6);
+    stockPile(['K_Fuel_A_Barrels'], 0.8, 0.8, 6.5, 4.2, 6);
     iput('I_Toilet_01', 9.0, 0.5); iput('I_Toilet_02', 11.0, 0.5); iput('I_ShowerTable_01', 13.5, 0.4);
   } else { hall.sofa(); counter(7.5, 6.0, 2); }
 }
@@ -5770,7 +5770,7 @@ function buildConcession() {
   labelAt('🚗 Concession', 11.25, 0.3); counter(11.25, 2.6, 3); roomNPC(11.25, 1.9, 'Idle_A-loop', 0);
   const R0 = curRoom, pick3 = (cat, n, biz) => { const L2 = VCAT.filter(v => v.cat === cat && (biz || !v.business)).sort((a, b) => a.price - b.price); return Array.from({ length: Math.min(n, L2.length) }, (_, k) => L2[Math.floor((k + 0.5) * L2.length / n)]); };
   const picks = [...pick3('car', 3), ...pick3('race', 2), ...pick3('bike', 2), ...pick3('emergency', 1, true)];
-  const spots = [[3.4, 8.5, 0.7], [3.4, 14.0, 0.7], [3.4, 19.5, 0.7], [18.9, 8.5, -0.7], [18.9, 14.0, -0.7], [18.4, 19.2, -0.5], [7.6, 20.5, 0.2], [14.9, 20.5, -0.2]];
+  const spots = [[3.4, 8.5, 0.7], [3.4, 14.0, 0.7], [3.4, 19.5, 0.7], [18.9, 8.5, -0.7], [18.9, 14.0, -0.7], [16.8, 18.6, -0.3], [7.6, 20.5, 0.2], [12.6, 20.6, -0.2]] /* utility van kept clear of the side wall */;
   // bikes on the two front spots (short), the rest in order
   const order = [picks[0], picks[1], picks[2], picks[3], picks[4], picks[7], picks[5], picks[6]];
   spots.forEach(([x, z, r], i) => { const v = order[i]; const big = v && v.cat !== 'bike'; R0.cols.push([R0.ox + x - (big ? 1.4 : 0.6), R0.oz + z - (big ? 2.3 : 1.1), R0.ox + x + (big ? 1.4 : 0.6), R0.oz + z + (big ? 2.3 : 1.1)]); });
@@ -5796,7 +5796,7 @@ function buildEntreprise() {
   labelAt('Bureau', 15, 7.8); OFFICE(15, 9.6); PLANT('small', 17.0, 8.4);
   labelAt('Cafétéria', 2.5, 7.8); iput(pickExisting(['I_KitchenTable_01', 'I_KitchenTable_03']), 2.5, 12.0); for (const [dx, dz, r] of [[-0.5, -0.85, 0], [0.5, -0.85, 0], [-0.5, 0.85, Math.PI], [0.5, 0.85, Math.PI]]) iput('I_KitchenChair_01', 2.5 + dx, 12.0 + dz, r);
   if (proto.G_Fridge_2) iput('G_Fridge_2', 0.5, 8.4, Math.PI / 2); if (proto.G_Cofe_Maker_1) iput('G_Cofe_Maker_1', 0.4, 9.6, Math.PI / 2, 0.8, false);
-  labelAt('Toilettes', 15, 12.8); iput('I_Toilet_01', 16.9, 13.9, -Math.PI / 2); iput('I_Toilet_02', 14.1, 14.4, Math.PI);
+  partition('x', 12.5, 5, 7, [5]); /* toilets closed off from the office */ labelAt('Toilettes', 15, 12.8); iput('I_Toilet_01', 16.9, 13.9, -Math.PI / 2); iput('I_Toilet_02', 14.1, 14.4, Math.PI);
   labelAt('🏢 Entreprise', 8.75, 7.8); counter(8.75, 9.0, 3); roomNPC(8.75, 8.3, 'Idle_A-loop', 0); PLANT('large', 6.0, 13.8); PLANT('large', 11.5, 13.8);
   curRoom.hallBox = [6.2, 11.3, 11.2, 13.4];
 }
@@ -7560,7 +7560,8 @@ function start() {
         console.log('DOORS total=' + n + ' notFacingRoad=' + bad.length); const by = {}; for (const b of bad) by[b[0]] = (by[b[0]] || 0) + 1; console.log('DOORBY ' + JSON.stringify(by)); for (let i = 0; i < Math.min(bad.length, 20); i += 5) console.log('DOORX ' + JSON.stringify(bad.slice(i, i + 5)));
       } else if (auto === 'intview') { // top view of one interior (no roof / no dark shell), then a low view from the entrance
         game.on = true; window.PENDING = (async () => { const k = Q.get('k') || 'hotelroom'; let d;
-          if (k === 'hotelroom') d = hotelRoomDoor(doors.find(x => x.service === 'hotel')); else if (k === 'appart') d = doors.find(x => x.type === 'appart' && x.unit) || lobbyFor(doors.find(x => x.type === 'appart')); else if (['resto', 'epicerie', 'entrepot', 'jouets'].includes(k)) d = doors.find(x => x.type === k && !x.unit); else d = doors.find(x => x.service === k);
+          if (k === 'hotelroom') d = hotelRoomDoor(doors.find(x => x.service === 'hotel')); else if (k === 'hopital') d = hospitalDoor(); else if (k === 'appart') d = doors.find(x => x.type === 'appart' && x.unit) || lobbyFor(doors.find(x => x.type === 'appart')); else if (['resto', 'epicerie', 'entrepot', 'jouets'].includes(k)) d = doors.find(x => x.type === k && !x.unit); else d = doors.find(x => x.service === k);
+          for (let w = 0; !d && w < 60; w++) { await new Promise(r => setTimeout(r, 500)); d = doors.find(x => x.service === k || x.type === k); } if (!d) { console.log('NODOOR ' + k + ' ' + JSON.stringify([...new Set(doors.map(x => x.service || x.type))])); return; }
           d._viaLobby = true; await enterDoor(d); for (let i = 0; i < 15; i++) step(); for (const mx of mixers) mx.update(0.2); const r = inside.room; r.group.traverse(o => { if (o.isMesh && o.material && (o.material.side === THREE.BackSide || /ceil|roof/i.test(o.parent && o.parent.userData.name || ''))) o.visible = false; if (o.userData && /Ceiling|Lamp_Ceil/i.test(o.userData.name || '')) o.visible = false; });
           setFreeCam(true); scene.fog = null; const cx = r.ox + r.w / 2, cz = r.oz + r.d / 2;
           if (Q.get('cv')) { const v = Q.get('cv').split(',').map(Number); camera.position.set(r.ox + v[0], v[1], r.oz + v[2]); controls.target.set(r.ox + v[3], v[4], r.oz + v[5]); } else if (Q.get('low')) { camera.position.set(cx, 1.7, r.oz + r.d - 0.4); controls.target.set(cx, 1.2, r.oz + 1); } else { camera.position.set(cx, Math.max(r.w, r.d) * 1.25, cz + 0.01); controls.target.set(cx, 0, cz); }
