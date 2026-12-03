@@ -287,6 +287,7 @@ body{font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif}
 #fps{border-radius:10px}
 }
 </style>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1d2740"><link rel="apple-touch-icon" href="ui/app192.png"><meta name="mobile-web-app-capable" content="yes">
 </head>
 <body class="menu">
 <div id="status">Chargement…</div>
@@ -295,6 +296,12 @@ body{font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif}
     <div class="logo"><span>C</span><span>a</span><span>r</span><span>t</span><span>o</span><span>o</span><span>n</span><br><span>C</span><span>i</span><span>t</span><span>y</span></div>
     <p class="tag">Vis ta vie dans la ville</p>
     <button class="btn pri huge" id="titleGo">▶ Commencer</button>
+    <div id="dlBox" style="display:none;margin-top:14px;max-width:420px;text-align:center">
+      <button class="btn huge" id="dlGo">⬇️ Télécharger le jeu complet</button>
+      <div id="dlBar" style="display:none;height:12px;border-radius:8px;background:rgba(255,255,255,.25);overflow:hidden;margin-top:10px"><div id="dlFill" style="height:100%;width:0;background:#4ade80;transition:width .2s"></div></div>
+      <div id="dlTxt" style="color:#fff;font-weight:700;margin-top:6px;font-size:13px;text-shadow:0 1px 3px rgba(0,0,0,.5)"></div>
+    </div>
+    <button class="btn" id="instGo" style="display:none;margin-top:10px">📲 Installer comme une application</button>
   </div>
   <div class="card scr" id="scrAcc">
     <h1 class="ct">Connexion</h1>
@@ -398,6 +405,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261204b" defer></script>
+<script src="city.js?v=20261204c" defer></script>
 </body>
 </html>

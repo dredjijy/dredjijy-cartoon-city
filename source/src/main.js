@@ -17,6 +17,7 @@ import * as ECO from './economy.js';
 // ---------------------------------------------------------------- params
 const Q = new URLSearchParams(location.search);
 // phones / tablets: lighter rendering so the city stays playable
+try { performance.setResourceTimingBufferSize(10000); } catch (e) {}
 const MOBILE = !!Q.get('touch') || matchMedia('(pointer:coarse)').matches;
 // graphics quality: bas / moyen / haut (saved). Auto: mobile -> bas, small CPU -> moyen, otherwise haut, then adapted to the measured FPS
 const QSET = { bas: { dpr: 1, shadow: 1024, area: 50, shEvery: 2, lights: 1, ao: false, far: 200, fog: [70, 180], anim: 30, view: 170, detail: 55, nat: 150 },
@@ -2020,9 +2021,26 @@ const PRESETS = {
 };
 function setPreset(k) { if (game.on && !game.freeCam) setFreeCam(true); const p = PRESETS[k]; camera.position.set(...p.p); controls.target.set(...p.t); controls.update(); }
 
+// ---- full download (first launch): every file the game uses, into the device cache, with progress; then no download at all while playing
+const DL_KEY = 'cc_dl_' + ASSET_V;
+async function downloadAll() {
+  const box = document.getElementById('dlBox'), go = document.getElementById('dlGo'), bar = document.getElementById('dlBar'), fill = document.getElementById('dlFill'), txt = document.getElementById('dlTxt');
+  go.disabled = true; bar.style.display = 'block'; try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
+  let list = []; try { list = await (await fetch(BASE + 'assets.json?' + ASSET_V)).json(); } catch (e) { txt.textContent = '⚠️ Liste des fichiers introuvable (connexion ?)'; go.disabled = false; return; }
+  let done = 0, bytes = 0, fails = 0; const t0 = performance.now();
+  const one = async (u) => { try { let r; if (u.endsWith('?V')) { r = await cachedFetch(BASE + u.replace('?V', '?' + ASSET_V)); } else r = await fetch(BASE + u); const b = await r.arrayBuffer(); bytes += b.byteLength; } catch (e) { fails++; } done++; fill.style.width = (done / list.length * 100).toFixed(1) + '%'; txt.textContent = '⬇️ ' + done + ' / ' + list.length + ' fichiers · ' + (bytes / 1e6).toFixed(0) + ' Mo'; };
+  const q = list.slice(); await Promise.all(Array.from({ length: 4 }, async () => { while (q.length) await one(q.shift()); }));
+  if (fails) { txt.textContent = '⚠️ ' + fails + ' fichiers non téléchargés : réessaie avec une meilleure connexion'; go.disabled = false; go.textContent = '🔁 Réessayer'; return; }
+  try { localStorage.setItem(DL_KEY, '1'); } catch (e) {} txt.textContent = '✅ Jeu téléchargé (' + (bytes / 1e6).toFixed(0) + ' Mo) en ' + ((performance.now() - t0) / 1000).toFixed(0) + ' s · jouable hors connexion'; go.style.display = 'none';
+}
+function initDownloadUI() { const box = document.getElementById('dlBox'); if (!box || SHOT) return; let ok = false; try { ok = localStorage.getItem(DL_KEY) === '1'; } catch (e) {}
+  box.style.display = 'block'; if (ok) { document.getElementById('dlGo').style.display = 'none'; document.getElementById('dlTxt').textContent = '✅ Jeu téléchargé sur cet appareil'; } else document.getElementById('dlGo').onclick = downloadAll;
+  // install as an app (Chrome / Android): its own icon, full screen, no browser bar
+  let ev = null; const ib = document.getElementById('instGo'); addEventListener('beforeinstallprompt', e => { e.preventDefault(); ev = e; if (ib) ib.style.display = 'inline-block'; });
+  if (ib) ib.onclick = async () => { if (!ev) return; ev.prompt(); try { await ev.userChoice; } catch (e) {} ev = null; ib.style.display = 'none'; }; }
 const prof = (l) => console.log('PROF ' + l + ' ' + Math.round(performance.now()));
 async function main() {
-  prof('start'); initMenuEarly(); try { accountInit(); } catch (e) {}
+  prof('start'); try { initDownloadUI(); } catch (e) {} initMenuEarly(); try { accountInit(); } catch (e) {}
   await loadAll(); prof('loadAll');
   await loadFBXVehicles(); prof('fbxveh');
   await loadJobsPack(); prof('jobs');
@@ -7705,6 +7723,9 @@ function start() {
       } else if (auto === 'preload') { window.PENDING = (async () => { const t0 = performance.now(); while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; console.log('PRELOADT ' + ((performance.now() - t0) / 1000).toFixed(1) + 's'); })();
       } else if (auto === 'hurt') { game.on = true; const o = { tiers: [15, 30, 70, 120, 160].map(crashHurt) }; L.needs.sante = 100; L.boostUntil = gameNow() + 360; L.needs.sante = 200; step(); o.boostCap = Math.round(L.needs.sante); L.boostUntil = 0; step(); o.afterBoost = Math.round(L.needs.sante); console.log('HURT ' + JSON.stringify(o));
       } else if (auto === 'detach') { window.PENDING = (async () => { game.on = true; const n0 = scene.children.length; const d = doors.find(x => x.service === 'pharmacie'); await enterDoor(d); for (let i = 0; i < 5; i++) { step(); cullCity(0.3); } const n1 = scene.children.length; let objs = 0; scene.traverse(() => objs++); exitInterior(true); await new Promise(r => setTimeout(r, 1500)); for (let i = 0; i < 5; i++) { step(); cullCity(0.3); } console.log('DETACH before=' + n0 + ' inside=' + n1 + ' insideObjs=' + objs + ' after=' + scene.children.length + ' inside?' + !!inside); })();
+      } else if (auto === 'assetlist') { window.PENDING = (async () => { await loadLateChars().catch(() => {}); await loadLateAirport().catch(() => {}); await loadInteriorPack(); for (const s of ['food', 'toys']) await loadFbxSet(s).catch(() => {}); for (const k of ['pharmacie', 'supermarche', 'resto', 'hotel']) { const d = doors.find(x => x.service === k || x.type === k); if (d) { await enterDoor(d).catch(() => {}); exitInterior(true); } }
+          const U = [...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(location.origin)).map(u => u.slice(location.origin.length + 1)).filter(u => u && !/^(index\.html|city\.js|sw\.js)|\?shot|^$/.test(u.split('?')[0])))]; console.log('ASSETN ' + U.length); for (const u of U) console.log('ASSETU ' + u); })();
+      } else if (auto === 'dltest') { window.PENDING = (async () => { document.getElementById('dlBox').style.display = 'block'; await downloadAll(); console.log('DLTEST ' + document.getElementById('dlTxt').textContent); })();
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
