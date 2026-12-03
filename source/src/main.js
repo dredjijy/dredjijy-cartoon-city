@@ -3521,9 +3521,9 @@ function openMenu(title, rows, sub = '') {
   let sec = null;
   for (const r of rows) {
     if (r.sep) { const s = document.createElement('div'); s.className = 'msec'; const k = iconFor(r.sep); s.innerHTML = (k ? '<img src="' + uicon(k) + '">' : '') + '<span></span>'; s.lastChild.textContent = r.sep; list.append(s); sec = null; continue; }
-    const P = parseRow(r.t), btn = document.createElement('button'); btn.className = 'mrow' + (r.img ? ' mimg' : ''); if (r.dis) btn.disabled = true;
-    const th = r.img ? itemThumb(r.img) : null, k = !th && !P.emo ? iconFor(r.t) : null;
-    btn.innerHTML = '<span class="ri">' + (th ? '<img src="' + th + '">' : P.emo ? '<i>' + P.emo + '</i>' : r.img ? '<i>' + (ITEM_EMOJI[r.img] || '📦') + '</i>' : k ? '<img src="' + uicon(k) + '">' : '<i>›</i>') + '</span><span class="rt"><b></b><small></small></span>' + (P.price ? '<em></em>' : '');
+    const P = parseRow(r.t), btn = document.createElement('button'); btn.className = 'mrow' + (r.img || r.pic ? ' mimg' : ''); if (r.dis) btn.disabled = true;
+    const th = r.pic || (r.img ? itemThumb(r.img) : null), k = !th && !P.emo ? iconFor(r.t) : null;
+    btn.innerHTML = '<span class="ri">' + (th ? '<img src="' + th + '">' : P.emo && !r.pic ? '<i>' + P.emo + '</i>' : r.img ? '<i>' + (ITEM_EMOJI[r.img] || '📦') + '</i>' : k ? '<img src="' + uicon(k) + '">' : '<i>›</i>') + '</span><span class="rt"><b></b><small></small></span>' + (P.price ? '<em></em>' : '');
     btn.querySelector('b').textContent = P.title; btn.querySelector('small').textContent = P.det; if (!P.det) btn.querySelector('small').remove();
     if (P.price) { const e = btn.querySelector('em'); e.textContent = P.price; if (/^\+/.test(P.price)) e.className = 'gain'; else if (r.dis && priceNum(P.price) > walletOf()) { e.className = 'short'; btn.title = 'Pas assez d’argent'; } }
     btn.onclick = () => { const s0 = snapUI(); r.fn(); feedback(btn, r, s0); if (UI.open && r.keep !== false && m._refresh) m._refresh(); updateNeedsHud(); };
@@ -5238,7 +5238,7 @@ function facRender() {
   } else if (FAC.tab === 'machines') { // §3 — 4 versions, uniquement dans l'interface
     const lv = co.machine || 0, T = ECO.MACHINE_TYPE[co.factory], c = ECO.dailyCosts(co);
     h += '<p class="ux">Machine numérique de l’usine : ' + T + '. Elle n’apparaît pas dans le monde, elle change le rendement de fabrication et la consommation électrique. Dépenses actuelles : électricité ' + c.elec + ' $ + eau ' + c.eau + ' $ par jour (trésorerie).</p><table class="ue">';
-    ECO.MACHINE_V.forEach((V, i) => { h += '<tr' + (i === lv ? ' class="okk"' : '') + '><td><b>' + V.v + '</b> · ' + V.n + '</td><td>Rendement ×' + V.yield + '</td><td>⚡ ' + V.kwh + ' kWh/j (' + Math.round(V.kwh * 0.2) + ' $)</td><td>' + (i === lv ? '✅ Installée' : i < lv ? '—' : i === lv + 1 ? '<button data-mach="1" ' + (co.cash >= ECO.machinePrice(co, i) ? '' : 'disabled') + '>Acheter ' + ECO.machinePrice(co, i).toLocaleString('fr-FR') + ' $</button>' : ECO.machinePrice(co, i).toLocaleString('fr-FR') + ' $') + '</td></tr>'; });
+    ECO.MACHINE_V.forEach((V, i) => { const im = machImg(co.factory, i); h += '<tr' + (i === lv ? ' class="okk"' : '') + '><td>' + (im ? '<img class="machimg" src="' + im + '">' : '') + '<b>' + V.v + '</b> · ' + V.n + '</td><td>Rendement ×' + V.yield + '</td><td>⚡ ' + V.kwh + ' kWh/j (' + Math.round(V.kwh * 0.2) + ' $)</td><td>' + (i === lv ? '✅ Installée' : i < lv ? '—' : i === lv + 1 ? '<button data-mach="1" ' + (co.cash >= ECO.machinePrice(co, i) ? '' : 'disabled') + '>Acheter ' + ECO.machinePrice(co, i).toLocaleString('fr-FR') + ' $</button>' : ECO.machinePrice(co, i).toLocaleString('fr-FR') + ' $') + '</td></tr>'; });
     h += '</table>';
   } else if (FAC.tab === 'prix') { // §2.2 — grille complète, verrouillée ensemble jusqu'au lundi
     const open = ECO.gridOpen(co, GT.day), g = co.grid || { prices: {} };
@@ -6079,6 +6079,12 @@ function payBill(n, label) {
   updateMissionHud(); return true;
 }
 // ---- taxes: accrue every game day, paid at the town hall
+// machine pictures (user-supplied): factory type → image set; versions without a picture show none
+const MACH_IMG = { scierie: 'scierie', chimie: 'chimie', metal: 'presse', automobile: 'robot', agro: 'emball', mobilier: 'cnc' };
+const MACH_HAS = { scierie: 3, chimie: 3, presse: 4, robot: 4, emball: 4, cnc: 4 };
+function machImg(fac, lv) { const k = MACH_IMG[fac]; return k && lv < MACH_HAS[k] ? 'ui/mach/' + k + '_v' + (lv + 1) + '.png' : null; }
+const MOTOR_IMG = { origine: 'ui/mach/moteur_origine.png', perf: 'ui/mach/moteur_perf.png', elec: 'ui/mach/moteur_elec.png' };
+const TIRE_IMG = (i) => 'ui/mach/pneu_' + (i + 1) + '.png';
 // §2.3 — taxe progressive selon la richesse (liquide + banque), en plus de la taxe de base ; tranches provisoires (P)
 const WEALTH_TAX = [[5000, 0], [20000, 0.002], [100000, 0.005], [Infinity, 0.01]];
 function wealthTax(w) { let r = 0; for (const [cap, k] of WEALTH_TAX) if (w <= cap) { r = k; break; } return Math.round(Math.max(0, w) * r); }
@@ -6240,7 +6246,7 @@ function crashDamage(c, kmh) { carInit(c); const dmg = kmh < 20 ? 0 : kmh < 50 ?
 function paintCar(c, col) { c.color = col; c.obj.traverse(o => { if (!o.isMesh) return; if (!o.userData.mat0) { o.userData.mat0 = o.material; o.material = [].concat(o.material).map(m => m.clone()); if (o.material.length === 1) o.material = o.material[0]; } [].concat(o.material).forEach((m, i) => { const m0 = [].concat(o.userData.mat0)[i]; m.color.copy(m0.color); if (col != null) m.color.multiply(new THREE.Color(col)); }); }); }
 function vehicleMenu(c) { // §6.1: one management screen per vehicle
   carInit(c); menu(() => { const T = TIRES[c.tg], Mo = MOTORS[c.mot]; openMenu('🚗 ' + (c.name || 'Véhicule'), [
-    { sep: 'État' }, { t: '⚙️ Moteur : ' + Math.round(c.hp) + ' % — ' + Mo.n, fn: () => {} }, { t: '🛞 Pneus : ' + Math.round(c.tire) + ' % — ' + T.n, fn: () => {} },
+    { sep: 'État' }, { pic: MOTOR_IMG[c.mot], t: '⚙️ Moteur : ' + Math.round(c.hp) + ' % — ' + Mo.n, fn: () => {} }, { pic: TIRE_IMG(c.tg), t: '🛞 Pneus : ' + Math.round(c.tire) + ' % — ' + T.n, fn: () => {} },
     { t: (c.mot === 'elec' ? '🔋 Charge : ' : '⛽ Carburant : ') + Math.round(c.fuel ?? 100) + ' % — consommation ×' + (Mo.cons * T.cons).toFixed(2), fn: () => {} }, { t: '📏 Compteur : ' + c.km.toFixed(1) + ' km', fn: () => {} },
     { sep: 'Entretien' }, { t: '🔧 Réparations, moteur et pneus : au garage (atelier de la ville)', fn: () => { const s = nearestSpot('garage'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Garage'; } } }],
     'Moteur : usure à l’utilisation. Pneus : usure selon les kilomètres et leur gamme. À 0 % de moteur, le véhicule fume et n’avance plus.'); });
@@ -6252,9 +6258,9 @@ function garageMenu(first) { // §9 / §10.1: the garage interface lists the veh
     for (const v of list) r.push({ t: (v === c ? '✅ ' : '🚗 ') + (v.name || 'Véhicule') + ' — moteur ' + Math.round(carInit(v).hp) + ' % · pneus ' + Math.round(v.tire) + ' %', fn: () => { GAR.sel = v; } });
     const miss = 100 - c.hp, repP = Math.ceil(miss * 0.5 * 6);
     r.push({ sep: '⚙️ Moteur (' + Math.round(c.hp) + ' % · ' + MOTORS[c.mot].n + ')' }, { t: '🔧 Réparer le moteur (rend 50 % de l’usure) — ' + repP + ' $', dis: miss < 1, fn: () => { if (payMoney(repP)) c.hp = Math.min(100, c.hp + miss * 0.5); } });
-    for (const [k, Mo] of Object.entries(MOTORS)) r.push({ t: '🔩 ' + (k === c.mot ? 'Remplacer par un ' + Mo.n.toLowerCase() + ' neuf' : 'Installer : ' + Mo.n) + ' (perf ×' + Mo.perf + ', conso ×' + Mo.cons + ') — ' + Mo.p + ' $', fn: () => { if (payMoney(Mo.p)) { c.mot = k; c.hp = 100; c.electric = k === 'elec'; } } });
+    for (const [k, Mo] of Object.entries(MOTORS)) r.push({ pic: MOTOR_IMG[k], t: '🔩 ' + (k === c.mot ? 'Remplacer par un ' + Mo.n.toLowerCase() + ' neuf' : 'Installer : ' + Mo.n) + ' (perf ×' + Mo.perf + ', conso ×' + Mo.cons + ') — ' + Mo.p + ' $', fn: () => { if (payMoney(Mo.p)) { c.mot = k; c.hp = 100; c.electric = k === 'elec'; } } });
     r.push({ sep: '🛞 Pneus (' + Math.round(c.tire) + ' % · ' + TIRES[c.tg].n + ')' });
-    TIRES.forEach((T, i) => { const tot = Math.round((T.p + TIRE_FIT) * (1 + TIRE_TAX)); r.push({ t: '🛞 ' + T.n + ' (pneus ' + T.p + ' $ + pose ' + TIRE_FIT + ' $ + taxes ' + Math.round(TIRE_TAX * 100) + ' %, durée ' + T.life + ' km, conso ×' + T.cons + ') — ' + tot + ' $', fn: () => { if (payMoney(tot)) { c.tg = i; c.tire = 100; } } }); });
+    TIRES.forEach((T, i) => { const tot = Math.round((T.p + TIRE_FIT) * (1 + TIRE_TAX)); r.push({ pic: TIRE_IMG(i), t: '🛞 ' + T.n + ' (pneus ' + T.p + ' $ + pose ' + TIRE_FIT + ' $ + taxes ' + Math.round(TIRE_TAX * 100) + ' %, durée ' + T.life + ' km, conso ×' + T.cons + ') — ' + tot + ' $', fn: () => { if (payMoney(tot)) { c.tg = i; c.tire = 100; } } }); });
     openMenu('🔧 Garage', r, 'Choisis le véhicule, puis la réparation ou la pièce : le prix s’affiche avant de confirmer.'); });
 }
 const GAR = { sel: null };
@@ -7419,6 +7425,9 @@ function start() {
           for (const n of L2) { if (/^V_/.test(n)) await loadVeh(n.slice(2)).catch(() => {}); if (!proto[n]) continue; const o = makeObject(n), x = 3000 + (k % 4) * 7, z = 3000 + Math.floor(k / 4) * 8; o.position.set(x, 300, z); o.rotation.y = Math.PI / 2; scene.add(o); spinWheels(o, 3, 0.37);
             for (const w of o.userData.wheels || []) w.pv.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(0xff2020); } }); k++; }
           camera.position.set(3010, 302.5, 3017); controls.target.set(3010, 300.6, 3004); controls.update(); })();
+      } else if (auto === 'machshot') { game.on = true; window.PENDING = (async () => { let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Scierie Test', Q.get('f') || 'scierie'); co = myCompany(); } co.cash = 50000; co.machine = 1;
+          if (Q.get('g')) { if (!VCAT.length) await loadVCat(); const car = await buyVeh(null, VCAT[0], { x: player.pos.x + 4, z: player.pos.z }); carInit(car); car.mot = 'origine'; M.money = 9999; garageMenu(car); const ml = document.querySelector('#menu .ml'); if (ml) ml.scrollTop = 260; }
+          else { openFactory(); FAC.tab = 'machines'; facRender && facRender(); } })();
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
