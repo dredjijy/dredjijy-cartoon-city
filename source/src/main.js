@@ -2410,6 +2410,7 @@ function updatePlayerFoot(dt) {
 }
 const _ct = new THREE.Vector3();
 function updateGameCamera(dt) {
+  if (L.placing && inside) { const r = inside.room, cx = r.ox + r.w / 2, cz = r.oz + r.d / 2, h = Math.max(r.w, r.d) * 0.95 + 3; camera.position.lerp(_ct.set(cx, h, cz + r.d * 0.35), Math.min(1, dt * 6)); camera.lookAt(cx, 0, cz); controls.target.set(cx, 0, cz); return; }
   const t = player.pos;
   const dist = player.onBus ? Math.max(cam.dist, 13) : player.inCar ? Math.max(cam.dist, 10) : cam.dist;
   _ct.set(t.x, t.y + (player.inCar || player.onBus ? 1.8 : 1.5), t.z);
@@ -3671,7 +3672,8 @@ addEventListener('keydown', (e) => {
   if (!game.on || UI.open) return;
   if (e.code === 'KeyI') openInventory();
   if (e.code === 'KeyP') openPossessions();
-  if (e.code === 'KeyR' && L.placing) L.placing.rot += Math.PI / 4;
+  if (e.code === 'KeyR' && L.placing) { L.placing.rot += e.shiftKey ? -Math.PI / 12 : Math.PI / 12; decoCheck(); }
+  if (L.placing && (e.code === 'PageUp' || e.code === 'PageDown')) { L.placing.y = Math.max(0, Math.min(2.4, L.placing.y + (e.code === 'PageUp' ? 0.1 : -0.1))); decoCheck(); }
   if (e.code === 'KeyX') pickFurniture();
 });
 
@@ -3975,21 +3977,46 @@ function startPlace(id) {
   const r = homeRoom(); if (!r) { banner('Entre chez toi pour placer un meuble', 1500); return; }
   const m = id.slice(2); if (!proto[m]) { banner('Meuble pas encore chargé', 1200); return; }
   const g = makeObject(m); g.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.6; } }); scene.add(g);
-  L.placing = { id, m, g, rot: 0 }; banner('Placer : R tourner · E poser · Échap annuler', 2500);
+  const c = new THREE.Vector3(r.ox + r.w / 2, 0, r.oz + r.d / 2); g.position.copy(c);
+  L.placing = { id, m, g, rot: 0, y: 0, pos: c.clone(), ok: true }; decoUI(true); decoCheck();
 }
-function cancelPlace() { if (!L.placing) return; scene.remove(L.placing.g); L.placing = null; }
+// ---- deco mode: room seen from above, the furniture follows the pointer / finger (25 cm grid), green = fits, red = blocked
+const DECOM = { el: null, ray: new THREE.Raycaster(), plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), v: new THREE.Vector2(), h: new THREE.Vector3() };
+function decoUI(on) {
+  if (!DECOM.el) { const d = document.createElement('div'); d.id = 'decoBar'; d.innerHTML = '<div class="dt">🛋️ Mode déco <span id="decoName"></span></div><div class="db"><button data-a="rl">⟲ 15°</button><button data-a="rr">⟳ 15°</button><button data-a="r90">↻ 90°</button><button data-a="dn">⬇ Bas</button><button data-a="up">⬆ Haut</button><button data-a="ok" class="ok">✔ Poser</button><button data-a="no" class="no">✖ Annuler</button></div><div class="dh" id="decoHint">Glisse le doigt / la souris pour déplacer · molette ou R pour tourner · PageHaut/PageBas pour la hauteur</div>';
+    document.body.appendChild(d); DECOM.el = d;
+    d.addEventListener('pointerdown', e => e.stopPropagation()); d.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+    d.querySelectorAll('button').forEach(b => b.onclick = (e) => { e.stopPropagation(); const p = L.placing; if (!p) return; const a = b.dataset.a;
+      if (a === 'rl') p.rot -= Math.PI / 12; if (a === 'rr') p.rot += Math.PI / 12; if (a === 'r90') p.rot = Math.round((p.rot + Math.PI / 2) / (Math.PI / 2)) * (Math.PI / 2);
+      if (a === 'up') p.y = Math.min(2.4, p.y + 0.1); if (a === 'dn') p.y = Math.max(0, p.y - 0.1); if (a === 'ok') { confirmPlace(); return; } if (a === 'no') { cancelPlace(); return; } decoCheck(); });
+    const st = document.createElement('style'); st.textContent = '#decoBar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:70;background:rgba(17,24,39,.92);backdrop-filter:blur(8px);color:#fff;border-radius:16px;padding:10px 12px;font:600 13px system-ui;box-shadow:0 10px 30px rgba(0,0,0,.35);display:none;max-width:96vw}#decoBar .dt{margin-bottom:8px}#decoBar .db{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}#decoBar button{border:0;border-radius:10px;padding:9px 12px;background:#374151;color:#fff;font:700 13px system-ui;cursor:pointer}#decoBar button.ok{background:#16a34a}#decoBar button.no{background:#b91c1c}#decoBar .dh{margin-top:7px;font-weight:400;font-size:11px;opacity:.75;text-align:center}body.deco #touchUI #tE,body.deco #touchUI #tRun,body.deco #touchUI #tJump,body.deco #touchUI #tInv,body.deco #touchUI #tR,body.deco #touchUI #tX{display:none!important}'; document.head.appendChild(st);
+    const move = (x, y) => { const p = L.placing; if (!p) return; DECOM.v.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); DECOM.ray.setFromCamera(DECOM.v, camera); DECOM.plane.constant = 0; if (DECOM.ray.ray.intersectPlane(DECOM.plane, DECOM.h)) { p.pos.set(Math.round(DECOM.h.x * 4) / 4, 0, Math.round(DECOM.h.z * 4) / 4); decoCheck(); } };
+    addEventListener('pointermove', e => { if (L.placing && (e.pointerType === 'mouse' || e.buttons)) move(e.clientX, e.clientY); });
+    addEventListener('pointerdown', e => { if (L.placing && !e.target.closest('#decoBar')) move(e.clientX, e.clientY); });
+    addEventListener('wheel', e => { if (!L.placing) return; e.preventDefault(); L.placing.rot += (e.deltaY > 0 ? 1 : -1) * Math.PI / 12; decoCheck(); }, { passive: false });
+  }
+  DECOM.el.style.display = on ? 'block' : 'none'; document.body.classList.toggle('deco', on);
+  if (on) document.getElementById('decoName').textContent = '· ' + itemName(L.placing.id);
+}
+function decoCheck() { const p = L.placing, r = homeRoom(); if (!p || !r) return; const x = p.pos.x - r.ox, z = p.pos.z - r.oz;
+  const f = footprint(p.m, p.rot), ax0 = p.pos.x + f.minx + 0.05, ax1 = p.pos.x + f.maxx - 0.05, az0 = p.pos.z + f.minz + 0.05, az1 = p.pos.z + f.maxz - 0.05;
+  let why = ''; if (ax0 < r.ox + 0.05 || az0 < r.oz + 0.05 || ax1 > r.ox + r.w - 0.05 || az1 > r.oz + r.d - 0.05) why = 'Hors de la pièce';
+  else if (p.y < 0.05 && r.cols.some(c => ax0 < c[2] && ax1 > c[0] && az0 < c[3] && az1 > c[1])) why = 'Mur ou meuble (monte-le avec ⬆ pour le poser dessus)';
+  else if (r.exit && Math.hypot(r.exit.x - p.pos.x, r.exit.z - p.pos.z) < 1.6) why = 'Ne bloque pas la porte';
+  p.ok = !why; p.g.position.set(p.pos.x, p.y, p.pos.z); p.g.rotation.y = p.rot;
+  p.g.traverse(o => { if (o.isMesh) { o.material.emissive && o.material.emissive.setHex(p.ok ? 0x0a4d1c : 0x7a1010); } });
+  const h = document.getElementById('decoHint'); if (h) h.textContent = p.ok ? 'Rotation ' + Math.round(((p.rot * 180 / Math.PI) % 360 + 360) % 360) + '° · hauteur ' + p.y.toFixed(1) + ' m · ✔ Poser' : '🚫 ' + why; }
+function cancelPlace() { if (!L.placing) return; scene.remove(L.placing.g); L.placing = null; decoUI(false); }
 function confirmPlace() {
   const p = L.placing, r = homeRoom(); if (!p || !r) return;
-  const x = p.g.position.x - r.ox, z = p.g.position.z - r.oz;
-  if (x < 0.3 || z < 0.3 || x > r.w - 0.3 || z > r.d - 0.3) { banner('Hors de la pièce', 1000); return; }
+  if (p.pos && p.g.position.distanceTo(p.pos) > 0.01 && Math.abs(p.g.position.y - p.y) < 1e-6) p.pos.copy(p.g.position).setY(0); /* moved from outside (tests) */ decoCheck(); if (!p.ok) { banner('🚫 ' + (document.getElementById('decoHint') || {}).textContent, 1200); return false; }
+  const x = p.pos.x - r.ox, z = p.pos.z - r.oz;
   // no overlap with walls, partitions or other furniture
   const f = footprint(p.m, p.rot), ax0 = r.ox + x + f.minx + 0.05, ax1 = r.ox + x + f.maxx - 0.05, az0 = r.oz + z + f.minz + 0.05, az1 = r.oz + z + f.maxz - 0.05;
-  if (r.cols.some(c => ax0 < c[2] && ax1 > c[0] && az0 < c[3] && az1 > c[1])) { banner('🚫 Pas de place ici (mur ou meuble)', 1200); return false; }
-  if (r.exit && Math.hypot(r.exit.x - (r.ox + x), r.exit.z - (r.oz + z)) < 1.6) { banner('🚫 Ne bloque pas la porte', 1200); return false; }
   scene.remove(p.g); take(p.id);
-  const e = { m: p.m, x, z, r: p.rot }; furnOf(inside.door.id).push(e); spawnFurn(r, e); L.placing = null; banner('Meuble posé · X près d’un meuble pour le reprendre', 1800); return true;
+  const e = { m: p.m, x, z, r: p.rot, y: p.y || 0 }; furnOf(inside.door.id).push(e); spawnFurn(r, e); L.placing = null; decoUI(false); banner('Meuble posé · ✋ près d’un meuble pour le reprendre', 1800); return true;
 }
-function spawnFurn(r, e) { const o = makeObject(e.m); o.position.set(r.ox + e.x, 0, r.oz + e.z); o.rotation.y = e.r; r.group.add(o); e.o = o; const f = footprint(e.m, e.r); e.col = [r.ox + e.x + f.minx, r.oz + e.z + f.minz, r.ox + e.x + f.maxx, r.oz + e.z + f.maxz]; r.cols.push(e.col); }
+function spawnFurn(r, e) { const o = makeObject(e.m); o.position.set(r.ox + e.x, e.y || 0, r.oz + e.z); o.rotation.y = e.r; r.group.add(o); e.o = o; const f = footprint(e.m, e.r); e.col = [r.ox + e.x + f.minx, r.oz + e.z + f.minz, r.ox + e.x + f.maxx, r.oz + e.z + f.maxz]; if (!(e.y > 0.05)) r.cols.push(e.col); }
 function pickFurniture() {
   const r = homeRoom(); if (!r) return;
   let best = null, bd = 1.8; for (const e of furnOf(inside.door.id)) { const d = Math.hypot(r.ox + e.x - player.pos.x, r.oz + e.z - player.pos.z); if (d < bd) { bd = d; best = e; } }
@@ -4079,7 +4106,7 @@ function updateLife(dt) {
   if (!game.on) return;
   const n = L.needs, car = player.inCar;
   // placement ghost
-  if (L.placing) { const p = L.placing; p.g.position.set(player.pos.x + Math.sin(player.heading) * 1.6, 0, player.pos.z + Math.cos(player.heading) * 1.6); p.g.rotation.y = p.rot; }
+
   if (L.sitting) { player.pos.x = L.sitting.x; player.pos.z = L.sitting.z; player.ch.o.position.y = player.pos.y - 0.35; n.sommeil = Math.min(100, n.sommeil + dt * 0.6); }
   if (L.working) { const w = L.working; w.t -= dt; n.sommeil -= dt * 0.4; n.faim -= dt * 0.2; if (w.t <= 0) { L.working = null; document.getElementById('fade').style.display = 'none'; pay(w.payN, '💼 ' + w.label); } }
   // needs decay on the game clock (1 real hour = 24 game hours, gm = game minutes elapsed this frame):
@@ -4154,7 +4181,7 @@ function updateNeedsHud() {
 }
 function lifePrompt() {
   { const tp = taxiPrompt(); if (tp) return tp; }
-  if (L.placing) return 'R : tourner · E : poser · Échap : annuler';
+  if (L.placing) return '';
   if (L.sitting) return 'Assis (repos) · E : se lever';
   if (player.inCar && gatePrompt()) return gatePrompt();
   if (inside && inside.door.type === 'lobby' && lobbyPrompt()) return lobbyPrompt();
@@ -4193,7 +4220,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) {
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0 })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush(!!quiet === false);
 }
 function loadGame() {
@@ -7626,6 +7653,7 @@ function start() {
       } else if (auto === 'probe') { let x0 = +Q.get('x'), z0 = +Q.get('z'); { const qx = x0, qz = z0; let bd = 1e9; for (const p of PUTLOG) if (p[0] === 'Road_A_2') { const d = Math.hypot(p[1] - qx, p[3] - qz); if (d < bd) { bd = d; x0 = p[1]; z0 = p[3]; } } console.log('PROBEAT ' + x0.toFixed(1) + ',' + z0.toFixed(1)); } { const out = []; for (const [k, b] of buckets) if (b.name === 'Road_A_2') for (const m of b.mats) { const e = m.elements; if (Math.hypot(e[12] - x0, e[14] - z0) < 10) out.push(k + ' ' + Array.from(e).map(v => v.toFixed(2)).join(',')); } console.log('BMAT ' + out.length + ' ' + out.slice(0, 2).join(' | ')); const r = PUTREC.find((r, i) => PUTLOG[r.log] && PUTLOG[r.log][0] === 'Road_A_2' && Math.hypot(PUTLOG[r.log][1] - x0, PUTLOG[r.log][3] - z0) < 1); console.log('PREC ' + JSON.stringify(r)); } game.on = true; player.pos.set(x0, 0, z0); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } scene.updateMatrixWorld(true); { const L3 = LAZY.filter(L => L.items.some(it => Math.hypot(it.m.elements[12] - x0, it.m.elements[14] - z0) < 1))[0]; if (L3) console.log('PROBE3 sph ' + L3.sph.center.x.toFixed(0) + ',' + L3.sph.center.z.toFixed(0) + ' r' + L3.sph.radius.toFixed(0) + ' small=' + L3.small + ' QS.view=' + QS.view + ' detail=' + QS.detail + ' far=' + camera.far + ' inside=' + !!inside + ' freeCam=' + game.freeCam + ' ppos=' + player.pos.x.toFixed(0) + ',' + player.pos.z.toFixed(0)); } const rc = new THREE.Raycaster(new THREE.Vector3(x0, 50, z0), new THREE.Vector3(0, -1, 0)); const hits = rc.intersectObjects(scene.children, true).slice(0, 8).map(h => [h.object.name || h.object.type, (h.object.userData && h.object.userData.name) || '', h.point.y.toFixed(3), h.object.visible, h.instanceId]); console.log('PROBE ' + JSON.stringify(hits)); { let inB = 0, insts = 0; const v = new THREE.Vector3(x0, 0, z0); scene.traverse(o => { if (!o.isMesh) return; if (o.isInstancedMesh) { for (let i = 0; i < o.count; i++) { const m = new THREE.Matrix4(); o.getMatrixAt(i, m); const e = m.elements; if (Math.hypot(e[12] - x0, e[14] - z0) < 1) insts++; } return; } o.geometry.boundingBox || o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); if (b.containsPoint(v.set(x0, (b.min.y + b.max.y) / 2, z0))) inB++; }); const L2 = LAZY.filter(L => L.items.some(it => Math.hypot(it.m.elements[12] - x0, it.m.elements[14] - z0) < 1)); console.log('PROBE2 meshesCovering=' + inB + ' instAt=' + insts + ' lazyChunks=' + L2.length + ' built=' + L2.filter(L => L.me).length + ' visible=' + L2.filter(L => L.me && L.me.visible).length + ' inScene=' + L2.filter(L => L.me && L.me.parent).length); }
       } else if (auto === 'townh') { for (const T of TOWNS) { let mx = 0, at = null, cnt = 0, tot = 0; for (let x = T.x - T.h - 10; x <= T.x + T.h + 10; x += 2) for (let z = T.z - T.h - 10; z <= T.z + T.h + 10; z += 2) { const h = worldH(x, z); tot++; if (Math.abs(h) > 0.05) cnt++; if (Math.abs(h) > Math.abs(mx)) { mx = h; at = [x, z]; } } console.log('TOWNH ' + (T.key || T.name) + ' c=' + T.x + ',' + T.z + ' h=' + T.h + ' maxH=' + mx.toFixed(2) + ' at ' + at + ' nonflat=' + (100 * cnt / tot).toFixed(1) + '%'); } console.log('CITIES ' + JSON.stringify(WORLD.cities)); for (const [x, z] of [[-3174, -94], [-3000, 28], [-3100, 100], [-2900, -100]]) console.log('HPT ' + x + ',' + z + ' m=' + mountainH(x, z).toFixed(2) + ' L=' + levelAt(x, z) + ' f=' + flatF(x, z).toFixed(2) + ' w=' + worldH(x, z).toFixed(2) + ' d=' + desertW(x, z).toFixed(2));
       } else if (auto === 'lateair') { window.PENDING = (async () => { const before = Object.keys(proto).filter(n => n.startsWith('AP_')).length; await loadLateAirport(); const A = airfields[0]; console.log('LATEAIRTEST before=' + before + ' after=' + Object.keys(proto).filter(n => n.startsWith('AP_')).length + ' state=' + AP_STATE + ' planes=' + airfields.filter(a => a.plane).length + '/' + airfields.length); game.on = true; player.pos.set(A.pos.x, 0, A.pos.z); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); camera.position.set(A.pos.x + 160, 170, A.pos.z + 160); controls.target.set(A.pos.x, 0, A.pos.z - 40); controls.update(); for (let i = 0; i < 10; i++) { cullT = 0; cullCity(1); } })();
+      } else if (auto === 'decoshot') { window.PENDING = (async () => { game.on = true; M.money = 1e7; const b = doors.filter(d => d.type === 'appart' && !d.unit)[3]; const us = unitsOf(b); us.forEach(u => u.npc = false); acquire(us[0], true, true, 'principal'); await goUnit(us[0]); for (let i = 0; i < 10; i++) step(); give('F:I_Sofa_05'); startPlace('F:I_Sofa_05'); const r = inside.room; L.placing.pos.set(r.ox + 1.5, 0, r.oz + 1.2); decoCheck(); const bad = L.placing.ok; L.placing.pos.set(r.ox + r.w / 2, 0, r.oz + r.d / 2 - 1); L.placing.rot = Math.PI / 2; decoCheck(); for (let i = 0; i < 30; i++) step(); console.log('DECO firstOk=' + bad + ' centreOk=' + L.placing.ok + ' bar=' + (DECOM.el && DECOM.el.style.display)); })();
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));

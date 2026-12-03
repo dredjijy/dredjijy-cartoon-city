@@ -163,8 +163,8 @@
   @media(max-height:500px){.tb.dv{width:70px;height:70px;font-size:22px}#dGas,#dBrake{width:80px;height:80px;bottom:16px}#dBrake{right:112px}#dRev{bottom:108px;right:30px}#dExit{bottom:108px;right:118px}}
   .tb{position:fixed;z-index:31;width:62px;height:62px;border-radius:50%;border:3px solid #1d2740;background:#fff;box-shadow:0 4px 0 #1d2740;font-size:15px;font-weight:900;color:#1d2740;touch-action:none;-webkit-user-select:none}
   .tb.down{transform:translateY(3px);box-shadow:0 1px 0 #1d2740;background:#ffd54f}
-  #tE{right:24px;bottom:150px;width:78px;height:78px;background:#ffd54f;font-size:22px}
-  #tRun{right:112px;bottom:96px}#tJump{right:24px;bottom:240px}#tInv{right:112px;bottom:176px;font-size:22px}
+  #tE{right:104px;bottom:88px;width:78px;height:78px;background:#ffd54f;font-size:22px}
+  #tRun{right:32px;bottom:158px}#tJump{right:24px;bottom:240px}#tInv{right:112px;bottom:176px;font-size:22px}
   #tR{right:186px;bottom:96px;display:none}#tX{right:186px;bottom:176px;display:none}#tCam{right:24px;bottom:320px;width:50px;height:50px;font-size:20px}
   body.touch.phon #touchUI{display:none}
   body.touch #phOpen{right:8px;left:auto;bottom:auto;top:8px;width:46px;height:46px;font-size:22px}
@@ -188,7 +188,7 @@
   #rotate{display:none;position:fixed;inset:0;z-index:99;background:#1d2740;color:#fff;align-items:center;justify-content:center;text-align:center;font-size:20px;padding:20px}
   @media (orientation:portrait){body.touch #rotate{display:flex}}
   #tZin{right:24px;bottom:390px;width:44px;height:44px;font-size:20px}#tZout{right:76px;bottom:390px;width:44px;height:44px;font-size:20px}
-  @media(max-height:500px){.tb{width:52px;height:52px;font-size:13px}#tE{width:66px;height:66px;bottom:110px;right:18px}#tRun{right:96px;bottom:70px}#tJump{right:18px;bottom:186px}#tInv{right:96px;bottom:140px}#tCam{right:150px;bottom:186px}#tR{right:162px;bottom:70px}#tX{right:162px;bottom:140px}#tZin{right:18px;bottom:252px}#tZout{right:68px;bottom:252px}#hud #top{display:none}body.touch #needs{top:6px!important;right:62px!important;bottom:auto!important;transform:scale(.72);transform-origin:top right}body.touch #money{top:8px;right:194px;font-size:20px}#tZin{left:14px;right:auto;bottom:auto;top:120px}#tZout{left:66px;right:auto;bottom:auto;top:120px}#mission{max-width:38vw;font-size:11px;padding:6px 8px}}
+  @media(max-height:500px){.tb{width:52px;height:52px;font-size:13px}#tE{width:66px;height:66px;bottom:64px;right:90px}#tRun{right:24px;bottom:116px}#tJump{right:18px;bottom:186px}#tInv{right:96px;bottom:140px}#tCam{right:150px;bottom:186px}#tR{right:162px;bottom:70px}#tX{right:162px;bottom:140px}#tZin{right:18px;bottom:252px}#tZout{right:68px;bottom:252px}#hud #top{display:none}body.touch #needs{top:6px!important;right:62px!important;bottom:auto!important;transform:scale(.72);transform-origin:top right}body.touch #money{top:8px;right:194px;font-size:20px}#tZin{left:14px;right:auto;bottom:auto;top:120px}#tZout{left:66px;right:auto;bottom:auto;top:120px}#mission{max-width:38vw;font-size:11px;padding:6px 8px}}
   .kk{height:30px;vertical-align:middle;margin:1px}
   #account{margin:10px 0;padding:10px;border:2px solid #dbe4ef;border-radius:12px;font-size:13px}
   #account #accStatus{display:block;margin:4px 0;opacity:.8}
@@ -255,6 +255,37 @@
   @media(max-height:500px){#tZin{left:auto!important;right:250px!important;top:8px!important;bottom:auto!important}#tZout{left:auto!important;right:200px!important;top:8px!important;bottom:auto!important}#job{font-size:11px;padding:6px 10px}#job b{font-size:13px}}
   .ue img.machimg{width:110px;height:80px;object-fit:contain;vertical-align:middle;margin-right:8px}
   #menu button.mrow.mimg{grid-template-columns:58px minmax(0,1fr) auto}#menu .mrow.mimg .ri{width:58px;height:50px}#menu .mrow.mimg .ri img{width:54px;height:46px}
+
+/* ===== PC premium skin (mouse + large screen only; phone layout untouched) ===== */
+@media (hover:hover) and (pointer:fine) and (min-width:900px){
+:root{--glass:rgba(15,20,32,.72);--glass2:rgba(15,20,32,.86);--line:rgba(255,255,255,.10);--acc:#ffd54f;--acc2:#4ade80;--txt:#f3f5fa;--mut:#9aa4b8}
+body{font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif}
+#hudBtns button,#mission,#job,#needs,#prompt,#help,#minimap,#top .btn,#top button{backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3)}
+#hudBtns{left:18px;top:18px;gap:8px}
+#hudBtns button{width:46px;height:46px;border-radius:14px;background:var(--glass);border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.28);transition:transform .12s,background .12s}
+#hudBtns button:hover{transform:translateY(-2px);background:var(--glass2)}
+#top{left:126px;top:22px;gap:6px}
+#top .btn,#top button{background:var(--glass);color:var(--txt);border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:12px;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.22);opacity:.82;transition:opacity .12s,background .12s}
+#top .btn:hover,#top button:hover{opacity:1;background:var(--glass2)}
+#mission{left:18px;top:80px;background:var(--glass);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:16px;padding:14px 18px;box-shadow:0 12px 32px rgba(0,0,0,.3);font-size:14px;line-height:1.45;max-width:340px;color:var(--txt)}
+#mission b,#mission strong{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--acc)}
+#job{left:18px;top:190px;background:var(--glass)!important;border:1px solid var(--line);border-left:4px solid #ff7043;border-radius:16px;padding:14px 18px;box-shadow:0 12px 32px rgba(0,0,0,.3)}
+#minimap{right:18px;top:18px;width:230px;height:230px;border-radius:20px;border:1px solid rgba(255,255,255,.25);box-shadow:0 14px 36px rgba(0,0,0,.35),inset 0 0 0 3px rgba(255,255,255,.08)}
+#needs{right:18px;top:262px;width:230px;background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:14px 16px;gap:7px;box-shadow:0 12px 32px rgba(0,0,0,.3);font-size:13px;color:var(--txt)}
+#needs > div:first-child{font-size:22px}
+#prompt{bottom:110px;background:var(--glass2);border:1px solid rgba(255,213,79,.45);border-radius:14px;padding:12px 22px;font-size:15px;letter-spacing:.2px;text-shadow:none!important;box-shadow:0 10px 30px rgba(0,0,0,.35),0 0 0 4px rgba(255,213,79,.08)}
+#help{left:50%;transform:translateX(-50%);bottom:18px;background:var(--glass);color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:7px 18px;font-size:11.5px;max-width:none;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+#banner{font-size:38px;letter-spacing:-.5px;text-shadow:0 4px 24px rgba(0,0,0,.55),0 2px 0 rgba(0,0,0,.4)}
+#phOpen{right:18px;bottom:22px;width:58px;height:58px;border-radius:18px;border:1px solid rgba(255,255,255,.35);box-shadow:0 10px 26px rgba(0,0,0,.35);transition:transform .12s}
+#phOpen:hover{transform:translateY(-3px) rotate(-4deg)}
+#menu{border-radius:22px;padding:22px!important;box-shadow:0 30px 80px rgba(0,0,0,.45);border:1px solid rgba(0,0,0,.06)}
+#menu .btn{border-radius:12px;transition:transform .1s,box-shadow .1s,background .1s}
+#menu .btn:hover{transform:translateX(3px);box-shadow:0 6px 18px rgba(0,0,0,.12);background:#f6f8ff}
+#pause .card{border-radius:24px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+#pause .btn{border-radius:12px;transition:transform .1s}
+#pause .btn:hover{transform:translateY(-2px)}
+#fps{border-radius:10px}
+}
 </style>
 </head>
 <body class="menu">
@@ -367,6 +398,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261203y" defer></script>
+<script src="city.js?v=20261203z" defer></script>
 </body>
 </html>
