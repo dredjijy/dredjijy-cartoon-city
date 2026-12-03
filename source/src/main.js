@@ -347,8 +347,8 @@ function put(name, x, y, z, rot = 0, sc = 1, sy) {
   PUTLOG.push([name, x, y, z, rot, sc]); const rec = { log: PUTLOG.length - 1, key: null, idx: -1 }; PUTREC.push(rec);
   if (/^Basketball_Stand_/.test(name)) hoops.push({ x, z });
   if (/^Bench/.test(name) && y < 2.5) { const s = benchSeat(name, x, z, rot || 0); benchSpots.push({ x: s.x, z: s.z, y: s.y, rot: s.rot, used: false }); }
-  const key = name + '@' + Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK);
-  let b = buckets.get(key); if (!b) { b = { name, mats: [] }; buckets.set(key, b); }
+  const CK = put._inst ? 800 : CHUNK, key = name + '@' + Math.floor(x / CK) + ',' + Math.floor(z / CK) + (put._inst ? 'i' : '');
+  let b = buckets.get(key); if (!b) { b = { name, mats: [] }; buckets.set(key, b); } if (put._inst) b.inst = true;
   _q.setFromAxisAngle(_up, rot); _s.set(sc, sy ?? sc, sc); _p.set(x, y, z);
   b.mats.push(new THREE.Matrix4().compose(_p, _q, _s)); rec.key = key; rec.idx = b.mats.length - 1;
   if (y < 2.5 && PROP_COL.test(name)) propCollider(name, x, z, rot, sc);
@@ -490,7 +490,7 @@ function mergeStatic(items) { // items: [{ geo, m }] -> one indexed geometry (po
 function buildInstances() {
   let draws = 0; const keep = new Set(parkedSpots.map(s => s.h.key)), groups = new Map(), mw = new THREE.Matrix4(), tp = new THREE.Vector3();
   if (!Q.get('nomerge')) for (const [key, b] of buckets) {
-    if (b.mats.length === 0) continue; const parked = keep.has(key);
+    if (b.mats.length === 0 || b.inst) continue; const parked = keep.has(key);
     const cast = !/Tile|Road|Grass|Base_Basket|Court|Kerb|Pebles|ParkRoad/.test(b.name);
     const bs = proto[b.name].bb.getSize(tp), small = parked || /^StreetTile/.test(b.name) || (bs.y < 1.6 && Math.max(bs.x, bs.z) < 2.2 && !/Tile|Road|Kerb|ParkRoad|Grass/.test(b.name)); // paving tiles: the block slab under them looks the same from afar // detail props: drawn only near the player
     for (const part of proto[b.name].parts) for (const bm of b.mats) {
@@ -517,7 +517,7 @@ function buildInstances() {
       for (let i = 0; i < b.mats.length; i++) { _m.multiplyMatrices(b.mats[i], part.mtx); im.setMatrixAt(i, _m); }
       im.castShadow = !/Tile|Road|Grass|Base_Basket|Court|Kerb|Pebles|ParkRoad/.test(b.name);
       im.receiveShadow = true;
-      im.computeBoundingSphere();
+      im.computeBoundingSphere(); if (b.inst) { im.userData.small = /^(Grass|Flower|Flowers|D_Grass|D_Pebble|D_Bone|Bush)/.test(b.name); INSTC.push(im); }
       scene.add(im); draws++;
     }
   }
@@ -534,12 +534,13 @@ function buildInstances() {
   return draws;
 }
 // draw only what is inside the view radius (fog hides the edge)
-let cullT = 0;
+let cullT = 0; const INSTC = [];
 function cullCity(dt) {
   cullT -= dt; if (cullT > 0) return; cullT = 0.25;
   const R = QS.view || 1e9, cx = camera.position.x, cz = camera.position.z;
   for (const r of interiors) { const want = !!(inside && inside.room === r), g = r.group; if (!g) continue; if (want && !g.parent) scene.add(g); else if (!want && g.parent === scene) scene.remove(g); }
   const RS = QS.detail || 1e9;
+  for (const im of INSTC) { const s = im.boundingSphere; if (!s) continue; const d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; im.visible = d < (im.userData.small ? R * 0.6 : R * 1.6); }
   for (const me of CHUNKS) { const s = me.geometry.boundingSphere, d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; me.visible = d < (me.userData.small ? RS : R); }
   const R2 = (R * 0.8) ** 2; for (const c of cars) { const o = c.obj, want = (o.position.x - cx) ** 2 + (o.position.z - cz) ** 2 < R2; if (want && !o.parent) scene.add(o); else if (!want && o.parent === scene) scene.remove(o); }
 }
@@ -1004,35 +1005,36 @@ function blockMall(cx, cz, bi, bj) {
 // ================================================================ WORLD MAP (phase 8 · step 1: terrain, water, mountains, main roads, tolls)
 // Square map ±1500 m. Main city in the centre; Ville Nord / Ouest (desert) / Est / Portuaire (sea, south) around it.
 // Mountains close north, east and west; the sea is the natural limit to the south. Terrain = simple geometry (user approved), props from the packs.
-const WORLD = { R: 1500, play: 1330, seaZ: 1330, beachZ: 1230, desertX: -760, ringR: 560,
-  cities: { nord: [28, -1150], ouest: [-1150, 28], est: [1150, 28], port: [28, 1090] }, townN: 4, // town grids are aligned on the motorway (x or z = lineX(8) = 28)
-  lakes: [['Lac Nord', -380, -700, 130], ['Lac Ouest', -720, 420, 120], ['Lac Est', 760, 420, 130]],
+// 8 km x 8 km world (about 2 minutes of motorway between two cities): main city in the centre, the 4 towns 3 km away
+const WORLD = { R: 4300, play: 4000, seaZ: 3600, beachZ: 3450, desertX: -2000, ringR: 560,
+  cities: { nord: [28, -3000], ouest: [-3000, 28], est: [3000, 28], port: [28, 3200] }, townN: 4, // town grids are aligned on the motorway (x or z = lineX(8) = 28)
+  lakes: [['Lac Nord', -988, -1820, 208], ['Lac Ouest', -1700, 1092, 192], ['Lac Est', 1976, 1092, 208]],
   tolls: [],
   // GDD §12-14 / §21.3.1: zones between the cities. rect = [x0, z0, x1, z1]; road = access from a motorway exit (villages, farm) or a short drive from the outer road (quarries)
   villages: [
-    { n: 'Village des Pins', road: [[18, -880], [-330, -880]], station: true },
-    { n: 'Village du Lac', road: [[-700, 18], [-700, -340]], station: false },
-    { n: 'Village de la Plage', road: [[38, 850], [400, 850]], station: true },
-    { n: 'Village du Moulin', road: [[18, 700], [-380, 700]], station: false } ],
-  farm: { n: 'Valley Farm', rect: [680, -495, 880, -345], road: [[780, 18], [780, -345]] },
-  forests: [{ n: 'Forêt du Nord-Ouest', rect: [-690, -1140, -510, -1010], depot: [-600, -990] }, { n: 'Forêt du Nord', rect: [370, -840, 530, -700], depot: [450, -690] },
-    { n: 'Forêt de l’Est', rect: [1170, 300, 1275, 470], depot: [1162, 385] }, { n: 'Forêt du Sud', rect: [-600, 905, -440, 1040], depot: [-520, 1075] }],
-  // aerodromes (GDD §19.5: planes link the cities): runway strip along X, centre given
+    { n: 'Village des Pins', road: [[18, -2288], [-330, -2288]], station: true },
+    { n: 'Village du Lac', road: [[-1500, 18], [-1500, -340]], station: false },
+    { n: 'Village de la Plage', road: [[38, 2210], [400, 2210]], station: true },
+    { n: 'Village du Moulin', road: [[18, 1820], [-380, 1820]], station: false } ],
+  farm: { n: 'Valley Farm', rect: [1928, -1167, 2128, -1017], road: [[2028, 18], [2028, -1017]] },
+  forests: [{ n: 'Forêt du Nord-Ouest', rect: [-1713, -2905, -1407, -2685], depot: [-1560, -2665] }, { n: 'Forêt du Nord', rect: [1017, -2112, 1323, -1892], depot: [1170, -1872] },
+    { n: 'Forêt de l’Est', rect: [2397, 1340, 2703, 1560], depot: [2550, 1320] }, { n: 'Forêt du Sud', rect: [-1505, 2417, -1199, 2637], depot: [-1352, 2397] }],
   // the same airport (user airport pack) for every city: runway centre rx, rz; a = layout angle (0: runway along X, terminal to the south);
   // gate = point of the city road grid where its access road starts, via = access road to the entrance of the car park
   airports: [
     { c: 'Ville Principale', rx: 480, rz: -620, a: 0, gate: [420, -364], via: [[480, -364], [480, -452]] },
-    { c: 'Ville Nord', rx: 430, rz: -1110, a: 0, gate: [140, -1038], via: [[140, -930], [430, -930], [430, -942]] },
-    { c: 'Ville Ouest', rx: -1100, rz: -450, a: Math.PI / 2, gate: [-1038, -84], via: [[-1038, -120], [-920, -120], [-920, -450], [-932, -450]] },
-    { c: 'Ville Est', rx: 960, rz: 460, a: Math.PI / 2, gate: [1150, 140], via: [[1150, 460], [1128, 460]], road: [[1146, 460], [1128, 460]] },
-    { c: 'Ville Portuaire', rx: 430, rz: 640, a: 0, gate: [140, 978], via: [[140, 820], [430, 820], [430, 808]] }],
-  quarries: [{ n: 'Carrière de pierre', res: ['pierre', 'fer'], rect: [-1080, 280, -920, 440], road: [[-1146, 360], [-1080, 360]], ground: 0xbcaaa4 },
-    { n: 'Carrière de sable', res: ['sable', 'cuivre', 'argent'], rect: [-1080, 540, -920, 700], road: [[-1146, 620], [-1080, 620]], ground: 0xe3cc8f },
-    { n: 'Carrière d’argile', res: ['argile', 'or'], rect: [1080, -700, 1220, -540], road: [[958, -620], [1080, -620]], ground: 0xb07a52 }] };
+    { c: 'Ville Nord', rx: 430, rz: -2960, a: 0, gate: [140, -2888], via: [[140, -2780], [430, -2780], [430, -2792]] },
+    { c: 'Ville Ouest', rx: -2950, rz: -450, a: Math.PI / 2, gate: [-2888, -84], via: [[-2888, -120], [-2770, -120], [-2770, -450], [-2782, -450]] },
+    { c: 'Ville Est', rx: 2810, rz: 460, a: Math.PI / 2, gate: [3000, 140], via: [[3000, 460], [2978, 460]], road: [[2996, 460], [2978, 460]] },
+    { c: 'Ville Portuaire', rx: 430, rz: 2750, a: 0, gate: [140, 3088], via: [[140, 2930], [430, 2930], [430, 2918]] }],
+  quarries: [{ n: 'Carrière de pierre', res: ['pierre', 'fer'], rect: [-2680, 856, -2520, 1016], road: [[-2996, 936], [-2680, 936]], ground: 0xbcaaa4 },
+    { n: 'Carrière de sable', res: ['sable', 'cuivre', 'argent'], rect: [-2680, 1532, -2520, 1692], road: [[-2996, 1612], [-2680, 1612]], ground: 0xe3cc8f },
+    { n: 'Carrière d’argile', res: ['argile', 'or'], rect: [2680, -1692, 2820, -1532], road: [[2466, -1612], [2680, -1612]], ground: 0xb07a52 }],
+  outer: [[1976, -2990], [2990, 1976], [-2990, 2912], [-2990, -1976]] }; // corners of the outer road between neighbouring cities
 // every zone rectangle (villages: around the end of their road) for scenery, map and checks
 // ---- railway (user RailwayDepot pack, scale 2.5): freight loop along the outer edge of the map, past the industrial zones of the 4 towns
 const RWS = 2.5, RAIL = { pts: [], len: [], total: 0, train: [] };
-function railLoop() { const x0 = -1300, x1 = 1300, z0 = -1300, z1 = 1222, r = 90, P2 = [], arc = (cx, cz, a0) => { for (let k = 0; k <= 12; k++) { const a = a0 + k / 12 * Math.PI / 2; P2.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]); } };
+function railLoop() { const x0 = -3150, x1 = 3150, z0 = -3150, z1 = 3350, r = 140, P2 = [], arc = (cx, cz, a0) => { for (let k = 0; k <= 12; k++) { const a = a0 + k / 12 * Math.PI / 2; P2.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]); } };
   arc(x0 + r, z0 + r, Math.PI); arc(x1 - r, z0 + r, -Math.PI / 2); arc(x1 - r, z1 - r, 0); arc(x0 + r, z1 - r, Math.PI / 2); return P2; }
 function buildRailway() {
   const P2 = railLoop(), ballast = new THREE.MeshStandardMaterial({ color: 0x8b8178, roughness: 1 }); ribbon(P2, 7, ballast, 0.04, true); WORLD_ROADS.push({ pts: P2, closed: true, w: 9, rail: true });
@@ -1052,14 +1054,14 @@ function railStation(c, x, z, rot) { // freight station of an industrial zone: s
   { const [px, pz] = at(-30, 28); groundSign('🚆 Gare de marchandises · ' + c, '#4e342e', px, pz, rot, 0.09); }
 }
 function buildRailStations() { const H = WORLD.townN * P / 2, C = WORLD.cities;
-  railStation('Ville Nord', C.nord[0] + 28, -1300 + 0, 0); railStation('Ville Ouest', -1300, C.ouest[1] + 28, Math.PI / 2); railStation('Ville Est', 1300, C.est[1] - 28, -Math.PI / 2); railStation('Ville Portuaire', C.port[0] + 160, 1222, Math.PI);
+  railStation('Ville Nord', C.nord[0] + 28, -3150, 0); railStation('Ville Ouest', -3150, C.ouest[1] + 28, Math.PI / 2); railStation('Ville Est', 3150, C.est[1] - 28, -Math.PI / 2); railStation('Ville Portuaire', C.port[0] + 28, 3350, Math.PI);
   // the freight train: locomotive + 5 wagons (pack models), running round the loop
   const parts = ['RW_freight_train_01', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01'].filter(n => proto[n]);
   let off = 0; for (const n of parts) { const o = makeObject(n); o.scale.setScalar(RWS); scene.add(o); const len = (proto[n].bb.max.z - proto[n].bb.min.z) * RWS + 0.8; RAIL.train.push({ o, off: off + len / 2 }); off += len; }
   RAIL.s = 0;
 }
 function railAt(s) { const T = RAIL.total, P2 = RAIL.pts; s = ((s % T) + T) % T; let i = 0; while (i + 1 < P2.length && RAIL.len[i + 1] <= s) i++; const a = P2[i], b = P2[(i + 1) % P2.length], L = a.distanceTo(b), k = (s - RAIL.len[i]) / L; return { p: a.clone().lerp(b, k), rot: Math.atan2(b.x - a.x, b.z - a.z) }; }
-function updateTrain(dt) { if (!RAIL.train.length || !RAIL.total) return; RAIL.s += dt * 18; for (const c of RAIL.train) { const q = railAt(RAIL.s - c.off); c.o.position.set(q.p.x, 0.32, q.p.z); c.o.rotation.y = q.rot; } }
+function updateTrain(dt) { if (!RAIL.train.length || !RAIL.total) return; RAIL.s += dt * 25; for (const c of RAIL.train) { const q = railAt(RAIL.s - c.off); c.o.position.set(q.p.x, 0.32, q.p.z); c.o.rotation.y = q.rot; } }
 const RWY = 135; // one pack runway piece once scaled
 const AP_TILES = 4; // runway = 4 pack pieces = 540 m
 const apW = (A, u, w) => [A.rx + u * Math.cos(A.a) + w * Math.sin(A.a), A.rz - u * Math.sin(A.a) + w * Math.cos(A.a)]; // airport layout (u along the runway, w toward the terminal) -> world
@@ -1071,7 +1073,7 @@ function worldZones() { const W = WORLD, z = [];
   z.push({ k: 'farm', n: W.farm.n, rect: W.farm.rect }); for (const f of W.forests) z.push({ k: 'forest', n: f.n, rect: f.rect, f }); for (const q of W.quarries) z.push({ k: 'quarry', n: q.n, rect: q.rect, q });
   return z; }
 // ---- terrain: value noise, relief (hills / dunes) flattened around roads, towns and zones, desert blend
-const TERRAIN = { ready: false, cell: 10, n: 0, o: -1700, F: null };
+const TERRAIN = { ready: false, cell: 12.5, n: 0, o: -4600, size: 9200, F: null, tiles: [], TS: 400 };
 function hash2(i, j) { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
 function vnoise(x, z) { const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
   const a = hash2(i, j), b = hash2(i + 1, j), c = hash2(i, j + 1), d = hash2(i + 1, j + 1); return (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1; }
@@ -1080,19 +1082,66 @@ const smooth = (e0, e1, v) => { const k = Math.max(0, Math.min(1, (v - e0) / (e1
 const desertW = (x, z) => smooth(WORLD.desertX + 80 + fbm(z / 320, 3.7) * 150, WORLD.desertX - 90 + fbm(z / 320, 3.7) * 150, x - fbm(x / 70, z / 70) * 35); // 1 = desert, soft irregular border
 const flatF = (x, z) => { const T = TERRAIN; if (!T.F) return 0; const gx = (x - T.o) / T.cell, gz = (z - T.o) / T.cell, i = Math.max(0, Math.min(T.n - 2, Math.floor(gx))), j = Math.max(0, Math.min(T.n - 2, Math.floor(gz))), fx = Math.max(0, Math.min(1, gx - i)), fz = Math.max(0, Math.min(1, gz - j)), F = T.F, n = T.n;
   return (F[j * n + i] * (1 - fx) + F[j * n + i + 1] * fx) * (1 - fz) + (F[(j + 1) * n + i] * (1 - fx) + F[(j + 1) * n + i + 1] * fx) * fz; };
-function reliefH(x, z) { const dw = desertW(x, z), hills = Math.max(0, fbm(x / 260, z / 260) + 0.25) * 8, dunes = Math.pow(1 - Math.abs(vnoise(x / 95 + 40, z / 140 - 7)), 2.2) * 9 + vnoise(x / 28, z / 28) * 0.8 + 1; return hills * (1 - dw) + dunes * dw; }
+// biomes: desert (west), coast (south band), plains around the cities, forested hills everywhere else
+const coastW = (x, z) => smooth(WORLD.beachZ - 900 + fbm(x / 400, 9) * 200, WORLD.beachZ - 450, z);
+const plainW = (x, z) => { let m = smooth(HALF + 950, HALF + 500, Math.max(Math.abs(x), Math.abs(z))); for (const [cx, cz] of Object.values(WORLD.cities)) m = Math.max(m, smooth(1000, 520, Math.hypot(x - cx, z - cz) + fbm(x / 300, z / 300) * 150)); return m; };
+const terrace = (b, step, sharp) => { const q = b / step, i = Math.floor(q); return (i + smooth(1 - sharp, 1, q - i)) * step; };
+function biomeW(x, z) { const d = desertW(x, z), c = coastW(x, z) * (1 - d), p = plainW(x, z) * (1 - d) * (1 - c * 0.5); return { d, c, p, f: Math.max(0, 1 - d - c - p) }; }
+function reliefH(x, z) { const B = biomeW(x, z);
+  const plain = terrace(Math.max(0, fbm(x / 330, z / 330) + 0.3) * 11, 3.5, 0.35);
+  const forest = terrace(Math.max(0, fbm(x / 420 + 3, z / 420 - 5) * 0.8 + vnoise(x / 150, z / 150) * 0.35 + 0.35) * 46, 6.5, 0.18);
+  const dunes = Math.pow(1 - Math.abs(vnoise(x / 110 + 40, z / 160 - 7)), 2.2) * 11 + vnoise(x / 30, z / 30) * 0.9 + 1, mesa = fbm(x / 260 - 20, z / 260 + 6) > 0.35 ? terrace((fbm(x / 260 - 20, z / 260 + 6) - 0.35) * 90, 8, 0.12) : 0;
+  const cliffs = terrace(Math.max(0, fbm(x / 300 + 11, z / 300) + 0.45) * 30, 6, 0.15) * smooth(WORLD.beachZ - 20, WORLD.beachZ - 160, z); // coastal cliffs dropping to the beach
+  return plain * B.p + forest * B.f + (dunes + mesa) * B.d + cliffs * B.c; }
 const treeD = (x, z) => fbm(x / 230 + 5, z / 230 - 3) + fbm(x / 70 - 2, z / 70 + 9) * 0.25 - (fbm(x / 55 + 70, z / 55) > 0.5 ? 0.6 : 0); // woods density (with clearings)
 function worldH(x, z) { const m = mountainH(x, z); if (m > 0) return m; const f = flatF(x, z); return f > 0.001 ? f * reliefH(x, z) : 0; }
 function buildFlatGrid(feats) { // feats: segments [ax,az,bx,bz,halfwidth] and boxes [x0,z0,x1,z1]: ground kept flat on them, smooth rise from 10 m to 80 m away
-  const T = TERRAIN, c = T.cell, n = T.n = Math.ceil(3400 / c) + 1, D = new Float32Array(n * n).fill(1e9), M = 90;
+  const T = TERRAIN, c = T.cell, n = T.n = Math.ceil(T.size / c) + 1, D = new Float32Array(n * n).fill(1e9), M = 160;
   const span = (a, b) => [Math.max(0, Math.floor((a - M - T.o) / c)), Math.min(n - 1, Math.ceil((b + M - T.o) / c))];
   for (const s of feats.seg) { const [ax, az, bx, bz, hw] = s, [i0, i1] = span(Math.min(ax, bx), Math.max(ax, bx)), [j0, j1] = span(Math.min(az, bz), Math.max(az, bz)), vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = T.o + i * c, z = T.o + j * c, k = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2)), d = Math.hypot(x - ax - vx * k, z - az - vz * k) - hw; if (d < D[j * n + i]) D[j * n + i] = d; } }
   for (const [x0, z0, x1, z1] of feats.box) { const [i0, i1] = span(x0, x1), [j0, j1] = span(z0, z1);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = T.o + i * c, z = T.o + j * c, d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)); if (d < D[j * n + i]) D[j * n + i] = d; } }
-  T.F = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const z = T.o + Math.floor(k / n) * c; T.F[k] = z > WORLD.beachZ - 80 ? 0 : smooth(10, 80, D[k]); }
+  T.F = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const z = T.o + Math.floor(k / n) * c; T.F[k] = z > WORLD.beachZ - 15 ? 0 : smooth(12, 150, D[k]); }
   T.ready = true;
 }
+// ---- terrain tiles (400 m): low-poly flat shading, coarse mesh everywhere, a fine mesh only near the camera
+let terrainMat = null;
+function terrainColor(x, z, h, slope, c, out) {
+  const B = biomeW(x, z), v = fbm(x / 160, z / 160);
+  if (z > WORLD.beachZ - 15 && mountainH(x, z) <= 0) { out.setHex(0xf3dfa6); return 0; }
+  if (slope > 0.55 && h > 1.2) { const band = Math.floor(h / 2.2) % 3; out.setHex(B.d > 0.5 ? [0xc98b55, 0xb7774a, 0xd9a06a][band] : [0x9a9088, 0x857b72, 0xaaa199][band]); return 0; } // cliff faces: rock strata
+  if (h > 60) { out.setHex(0x8a8278).lerp(c.snow, Math.max(0, (h - 150) / 60)); return 0; }
+  out.copy(c.g).lerp(v > 0 ? c.gl : c.gd, Math.min(1, Math.abs(v) * 1.5)).lerp(c.fd, B.f * 0.55).lerp(c.pl, B.p * 0.35).lerp(c.dry, smooth(0.05, 0.6, B.d) * (1 - smooth(0.6, 0.95, B.d)) * 0.9);
+  if (B.c > 0.3) out.lerp(c.coast, (B.c - 0.3) * 0.5);
+  return smooth(0.35, 0.85, B.d + fbm(x / 45, z / 45) * 0.12); // sand texture weight
+}
+function terrainTile(x0, z0, size, cells) {
+  const geo = new THREE.PlaneGeometry(size, size, cells, cells); geo.rotateX(-Math.PI / 2); geo.translate(x0 + size / 2, 0, z0 + size / 2);
+  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), sand = new Float32Array(pos.count), o = new THREE.Color(), d = size / cells;
+  const C = terrainTile.C || (terrainTile.C = { g: new THREE.Color(0x79c64b), gd: new THREE.Color(0x5ea83c), gl: new THREE.Color(0x96d25c), dry: new THREE.Color(0xb9bf63), fd: new THREE.Color(0x4f9a36), pl: new THREE.Color(0x9fd665), coast: new THREE.Color(0xa8d27a), snow: new THREE.Color(0xf4f4f4) });
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), h = worldH(x, z), m = mountainH(x, z); pos.setY(i, m > 0 ? m : h > 0.01 ? h - 0.02 : -0.08);
+    const slope = (Math.abs(worldH(x + d, z) - h) + Math.abs(worldH(x, z + d) - h)) / d; sand[i] = terrainColor(x, z, m > 0 ? m : h, slope, C, o); col[i * 3] = o.r; col[i * 3 + 1] = o.g; col[i * 3 + 2] = o.b; }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('sandW', new THREE.BufferAttribute(sand, 1)); geo.computeVertexNormals();
+  const me = new THREE.Mesh(geo, terrainMat); me.receiveShadow = true; me.userData.terrain = 1; me.userData.dyn = 1; me.matrixAutoUpdate = false; me.updateMatrix(); return me;
+}
+function buildTerrainTiles() {
+  const tx = texLoader.load(BASE + 'tex/sand_desert.png'); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace;
+  terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+  terrainMat.onBeforeCompile = (sh) => { sh.uniforms.sandMap = { value: tx };
+    sh.vertexShader = 'attribute float sandW;\nvarying float vSandW;\nvarying vec2 vSandUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSandW = sandW; vSandUv = (modelMatrix * vec4(position, 1.0)).xz / 12.0;');
+    sh.fragmentShader = 'uniform sampler2D sandMap;\nvarying float vSandW;\nvarying vec2 vSandUv;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, texture2D(sandMap, vSandUv).rgb, vSandW);'); };
+  const T = TERRAIN, n = Math.ceil(T.size / T.TS);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x0 = T.o + i * T.TS, z0 = T.o + j * T.TS; if (z0 > WORLD.seaZ + 300) continue; const lo = terrainTile(x0, z0, T.TS, 20); scene.add(lo); T.tiles.push({ x0, z0, lo, hi: null, cx: x0 + T.TS / 2, cz: z0 + T.TS / 2 }); }
+}
+let terrT = 0;
+function updateTerrainLOD(dt) { // fine 8 m mesh for the tiles around the camera (built on demand, a few per frame), coarse 20 m mesh elsewhere
+  terrT -= dt; if (terrT > 0) return; terrT = 0.2; const T = TERRAIN, cx = camera.position.x, cz = camera.position.z, near = Math.max(500, (QS.view || 400) * 1.2); let built = 0;
+  for (const tl of T.tiles) { const d = Math.max(Math.abs(cx - tl.cx), Math.abs(cz - tl.cz)) - T.TS / 2;
+    if (d < near) { if (!tl.hi && built < 2) { tl.hi = terrainTile(tl.x0, tl.z0, T.TS, 50); scene.add(tl.hi); built++; } if (tl.hi) { tl.hi.visible = true; tl.lo.visible = false; } }
+    else { tl.lo.visible = true; if (tl.hi) { if (d > near + 600) { scene.remove(tl.hi); tl.hi.geometry.dispose(); tl.hi = null; } else tl.hi.visible = false; } } }
+}
+function cliffBlock(ax, az, bx, bz) { const d = Math.hypot(bx - ax, bz - az); if (d < 1e-4 || (Math.abs(bx) < HALF + 10 && Math.abs(bz) < HALF + 10)) return false; return (worldH(bx, bz) - worldH(ax, az)) / d > 1.1; } // cliff faces cannot be climbed (on foot or by car)
 const mountainH = (x, z) => { // height of the border mountains (0 inside the playable square, none on the sea side)
   const W = WORLD, d = Math.max(-z - W.play, Math.abs(x) - W.play); if (z > W.beachZ - 40 && Math.abs(x) < W.play) return 0;
   if (d <= 0) return 0; const n = Math.sin(x * 0.013) * Math.cos(z * 0.011) * 0.5 + Math.sin(x * 0.031 + z * 0.027) * 0.3 + 0.8;
@@ -1346,13 +1395,13 @@ function buildTowns() {
   buildTown('est', 'Ville Est', C.est[0], C.est[1], 'E'); buildTown('port', 'Ville Portuaire', C.port[0], C.port[1], 'S');
 }
 function buildWorld() {
-  const W = WORLD, S = 3400, seg = 170;
+  const W = WORLD, S = 9200;
   // sea (south) and lakes, river from Lac Nord to the sea
   const water = new THREE.MeshStandardMaterial({ color: 0x2f8fd8, roughness: 0.25, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(S, 900), water); sea.rotation.x = -Math.PI / 2; sea.position.set(0, 0.02, W.seaZ + 450); scene.add(sea);
   for (const [, x, z, r] of W.lakes) { const l = new THREE.Mesh(new THREE.CircleGeometry(r, 48), water); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.16, z); l.scale.set(1, 0.75, 1); scene.add(l);
     const sh = new THREE.Mesh(new THREE.CircleGeometry(r + 6, 48), new THREE.MeshStandardMaterial({ color: 0xe9d9a8, roughness: 1 })); sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.1, z); sh.material.polygonOffset = true; sh.material.polygonOffsetFactor = -2; sh.material.polygonOffsetUnits = -2; sh.scale.set(1, 0.75, 1); scene.add(sh); }
-  W.river = curve([[-380, -600], [-520, -380], [-470, -80], [-600, 200], [-660, 330], [-560, 700], [-330, 980], [-170, W.seaZ + 40]], 10); ribbon(W.river, 16, water, 0.05);
+  W.river = curve([[-988, -1660], [-1250, -1000], [-1220, -200], [-1400, 520], [-1600, 900], [-1500, 1290], [-1456, 1820], [-858, 2548], [-442, W.seaZ + 40]], 10); ribbon(W.river, 16, water, 0.05);
   // main roads: ring around the central city with 4 exits (roundabouts) and 4 axes to the cities, outer road through the villages
   const R0 = W.ringR, ring = []; for (let i = 0; i < 96; i++) { const a = i / 96 * Math.PI * 2; ring.push([Math.cos(a) * R0, Math.sin(a) * R0]); } road(ring, true);
   const ax = lineX(8); // city avenue continuing outside
@@ -1365,10 +1414,10 @@ function buildWorld() {
   for (const A of W.airports) road(A.road || [A.gate, ...A.via]);
   for (const v of W.villages) road(v.road); road(W.farm.road); for (const q of W.quarries) road(q.road);
   // outer road linking neighbouring cities (through the villages): few long straight sections, it only meets the cities
-  road([[C.nord[0] + TH, C.nord[1]], [760, -1150], [C.est[0], C.est[1] - TH]]);
-  road([[C.est[0], C.est[1] + TH], [1150, 760], [C.port[0] + TH, C.port[1]]]);
-  road([[C.port[0] - TH, C.port[1]], [-1150, 1120], [C.ouest[0], C.ouest[1] + TH]]);
-  road([[C.ouest[0], C.ouest[1] - TH], [-1150, -760], [C.nord[0] - TH, C.nord[1]]]);
+  road([[C.nord[0] + TH, C.nord[1]], W.outer[0], [C.est[0], C.est[1] - TH]]);
+  road([[C.est[0], C.est[1] + TH], W.outer[1], [C.port[0] + TH, C.port[1]]]);
+  road([[C.port[0] - TH, C.port[1]], W.outer[2], [C.ouest[0], C.ouest[1] + TH]]);
+  road([[C.ouest[0], C.ouest[1] - TH], W.outer[3], [C.nord[0] - TH, C.nord[1]]]);
   // tolls just outside the ring on the 4 axes (barrier + kiosk from the city pack)
   for (const [x, z, dx, dz] of [[ax, -R0 - 60, 0, -1], [ax, R0 + 60, 0, 1], [-R0 - 60, ax, -1, 0], [R0 + 60, ax, 1, 0]]) {
     const lot = { x, z, toll: true, label: 'Péage' }; W.tolls.push(lot); const rot = dz ? Math.PI / 2 : 0, px = dz ? 1 : 0, pz = dz ? 0 : 1;
@@ -1385,26 +1434,13 @@ function buildWorld() {
     box.push([-HALF - 12, -HALF - 12, HALF + 12, HALF + 12]); for (const c2 of Object.values(C)) box.push([c2[0] - 125, c2[1] - 125, c2[0] + 125, c2[1] + 125]);
     for (const T of W.tolls) box.push([T.x - 20, T.z - 20, T.x + 20, T.z + 20]);
     buildFlatGrid({ seg, box }); }
-  // terrain mesh (10 m cells): relief + colours (grass shades, dry transition, sand blended with the desert-pack texture in the shader)
-  { const S = 3400, seg = 340, geo = new THREE.PlaneGeometry(S, S, seg, seg); geo.rotateX(-Math.PI / 2); const pos = geo.attributes.position, col = [], sandA = [];
-    const cG = new THREE.Color(0x79c64b), cGd = new THREE.Color(0x5ea83c), cGl = new THREE.Color(0x96d25c), cDry = new THREE.Color(0xb9bf63), cB = new THREE.Color(0xf3dfa6), cR = new THREE.Color(0x8a8278), cSnow = new THREE.Color(0xf4f4f4), cDR = new THREE.Color(0xc08a52), c = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), m = mountainH(x, z), h = worldH(x, z); pos.setY(i, m > 0 ? m : h > 0.01 ? h - 0.02 : -0.08); /* a bit lower where flat: no shimmering under zone grounds */ const dw = desertW(x, z);
-      if (m > 2) { c.copy(dw > 0.5 ? cDR : cR).lerp(cSnow, dw > 0.5 ? 0 : Math.max(0, (m - 150) / 60)); sandA.push(0); }
-      else if (z > W.beachZ) { c.copy(cB); sandA.push(0); }
-      else { const v = fbm(x / 140, z / 140), td = treeD(x, z); c.copy(cG).lerp(v > 0 ? cGl : cGd, Math.min(1, Math.abs(v) * 1.6)).lerp(cGd, Math.min(0.7, td * 1.2)).lerp(cDry, smooth(0.05, 0.6, dw) * (1 - smooth(0.6, 0.95, dw)) * 0.9);
-        sandA.push(smooth(0.35, 0.85, dw + fbm(x / 45, z / 45) * 0.12)); }
-      col.push(c.r, c.g, c.b); }
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('sandW', new THREE.Float32BufferAttribute(sandA, 1)); geo.computeVertexNormals();
-    const tx = texLoader.load(BASE + 'tex/sand_desert.png'); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-    mat.onBeforeCompile = (sh) => { sh.uniforms.sandMap = { value: tx };
-      sh.vertexShader = 'attribute float sandW;\nvarying float vSandW;\nvarying vec2 vSandUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSandW = sandW; vSandUv = position.xz / 12.0;');
-      sh.fragmentShader = 'uniform sampler2D sandMap;\nvarying float vSandW;\nvarying vec2 vSandUv;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, texture2D(sandMap, vSandUv).rgb, vSandW);'); };
-    const g = new THREE.Mesh(geo, mat); g.receiveShadow = true; g.userData.terrain = 1; g.userData.dyn = 1; scene.add(g); }
+  buildTerrainTiles();
   const nearRoad = (x, z, m) => WORLD_ROADS.some(r => { const P = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let i = 0; i + 1 < P.length; i++) { const [ax2, az2] = P[i], [bx, bz] = P[i + 1], vx = bx - ax2, vz = bz - az2, t2 = Math.max(0, Math.min(1, ((x - ax2) * vx + (z - az2) * vz) / (vx * vx + vz * vz))); if (Math.hypot(x - ax2 - vx * t2, z - az2 - vz * t2) < r.w / 2 + m) return true; } return false; });
   W.nearRoad = nearRoad;
-  const free = (x, z) => Math.abs(x) > HALF + 30 || Math.abs(z) > HALF + 30 ? !nearRoad(x, z, 8) && z < W.beachZ - 30 && !W.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 15) && !Object.values(C).some(([cx2, cz2]) => Math.hypot(x - cx2, z - cz2) < 170) && !ZRS.some(([a, b, c, d]) => x > a - 15 && x < c + 15 && z > b - 15 && z < d + 15) && !W.river.some(([rx, rz]) => Math.hypot(x - rx, z - rz) < 16) : false;
-  const ZRS = worldZones().filter(z => z.k !== 'forest').map(z => z.rect);
+  // fast tests: the flat grid already knows the distance to every road, town and zone; cliffs are skipped
+  const steep = (x, z) => { const h = worldH(x, z); return Math.abs(worldH(x + 3, z) - h) + Math.abs(worldH(x, z + 3) - h) > 2.4; };
+  const free = (x, z) => (Math.abs(x) > HALF + 30 || Math.abs(z) > HALF + 30) && z < W.beachZ - 30 && flatF(x, z) > 0.12 && !W.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 15) && !steep(x, z);
+  W.freeScatter = free;
   const has = n => proto[n] ? n : proto[n + '_'] ? n + '_' : null, fam = (p) => Array.from({ length: 8 }, (_, i) => has(p + (i + 1))).filter(Boolean), ex = (a) => a.filter(n => proto[n]);
   const TREES = ['Tree_A_', 'Tree_B_', 'Tree_C_', 'Tree_D_', 'Tree_E_', 'Tree_F_'].flatMap(p => fam(p)), BIG = ex(['N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC']), CONIF = ex(['N_Conifer_Tree_2_DH']);
   const UNDER = ex(['Bush_1_A_1', 'Bush_1_A_2', 'Bush_1_A_3', 'Bush_1_B_1', 'Bush_1_B_2', 'Bush_1_B_3', 'Bush_1_C_1', 'Bush_1_C_2', 'Bush_1_C_3', 'Bush_2_A_1', 'Bush_2_A_2', 'Bush_2_B_1', 'Bush_2_B_2']);
@@ -1413,30 +1449,32 @@ function buildWorld() {
   const ROCKS = ex(['RockFormation_1', 'RockFormation_2', 'RockFormation_3', 'N_Rock_10_1_A', 'N_Rock_11_1_A', 'N_Rock_12_2_A', 'N_Rock_14_1_A', 'Rock_1_A', 'Rock_2_A', 'Rock_3_A']);
   const DC = Object.keys(proto).filter(n => /^D_Cactus/.test(n)), DCb = DC.filter(n => /_[12]/.test(n)), DCs = DC.filter(n => !/_[12]/.test(n)), DR = Object.keys(proto).filter(n => /^D_Rock/.test(n)), DSm = Object.keys(proto).filter(n => /^D_(Bone|Pebble)/.test(n)), DG = Object.keys(proto).filter(n => /^D_Grass_[LMS]/.test(n));
   const jit = (gx, gz, s, k) => [gx + (hash2(gx * 7 + k, gz * 13) - 0.5) * s * 0.9, gz + (hash2(gx * 11, gz * 5 + k) - 0.5) * s * 0.9];
-  let cnt = { tree: 0, under: 0, flow: 0, rock: 0, cactus: 0, dsm: 0, dg: 0 };
-  // countryside: woods follow a density field (dense cores, open clearings, isolated trees), undergrowth at the edges, flower meadows, rock clusters
-  for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 9) for (let gx = -W.play + 20; gx < W.play - 20; gx += 9) {
-    const [x, z] = jit(gx, gz, 9, 1), dw = desertW(x, z); if (dw > 0.55) continue; const td = treeD(x, z), r = hash2(gx * 3 + 1, gz * 3 + 7);
-    const pT = smooth(0.06, 0.42, td) * 0.95 * (1 - dw * 1.6) + 0.015; // isolated trees everywhere, woods where td is high
-    if (r < pT && free(x, z)) { const north = smooth(-850, -1150, z), L = hash2(Math.floor(x / 160), Math.floor(z / 160)) < 0.25 + north * 0.6 && CONIF.length ? CONIF : (hash2(gx, gz) < 0.08 && BIG.length ? BIG : TREES);
-      put(pick(L), x, 0, z, rr(0, 6.28), (L === CONIF ? 1.3 : 1.15) + td * 1.4 + rr(-0.15, 0.35)); cnt.tree++; continue; }
-    if (r < pT + smooth(0.05, 0.3, td) * 0.35 * (1 - smooth(0.45, 0.7, td)) && free(x, z)) { put(pick(hash2(gx, gz + 3) < 0.6 ? UNDER : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.8)); cnt.under++; continue; }
-    if (fbm(x / 90 + 11, z / 90 - 4) > 0.35 && td < 0.15 && r < 0.45 && free(x, z)) { put(pick(hash2(gx + 5, gz) < 0.65 ? FLOW : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.6)); cnt.flow++; continue; }
-    if (dw > 0.15 && dw < 0.55 && r < 0.12 && DG.length && free(x, z)) { put(pick(DG), x, 0, z, rr(0, 6.28), rr(1.2, 2)); cnt.dg++; continue; } // dry transition
-    if (td > 0.45 && r > 0.985 && LOGS.length && free(x, z)) put(pick(LOGS), x, 0, z, rr(0, 6.28), rr(1.2, 1.7));
+  const cnt = { tree: 0, under: 0, flow: 0, rock: 0, cactus: 0, dsm: 0, dg: 0 }; put._inst = 1; // countryside props: instanced per 400 m cell, drawn only near the camera
+  // vegetation by biome: forested hills (dense woods, clearings), plains (scattered trees, meadows), coast (wind-blown trees, bushes), desert (cacti)
+  for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 11) for (let gx = -W.play + 20; gx < W.play - 20; gx += 11) {
+    const [x, z] = jit(gx, gz, 11, 1), r = hash2(gx * 3 + 1, gz * 3 + 7); if (r > 0.75 && r < 0.985) continue; // most cells stay empty: quick exit
+    const B = biomeW(x, z); if (B.d > 0.55) continue; const td = treeD(x, z);
+    const pT = B.f * (smooth(-0.25, 0.25, td) * 0.45) + B.p * (smooth(0.15, 0.5, td) * 0.35 + 0.02) + B.c * 0.05;
+    if (r < pT) { if (!free(x, z)) continue; const north = smooth(-2000, -3000, z), L = (hash2(Math.floor(x / 220), Math.floor(z / 220)) < 0.3 + north * 0.5 + B.f * 0.15) && CONIF.length ? CONIF : (hash2(gx, gz) < 0.06 && BIG.length ? BIG : TREES);
+      put(pick(L), x, 0, z, rr(0, 6.28), (L === CONIF ? 1.35 : 1.15) + Math.max(0, td) * 1.2 + rr(-0.15, 0.4)); cnt.tree++; continue; }
+    if (r < pT + 0.07 * (B.f * 0.8 + B.c + B.p * 0.5)) { if (!free(x, z)) continue; put(pick(hash2(gx, gz + 3) < 0.55 ? UNDER : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.8)); cnt.under++; continue; }
+    if (r < 0.75 && B.p > 0.4 && fbm(x / 90 + 11, z / 90 - 4) > 0.3) { if (!free(x, z)) continue; put(pick(hash2(gx + 5, gz) < 0.65 ? FLOW : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.6)); cnt.flow++; continue; }
+    if (r >= 0.985 && B.d > 0.15 && DG.length) { if (!free(x, z)) continue; put(pick(DG), x, 0, z, rr(0, 6.28), rr(1.2, 2)); cnt.dg++; continue; }
+    if (r >= 0.993 && td > 0.3 && LOGS.length && free(x, z)) put(pick(LOGS), x, 0, z, rr(0, 6.28), rr(1.2, 1.7));
   }
-  for (let gz = -W.play + 40; gz < W.beachZ - 50; gz += 60) for (let gx = -W.play + 40; gx < W.play - 40; gx += 60) { // rock clusters (desert pack rocks in the desert, nature rocks elsewhere)
-    const [cx2, cz2] = jit(gx, gz, 60, 3); if (fbm(cx2 / 170 - 8, cz2 / 170 + 2) < 0.32) continue; const dw = desertW(cx2, cz2), L = dw > 0.5 && DR.length ? DR : ROCKS, n = 2 + Math.floor(hash2(gx, gz) * 5);
-    for (let k = 0; k < n; k++) { const x = cx2 + rr(-9, 9), z = cz2 + rr(-9, 9); if (!free(x, z) && !(dw > 0.5 && desertOk(x, z))) continue; const nm = pick(L); put(nm, x, 0, z, rr(0, 6.28), /Rock_(1|10)$|Formation_2/.test(nm) ? rr(0.5, 0.9) : k === 0 ? rr(1.6, 2.6) : rr(0.8, 1.6)); cnt.rock++; } }
-  function desertOk(x, z) { return !(Math.abs(z - lineX(8)) < 16 || Math.hypot(x - C.ouest[0], z - C.ouest[1]) < 175 || nearRoad(x, z, 8) || ZR.some(([a, b, c, d]) => x > a - 12 && x < c + 12 && z > b - 12 && z < d + 12) || z > W.beachZ - 30); }
-  // desert: cactus colonies (big in the middle, small around), bones / pebbles in the hollows, open dune fields between
-  for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 8) for (let gx = -W.play + 20; gx < W.desertX + 160; gx += 8) {
-    const [x, z] = jit(gx, gz, 8, 5), dw = desertW(x, z); if (dw < 0.45) continue; const col = fbm(x / 110 + 30, z / 110 - 12), r = hash2(gx * 5 + 2, gz * 3 + 9);
-    if (col > 0.12 && r < smooth(0.12, 0.5, col) * 0.6 * dw && desertOk(x, z)) { const big = col > 0.4 && r < 0.12; put(pick(big && DCb.length ? DCb : DCs.length ? DCs : DC), x, 0, z, rr(0, 6.28), big ? rr(1.8, 2.8) : rr(1.1, 1.9)); cnt.cactus++; continue; }
-    if (r > 0.986 && r <= 0.992 && DR.length && desertOk(x, z) && reliefH(x, z) > 6) { put(pick(DR), x, 0, z, rr(0, 6.28), rr(0.8, 1.6)); cnt.rock++; continue; } // rocks on the dune crests
-    if (r > 0.992 && DSm.length && desertOk(x, z) && reliefH(x, z) < 4) { put(pick(DSm), x, 0, z, rr(0, 6.28), rr(1.2, 2)); cnt.dsm++; }
-    else if (r > 0.975 && r <= 0.992 && DG.length && desertOk(x, z)) { put(pick(DG), x, 0, z, rr(0, 6.28), rr(1, 1.6)); cnt.dg++; }
+  // rock clusters at the foot of the cliffs and in the plains (desert-pack rocks in the desert)
+  for (let gz = -W.play + 40; gz < W.beachZ - 50; gz += 70) for (let gx = -W.play + 40; gx < W.play - 40; gx += 70) {
+    const [cx2, cz2] = jit(gx, gz, 70, 3); if (fbm(cx2 / 170 - 8, cz2 / 170 + 2) < 0.28) continue; const B = biomeW(cx2, cz2), L = B.d > 0.5 && DR.length ? DR : ROCKS, n = 2 + Math.floor(hash2(gx, gz) * 5);
+    for (let k = 0; k < n; k++) { const x = cx2 + rr(-10, 10), z = cz2 + rr(-10, 10); if (!free(x, z)) continue; const nm = pick(L); put(nm, x, 0, z, rr(0, 6.28), /Rock_(1|10)$|Formation_2/.test(nm) ? rr(0.5, 0.9) : k === 0 ? rr(1.8, 3) : rr(0.8, 1.6)); cnt.rock++; } }
+  // desert: cactus colonies, rocks on the crests, bones / pebbles in the hollows
+  for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 9) for (let gx = -W.play + 20; gx < W.desertX + 250; gx += 9) {
+    const [x, z] = jit(gx, gz, 9, 5), r = hash2(gx * 5 + 2, gz * 3 + 9); if (r > 0.3 && r < 0.97) continue; const dw = desertW(x, z); if (dw < 0.45) continue; const col = fbm(x / 110 + 30, z / 110 - 12);
+    if (r <= 0.3 && col > 0.12 && r < smooth(0.12, 0.5, col) * 0.5 * dw) { if (!free(x, z)) continue; const big = col > 0.4 && r < 0.1; put(pick(big && DCb.length ? DCb : DCs.length ? DCs : DC), x, 0, z, rr(0, 6.28), big ? rr(1.8, 2.8) : rr(1.1, 1.9)); cnt.cactus++; continue; }
+    if (r >= 0.985 && DR.length && free(x, z)) { put(pick(DR), x, 0, z, rr(0, 6.28), rr(0.8, 1.6)); cnt.rock++; }
+    else if (r >= 0.977 && DSm.length && free(x, z)) { put(pick(DSm), x, 0, z, rr(0, 6.28), rr(1.2, 2)); cnt.dsm++; }
+    else if (r >= 0.97 && DG.length && free(x, z)) { put(pick(DG), x, 0, z, rr(0, 6.28), rr(1, 1.6)); cnt.dg++; }
   }
+  put._inst = 0;
   // boats moored on the lakes
   if (proto.I_Boat) for (const [, lx, lz, lr] of W.lakes) for (let i = 0; i < 2; i++) { const a = rr(0, 6.28); put('I_Boat', lx + Math.cos(a) * lr * 0.8, 0.16, lz + Math.sin(a) * lr * 0.75 * 0.8, a, 2); }
   console.log('SCEN ' + JSON.stringify(cnt));
@@ -2039,7 +2077,7 @@ function updatePlayerCar(dt) {
   const steer = -s * Math.min(1, Math.abs(car.speed) / 5) * (car.speed >= 0 ? 1 : -1);
   o.rotation.y += steer * 1.8 * dt * (1 - Math.min(0.5, Math.abs(car.speed) / 60));
   const h = o.rotation.y, fx = -Math.sin(h), fz = -Math.cos(h);
-  o.position.x += fx * car.speed * dt; o.position.z += fz * car.speed * dt; { const px = o.position.x, pz = o.position.z; worldClamp(o.position); if (px !== o.position.x || pz !== o.position.z) car.speed *= 0.3; } // mountains / sea: map limit
+  { const ox = o.position.x, oz = o.position.z; o.position.x += fx * car.speed * dt; o.position.z += fz * car.speed * dt; if (cliffBlock(ox, oz, o.position.x, o.position.z)) { o.position.x = ox; o.position.z = oz; car.speed = 0; } } { const px = o.position.x, pz = o.position.z; worldClamp(o.position); if (px !== o.position.x || pz !== o.position.z) car.speed *= 0.3; } // mountains / sea: map limit
   // collisions: two circles along the car
   let hit = false;
   for (const k of [1.25, -1.25]) {
@@ -2069,6 +2107,7 @@ function updatePlayerCar(dt) {
   }
 }
 function updatePlayerFoot(dt) {
+  const _px = player.pos.x, _pz = player.pos.z; // for the cliff test
   const { f, s } = axis();
   const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const fwdx = -Math.sin(cam.yaw), fwdz = -Math.cos(cam.yaw);
@@ -2084,6 +2123,7 @@ function updatePlayerFoot(dt) {
     let d = target - player.heading; d = Math.atan2(Math.sin(d), Math.cos(d)); player.heading += d * Math.min(1, dt * 12);
   }
   collide(player.pos, 0.38);
+  if (!inside && cliffBlock(_px, _pz, player.pos.x, player.pos.z)) { player.pos.x = _px; player.pos.z = _pz; }
   for (const c of cars.concat(parkedPlayerCars)) {
     const dx = player.pos.x - c.obj.position.x, dz = player.pos.z - c.obj.position.z, d = Math.hypot(dx, dz);
     if (d < 1.7 && d > 0.01) { player.pos.x += dx / d * (1.7 - d); player.pos.z += dz / d * (1.7 - d); }
@@ -6362,7 +6402,7 @@ function frame() {
   if (game.on) updatePhone(dt);
   if (!game.on || game.freeCam) controls.update();
   updateCars(dt); updatePeds(dt); updateSmoke(dt); updateFlyers(dt, t);
-  animLOD(dt); cullCity(dt);
+  animLOD(dt); cullCity(dt); updateTerrainLOD(dt);
   if (!SHOT) { shFrame++; renderer.shadowMap.autoUpdate = false; if (shFrame % QS.shEvery === 0) renderer.shadowMap.needsUpdate = true; adaptQuality(dt); }
   updateRiders(); updateWheels(dt); updateActors(dt); if (game.on) updatePedLife(dt);
   updateShadowCam();
@@ -6700,7 +6740,7 @@ function start() {
         console.log('RESM cap=' + cap + ' trips=' + trips + ' done=' + !L.resM + ' paid=' + (L.bank - bank0) + ' res=' + ECO.itemName(o.res) + ' dest=' + o.dest + ' gateOpenWithMission=' + acc);
       } else if (auto === 'world') {
         setFreeCam(true); const v = Q.get('v') || 'top'; if (v === 'top') { camera.position.set(0, 2600, 900); controls.target.set(0, 0, 0); } else { const [x, y, z, tx, tz] = v.split(',').map(Number); camera.position.set(x, y, z); controls.target.set(tx, 0, tz); }
-        camera.far = 8000; camera.updateProjectionMatrix(); scene.fog.near = 5000; scene.fog.far = 9000; controls.update(); QS.view = 1e9; QS.detail = 1e9; cullT = 0; cullCity(1);
+        camera.far = 8000; camera.updateProjectionMatrix(); scene.fog.near = 5000; scene.fog.far = 9000; controls.update(); QS.view = 1e9; QS.detail = 1e9; cullT = 0; cullCity(1); { const sv = QS.view; QS.view = 900; for (let k = 0; k < 40; k++) { terrT = 0; updateTerrainLOD(1); } QS.view = sv; }
       } else if (auto === 'utilnet') {
         const d = doors.find(d => d.type === 'appart' && !d.service); setHome(d, true); L.bank = 100; L.eau = L.elec = false; game.on = true; togglePhone(true); phoneGo('internet');
         const r = []; utilToggle('eau'); r.push('eau=' + L.eau + ' bank=' + L.bank); utilToggle('elec'); r.push('elec=' + L.elec + ' bank=' + L.bank); utilToggle('eau'); r.push('eauResil=' + !L.eau); utilToggle('eau'); phoneRender(); console.log('UTILNET ' + r.join(' '));
