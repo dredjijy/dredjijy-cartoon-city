@@ -379,7 +379,10 @@ function put(name, x, y, z, rot = 0, sc = 1, sy) {
   if (y < 2.5 && /^Bench_\d_[A-E](_1)?$/.test(name)) { const s = benchSeat(name, x, z, rot || 0); benches.push({ x: s.x, z: s.z, rot: s.rot, y: s.y }); }
   return { key, idx: b.mats.length - 1 };
 }
+const HIDDEN = new Set(); // hidden merged instances, re-applied when a streamed chunk is (re)built
+function zeroRange(me, vo, vc) { const p = me.geometry.attributes.position; for (let i = vo; i < vo + vc; i++) p.setXYZ(i, 0, -50, 0); p.needsUpdate = true; }
 function hideInstance(h) {
+  HIDDEN.add(h.key + '#' + h.idx); if (h.key + '#' + h.idx in LAZYHK) return;
   const r = MRANGE[h.key + '#' + h.idx]; if (r) { for (const [me, vo, vc] of r) { const p = me.geometry.attributes.position; for (let i = vo; i < vo + vc; i++) p.setXYZ(i, 0, -50, 0); p.needsUpdate = true; } return; }
   const b = buckets.get(h.key); if (!b || !b.meshes) return;
   _m.makeScale(0, 0, 0);
@@ -492,7 +495,7 @@ function clearDoorways() {
 }
 // ---- static city merged per 112 m chunk and per material: a handful of draw calls per chunk instead of one per model,
 // chunks beyond the view radius are not drawn at all (the city is streamed around the player)
-const CHUNKS = [], MRANGE = {}; const MCH = 112;
+const CHUNKS = [], MRANGE = {}, LAZYHK = {}; const MCH = 112;
 const LAZY = [], LAZY_ON = !Q.get('nolazy') && (QUAL === 'bas' || QUAL === 'moyen'); let lazyMem = 0;
 let lazyAt = null;
 function updateLazy(cx, cz, R, RS) { // build at most 3 chunks per pass, nearest first; after a jump (spawn, door, taxi, flight) everything in view at once
@@ -501,7 +504,7 @@ function updateLazy(cx, cz, R, RS) { // build at most 3 chunks per pass, nearest
     if (d < lim + 40) { if (!L.me) want.push([d, L]); else L.me.visible = d < lim; }
     else if (L.me && d > lim + 160) { scene.remove(L.me); L.me.geometry.dispose(); lazyMem -= L.n; L.me = null; } else if (L.me) L.me.visible = false; }
   want.sort((a, b) => a[0] - b[0]);
-  for (const [d, L] of want) { if (built >= ((WORLD_READY || window.LIVELOD) ? (jump ? 1e9 : 3) : 1e9) && d > 0 && !(jump && d < near0)) break; if (jump && (WORLD_READY || window.LIVELOD) && d >= near0 && built >= 3) break; /* after a jump: what is next to the player at once, the rest progressively */ const g = mergeStatic(L.items); const me = new THREE.Mesh(g, L.mat); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); me.visible = d < (L.small ? RS : R); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; built++; } }
+  for (const [d, L] of want) { if (built >= ((WORLD_READY || window.LIVELOD) ? (jump ? 1e9 : 3) : 1e9) && d > 0 && !(jump && d < near0)) break; if (jump && (WORLD_READY || window.LIVELOD) && d >= near0 && built >= 3) break; /* after a jump: what is next to the player at once, the rest progressively */ const g = mergeStatic(L.items); const me = new THREE.Mesh(g, L.mat); for (const it of L.items) if (it.hk && HIDDEN.has(it.hk)) zeroRange(me, it.vo, it.vc); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); me.visible = d < (L.small ? RS : R); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; built++; } }
 function mergeStatic(items) { // items: [{ geo, m }] -> one indexed geometry (position, normal, uv)
   let nv = 0, ni = 0; for (const it of items) { nv += it.geo.attributes.position.count; ni += it.geo.index ? it.geo.index.count : it.geo.attributes.position.count; }
   const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
@@ -538,7 +541,7 @@ function buildInstances() {
     for (let s = 0; s < g.items.length;) { // keep each merged mesh under ~1M vertices
       let nv = 0, e = s; while (e < g.items.length && nv < 1e6) { nv += g.items[e].geo.attributes.position.count; e++; }
       const sl = g.items.slice(s, e); if (QUAL === 'bas') g.cast = false;
-      if (LAZY_ON && !sl.some(it => it.hk)) { // streamed chunk: only its bounds now, the geometry when the camera comes near
+      if (LAZY_ON) { for (const it of sl) if (it.hk) LAZYHK[it.hk] = 1; // streamed chunk: only its bounds now, the geometry when the camera comes near
         const bb = new THREE.Box3(), v3 = new THREE.Vector3(); for (const it of sl) { it.geo.boundingBox || it.geo.computeBoundingBox(); bb.union(it.geo.boundingBox.clone().applyMatrix4(it.m)); }
         const sp = bb.getBoundingSphere(new THREE.Sphere()); LAZY.push({ items: sl, mat: g.mat, cast: g.cast, small: g.small, sph: sp, me: null }); s = e; continue; }
       const me = new THREE.Mesh(mergeStatic(sl), g.mat); if (g.small) { me.userData.small = 1; }
@@ -569,6 +572,9 @@ function buildInstances() {
   }
   console.log('MERGED chunks=' + CHUNKS.length + ' instanced=' + (draws - CHUNKS.length));
   { let v = 0, inst = 0, ib = 0; const seen = new Set(); scene.traverse(o => { if (!o.isMesh) return; const g = o.geometry; if (!seen.has(g)) { seen.add(g); v += g.attributes.position.count; } if (o.isInstancedMesh) { inst += o.count; ib += o.count * 64; } }); { const by = new Map(); const s2 = new Set(); scene.traverse(o => { if (!o.isMesh || s2.has(o.geometry)) return; s2.add(o.geometry); const k = o.isInstancedMesh ? 'inst' : CHUNKS.includes(o) ? 'chunk' : o.isSkinnedMesh ? 'skin' : 'other'; by.set(k, (by.get(k) || 0) + o.geometry.attributes.position.count); }); console.log('MEMBY ' + [...by].map(([k, v]) => k + '=' + (v / 1e6).toFixed(2) + 'M').join(' ')); const tl = TERRAIN.tiles || []; let tv = 0; for (const x of tl) { if (x.lo) tv += x.lo.geometry.attributes.position.count; if (x.hi) tv += x.hi.geometry.attributes.position.count; } console.log('MEMTERR ' + (tv / 1e6).toFixed(2) + 'M tiles=' + tl.length); const big = CHUNKS.map(c => [c.geometry.attributes.position.count, c.material.name || c.material.type]).sort((a, b) => b[0] - a[0]).slice(0, 8); console.log('MEMBIG ' + JSON.stringify(big)); }
+  { const by = {}, seen2 = new Set(); scene.traverse(o => { if (!o.isMesh || seen2.has(o.geometry)) return; seen2.add(o.geometry); let p = o; while (p.parent && p.parent !== scene && !p.userData.name) p = p.parent; const k = (p.userData.name || o.name || '?').replace(/_[A-Z]?\d*$/, '').slice(0, 22); by[k] = (by[k] || 0) + o.geometry.attributes.position.count; }); console.log('MEMTOP ' + Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => k + ':' + (v / 1e3).toFixed(0) + 'k').join(' ')); }
+  { const pv = {}; const vc = n => { if (pv[n] !== undefined) return pv[n]; let c = 0; const P = proto[n]; if (P && P.parts) for (const q of P.parts) c += (q.geo || q.geometry) ? (q.geo || q.geometry).attributes.position.count : 0; return pv[n] = c; }; const by = {}, cnt = {}; for (const r of PUTLOG) { const k = String(r[0]).replace(/_[A-Z]?\d*$/, '').replace(/_[A-Z]$/, ''); by[k] = (by[k] || 0) + vc(r[0]); cnt[k] = (cnt[k] || 0) + 1; } console.log('PUTTOP ' + Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 30).map(([k, v]) => k + ':' + (v / 1e3).toFixed(0) + 'k/' + cnt[k]).join(' ')); }
+  { const cat = {}, seen3 = new Set(), chunkSet = new Set(CHUNKS.map(m => m.geometry)); scene.traverse(o => { if (!o.isMesh || seen3.has(o.geometry)) return; seen3.add(o.geometry); const k = chunkSet.has(o.geometry) ? 'chunk' : o.isInstancedMesh ? 'inst' : o.isSkinnedMesh ? 'skin' : 'other'; cat[k] = (cat[k] || 0) + o.geometry.attributes.position.count; }); console.log('MEMCAT ' + JSON.stringify(Object.fromEntries(Object.entries(cat).map(([k, v]) => [k, (v / 1e6).toFixed(2) + 'M'])))); }
   console.log('MEMSTAT uniqueVerts=' + (v / 1e6).toFixed(2) + 'M (~' + (v * 32 / 1e6).toFixed(0) + ' MB) instances=' + inst + ' (' + (ib / 1e6).toFixed(0) + ' MB) geos=' + seen.size); }
   { const CS = 400, map = new Map(); for (const o of INSTC.concat(CHUNKS)) { if (o.parent !== scene) continue; const s = o.isInstancedMesh ? o.boundingSphere : (o.geometry.boundingSphere || (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere)); if (!s) continue;
       const k = Math.floor(s.center.x / CS) + ',' + Math.floor(s.center.z / CS); let c = map.get(k); if (!c) { c = { g: new THREE.Group(), x: (Math.floor(s.center.x / CS) + 0.5) * CS, z: (Math.floor(s.center.z / CS) + 0.5) * CS, reach: 0, m: [] }; c.g.matrixAutoUpdate = false; map.set(k, c); scene.add(c.g); }
@@ -6968,7 +6974,7 @@ function start() {
         window.MSTATE = { boarded: ok && !!player.onBus, money: M.money, line: player.onBus && player.onBus.line, prompt: busPrompt() };
       } else if (auto === 'busstop') {
         const st = busStops.find(s => s.line === 1) ; const o = OUT[st.edge]; player.pos.set(st.pos.x - o[0] * 4, SW, st.pos.z - o[1] * 4); cam.yaw = Math.atan2(-o[0] + o[1] * 0.8, -o[1] - o[0] * 0.8); cam.dist = 10; cam.pitch = 0.3;
-        for (let i = 0; i < 4; i++) step();
+        for (let i = 0; i < 4; i++) step(); console.log('LAZYMEM ' + (lazyMem / 1e6).toFixed(2) + 'M verts built=' + LAZY.filter(L => L.me).length + '/' + LAZY.length);
       } else if (auto === 'parking') {
         { const nm = Object.keys(names).find(n => new RegExp(Q.get('veh') || '^Car_').test(n)); const o = makeObject(nm); scene.add(o); player.inCar = { obj: o, speed: 0 }; player.ch.o.visible = false; }
         window.MSTATE = { inCar: !!player.inCar, parked: parkedSpots.length };
