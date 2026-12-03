@@ -618,7 +618,16 @@ function updateGrass(dt) {
     for (const im of list) { _m.multiplyMatrices(M, im.userData.mtx); im.setMatrixAt(im.count++, _m); } }
   for (const im of GRASS.ims) im.instanceMatrix.needsUpdate = true;
 }
+// inside a building the whole city is taken out of the scene graph (interiors are built at x > 5200): three.js then neither
+// walks, updates nor culls the tens of thousands of street objects every frame — that was most of the frame time on phones indoors
+const CITY_OFF = []; 
+function cityDetach(off) {
+  if (off && !CITY_OFF.length) { for (const o of scene.children.slice()) { if (o.isLight || o === player.ch?.o || o.isCamera || (o.target && o.isObject3D && o.isLight)) continue; let x;
+      if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); x = o.boundingSphere ? o.boundingSphere.center.x : 0; } else if (o.isMesh && o.geometry) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); x = o.geometry.boundingSphere.center.x + o.position.x; } else x = o.position.x;
+      if (x < 5100 && !o.userData.keepIn) { CITY_OFF.push(o); scene.remove(o); } } }
+  else if (!off && CITY_OFF.length) { for (const o of CITY_OFF) scene.add(o); CITY_OFF.length = 0; } }
 function cullCity(dt) {
+  cityDetach(!!inside && (!SHOT || !!Q.get('detach')));
   cullT -= dt; if (cullT > 0) return; cullT = 0.25;
   const R = QS.view || 1e9, cx = camera.position.x, cz = camera.position.z;
   for (const r of interiors) { const want = !!(inside && inside.room === r), g = r.group; if (!g) continue; if (want && !g.parent) scene.add(g); else if (!want && g.parent === scene) scene.remove(g); }
@@ -5001,7 +5010,7 @@ function drawMissionsOnMap(c, k) {
 }
 
 // ---------------------------------------------------------------- loop / post
-let composer, gtao, useAO = !Q.has('noao') && (SHOT || QS.ao);
+let composer, gtao, useAO = !Q.has('noao') && (SHOT || (QS.ao && !MOBILE));
 function setupPost() {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -6251,11 +6260,11 @@ function animLOD(dt) {
 }
 const FPS = { t: 0, n: 0, low: 0, done: false };
 // dynamic resolution: the render scale follows the frame rate (sharp whenever the device can, never lowers lighting or models)
-const DYN = { js: 0, rd: 0, t: 0, n: 0, s: 0, max: Math.min(devicePixelRatio || 1, MOBILE ? 1.25 : 2), min: MOBILE ? 0.5 : 0.7, fps: 0, ms: 0, worst: 0 };
+const DYN = { js: 0, rd: 0, t: 0, n: 0, s: 0, max: Math.min(devicePixelRatio || 1, MOBILE ? 1.25 : 2), min: MOBILE ? 1 : 0.7, /* phones: never below 1 (it looked pixelated and did not help: the cost is on the CPU) */ fps: 0, ms: 0, worst: 0 };
 function dynRes(dt) {
   DYN.t += dt; DYN.n++; DYN.worst = Math.max(DYN.worst, dt);
   if (DYN.t < 1) return; const fps = DYN.n / DYN.t; DYN.fps = fps; DYN.ms = DYN.t / DYN.n * 1000; DYN.t = 0; DYN.n = 0;
-  const mode = localStorage.getItem('cc_res') || 'auto'; if (!DYN.s) DYN.s = MOBILE ? 0.85 : Math.min(DYN.max, QS.dpr);
+  const mode = localStorage.getItem('cc_res') || 'auto'; if (!DYN.s) DYN.s = MOBILE ? Math.min(devicePixelRatio || 1, 1.25) : Math.min(DYN.max, QS.dpr);
   let s = DYN.s;
   if (mode === 'auto') { const lo = MOBILE ? 28 : 50, hi = MOBILE ? 50 : 58; if (fps < lo) s = Math.max(DYN.min, s - (fps < lo * 0.7 ? 0.15 : 0.08)); else if (fps > hi && s < DYN.max) s = Math.min(DYN.max, s + 0.05); }
   else s = Math.min(DYN.max, +mode * (devicePixelRatio || 1));
@@ -6274,7 +6283,7 @@ function adaptQuality(dt) {
 function applyQuality(q, auto) {
   QUAL = q; QS = QSET[q]; if (!auto) { try { localStorage.setItem('cc_quality', q); } catch (e) {} }
   renderer.setPixelRatio(Math.min(devicePixelRatio, QS.dpr)); renderer.setSize(innerWidth, innerHeight);
-  useAO = QS.ao; camera.far = QS.far; camera.updateProjectionMatrix(); if (scene.fog) { scene.fog.near = QS.fog[0]; scene.fog.far = QS.fog[1]; }
+  useAO = QS.ao && !MOBILE; camera.far = QS.far; camera.updateProjectionMatrix(); if (scene.fog) { scene.fog.near = QS.fog[0]; scene.fog.far = QS.fog[1]; }
   renderer.shadowMap.enabled = QS.shadow > 0 && !MOBILE; sun.castShadow = QS.shadow > 0 && !MOBILE; if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } if (QS.shadow) sun.shadow.mapSize.set(QS.shadow, QS.shadow);
   scene.traverse(o => { if (o.material) [].concat(o.material).forEach(mm => mm.needsUpdate = true); });
   lampLights.forEach((l, i) => { l.visible = i < QS.lights; });
@@ -6370,6 +6379,7 @@ function buildHotelRoom() { // suite 12.5 x 10 m: bedroom (back left), hall with
   // bathroom
   iface('I_Toilet_01', 11.2, 0.55, 0, 1); iface(pickExisting(['I_InteractiveSink_01', 'I_InteractiveSink_02', 'R_Sink_A']), 12.0, 1.9, -1, 0); if (proto.I_Mirror_01) iput('I_Mirror_01', 12.4, 1.9, -Math.PI / 2, 1.3, false);
   if (proto.I_Towel_01) iput('I_Towel_01', 11.9, 0.1, 0, 1.0, false);
+  if (proto.I_Shower_01) iface('I_Shower_01', 11.75, 4.0, -1, 0); else if (proto.I_Bath) iface('I_Bath', 11.6, 4.0, -1, 0); // shower in the back corner of the bathroom
   // living room: TV against the west wall, sofa facing it; plants in the corners away from the entrance
   iface('I_RoomTable_01', 0.55, 7.5, 1, 0); iface('I_TV', 0.55, 7.5, 1, 0, topOf('I_RoomTable_01'), false);
   iface(pickExisting(['I_Sofa_06', 'I_Sofa_04']), 3.6, 7.5, -1, 0);
@@ -7694,6 +7704,7 @@ function start() {
       } else if (auto === 'doorblock') { const DS = doors.filter(d => !d.unit && d.out); const by = {}; let n = 0; for (const L of PUTLOG) { if (!DOOR_BLOCK.test(L[0]) || L[2] > 3) continue; const pts = propPoints(L[0], L[1], L[3], L[4]); for (const d of DS) if (pts.some(([px, pz]) => doorFrontHit(d, px, pz))) { n++; const k = L[0].replace(/_[A-Z]?\d*$/, ''); by[k] = (by[k] || 0) + 1; break; } } console.log('DOORBLOCK remaining=' + n + ' doors=' + DS.length + ' ' + JSON.stringify(by));
       } else if (auto === 'preload') { window.PENDING = (async () => { const t0 = performance.now(); while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; console.log('PRELOADT ' + ((performance.now() - t0) / 1000).toFixed(1) + 's'); })();
       } else if (auto === 'hurt') { game.on = true; const o = { tiers: [15, 30, 70, 120, 160].map(crashHurt) }; L.needs.sante = 100; L.boostUntil = gameNow() + 360; L.needs.sante = 200; step(); o.boostCap = Math.round(L.needs.sante); L.boostUntil = 0; step(); o.afterBoost = Math.round(L.needs.sante); console.log('HURT ' + JSON.stringify(o));
+      } else if (auto === 'detach') { window.PENDING = (async () => { game.on = true; const n0 = scene.children.length; const d = doors.find(x => x.service === 'pharmacie'); await enterDoor(d); for (let i = 0; i < 5; i++) { step(); cullCity(0.3); } const n1 = scene.children.length; let objs = 0; scene.traverse(() => objs++); exitInterior(true); await new Promise(r => setTimeout(r, 1500)); for (let i = 0; i < 5; i++) { step(); cullCity(0.3); } console.log('DETACH before=' + n0 + ' inside=' + n1 + ' insideObjs=' + objs + ' after=' + scene.children.length + ' inside?' + !!inside); })();
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
