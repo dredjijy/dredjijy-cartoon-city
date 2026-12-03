@@ -359,12 +359,11 @@ function sFoot(name, x, z, rot, sc) { if (SPOLE.test(name)) return [x - 0.3, z -
 function sHits(f) { const out = []; const a = Math.floor(f[0] / 6) - 1, b = Math.floor(f[2] / 6) + 1, c = Math.floor(f[1] / 6) - 1, d = Math.floor(f[3] / 6) + 1; for (let i = a; i <= b; i++) for (let j = c; j <= d; j++) for (const e of SREG.get(i + ',' + j) || []) if (!e.gone && Math.min(f[2], e.f[2]) - Math.max(f[0], e.f[0]) > 0.05 && Math.min(f[3], e.f[3]) - Math.max(f[1], e.f[1]) > 0.05) out.push(e); return out; }
 function put(name, x, y, z, rot = 0, sc = 1, sy) {
   if (!proto[name]) { console.warn('missing', name); return; }
-  let sfoot = null;
-  if (SPROP.test(name) && (y === 0 || y < 3) && Math.abs(x) < HALF + 2 && Math.abs(z) < HALF + 2 && !put._raw) { sfoot = sFoot(name, x, z, rot, sc); const hit = sHits(sfoot);
+  let sfoot = null; if (!put._raw) name = variantOf(name, x, z); /* footprint of the variant actually placed */
+  if (SPROP.test(name) && (y === 0 || y < 3) && Math.abs(x) < HALF + 14 && Math.abs(z) < HALF + 14 && !put._raw) { sfoot = sFoot(name, x, z, rot, sc); const hit = sHits(sfoot);
     if (hit.length) { if (SPOLE.test(name) && hit.every(e => !SPOLE.test(e.n))) { for (const e of hit) { e.gone = true; if (e.h) hideInstance(e.h); } } else { put.skipped = (put.skipped || 0) + 1; return; } } }
   if (y === 0 && TERRAIN.ready) y = worldH(x, z); // countryside props sit on the relief (0 wherever the ground is kept flat)
   if (/^(Tree|Bush|Bench)/.test(name) && y < 2.5 && NOGREEN.some(r => x > r[0] && x < r[2] && z > r[1] && z < r[3])) return; // fenced truck yards stay clear
-  if (!put._raw) name = variantOf(name, x, z);
   if (name === 'Parkomat') parkomats.push({ x, z });
   PUTLOG.push([name, x, y, z, rot, sc]); const rec = { log: PUTLOG.length - 1, key: null, idx: -1 }; PUTREC.push(rec);
   if (/^Basketball_Stand_/.test(name)) hoops.push({ x, z });
@@ -803,7 +802,7 @@ function roofProps(x0, z0, f, nm, rot) {
       y = hit.point.y;
     }
     put(pn, px, y, pz, (rr(0, 4) | 0) * 1.57); ROOFSTAT.ok++;
-    if (/^Chimney/.test(pn) && chance(0.35)) { const v = new THREE.Vector3(px, y + proto[pn].bb.max.y + 0.2, pz); v.small = true; smokers.push(v); } // smoke only out of a real chimney
+    if (/^Chimney/.test(pn) && chance(0.12)) { const v = new THREE.Vector3(px, y + proto[pn].bb.max.y + 0.2, pz); v.small = true; smokers.push(v); } // smoke only out of a real chimney
   }
 }
 
@@ -1947,8 +1946,8 @@ function updateSmoke(dt) {
   puffs.forEach((p, i) => {
     p.age += dt; if (p.age > p.life) { p.age -= p.life; p.dx = rr(-0.4, 0.4); p.dz = rr(-0.4, 0.4); }
     const k = p.age / p.life;
-    const sc = (0.9 + k * 3.2) * (k > 0.85 ? (1 - k) / 0.15 : 1) * (p.s.small ? 0.35 : 1);
-    const g = p.s.small ? 0.35 : 1; _p.set(p.s.x + (p.dx * k * 6 + k * 5) * g, p.s.y + k * 10 * g, p.s.z + p.dz * k * 6 * g);
+    const sc = (0.9 + k * 3.2) * (k > 0.85 ? (1 - k) / 0.15 : 1) * (p.s.small ? 0.16 : 1);
+    const g = p.s.small ? 0.25 : 1; _p.set(p.s.x + (p.dx * k * 6 + k * 5) * g, p.s.y + k * 10 * g, p.s.z + p.dz * k * 6 * g);
     _s.setScalar(Math.max(0.01, sc));
     _q.identity();
     _m.compose(_p, _q, _s); smokeMesh.setMatrixAt(i, _m);
@@ -7515,6 +7514,12 @@ function start() {
       } else if (auto === 'bsize') { const out = []; for (const n of Object.keys(proto).filter(n => /^Building_\d+(_\d+)?_A$/.test(n)).sort()) { const f = footprint(n, 0); out.push(n + ':' + (f.maxx - f.minx).toFixed(0) + 'x' + (f.maxz - f.minz).toFixed(0) + 'h' + proto[n].bb.max.y.toFixed(0)); } for (let i = 0; i < out.length; i += 8) console.log('BSZ ' + out.slice(i, i + 8).join(' '));
       } else if (auto === 'names') { const re = new RegExp(Q.get('re') || 'Pallet', 'i'); const L = Object.keys(proto).filter(n => re.test(n)); for (let i = 0; i < L.length; i += 12) console.log('NAMES ' + L.slice(i, i + 12).map(n => n + ':' + proto[n].bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(1)).join('x')).join(' '));
       } else if (auto === 'doorshot') { const k = Q.get('k') || 'resto', i = +(Q.get('i') || 0); const L = doors.filter(d => (d.service === k || (!d.service && d.type === k)) && !d.unit && Math.abs(d.x) < HALF && Math.abs(d.z) < HALF); const d = L[i % Math.max(1, L.length)]; console.log('DSHOT ' + k + ' n=' + L.length + ' at ' + (d ? d.x.toFixed(0) + ',' + d.z.toFixed(0) + ' out ' + d.out + ' ' + (d.bld && d.bld.nm) : '-') + ' outs ' + L.map(q => q.out.join('/')).join(' ')); if (d) { game.on = true; player.pos.set(d.x + d.out[0] * 5, 0, d.z + d.out[1] * 5); cam.yaw = Math.atan2(d.out[0], d.out[1]); cam.pitch = 0.15; cam.dist = 13; for (let i = 0; i < 12; i++) step(); }
+      } else if (auto === 'tile') { const tx = +(Q.get('x') || 0), tz = +(Q.get('z') || 0); game.on = true; player.pos.set(tx, 0, tz); for (let i = 0; i < 6; i++) step(); setFreeCam(true); const ch = +(Q.get('h') || 70), cd = +(Q.get('d') || 75); camera.position.set(tx, ch, tz + cd); controls.target.set(tx, 0, tz - 5); controls.update(); for (let i = 0; i < 4; i++) step();
+      } else if (auto === 'doorfit') { const bad = []; let n = 0; for (const d of doors) { if (d.unit || d.village || Math.abs(d.x) > HALF || Math.abs(d.z) > HALF) continue; const P = d.bld && d.bld.p; if (!P) { bad.push(['nobld', d.service || d.type, d.x.toFixed(0), d.z.toFixed(0)]); continue; } n++;
+          const ins = d.x > P.x0 && d.x < P.x1 && d.z > P.z0 && d.z < P.z1; const dx = Math.max(P.x0 - d.x, 0, d.x - P.x1), dz = Math.max(P.z0 - d.z, 0, d.z - P.z1), gap = Math.hypot(dx, dz);
+          const lat = d.out[0] ? (d.z < P.z0 - 0.2 || d.z > P.z1 + 0.2) : (d.x < P.x0 - 0.2 || d.x > P.x1 + 0.2);
+          if (ins || gap > 2.5 || lat) bad.push([ins ? 'inside' : lat ? 'offside' : 'gap' + gap.toFixed(1), d.service || d.type, modelBase(P.nm), d.x.toFixed(1), d.z.toFixed(1)]); }
+        console.log('DOORFIT n=' + n + ' bad=' + bad.length); const by = {}; for (const b of bad) { const k = b[0].replace(/[\d.]+$/, '') + ' ' + b[2]; by[k] = (by[k] || 0) + 1; } console.log('DFBY ' + JSON.stringify(by)); for (let i = 0; i < Math.min(bad.length, 30); i += 6) console.log('DFX ' + JSON.stringify(bad.slice(i, i + 6)));
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
