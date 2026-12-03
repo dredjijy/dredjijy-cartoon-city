@@ -48,7 +48,7 @@ renderer.setPixelRatio(SHOT ? 1 : Math.min(devicePixelRatio, QS.dpr));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = SHOT ? true : QS.shadow > 0;
+renderer.shadowMap.enabled = SHOT ? true : (QS.shadow > 0 && !MOBILE); // phones: no shadow pass (it doubled the draw work)
 renderer.shadowMap.type = MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
@@ -512,7 +512,7 @@ function updateLazy(cx, cz, R, RS) { // build at most 3 chunks per pass, nearest
   let built = 0; const want = []; const jump = !lazyAt || Math.hypot(cx - lazyAt[0], cz - lazyAt[1]) > 60, near0 = 70; lazyAt = [cx, cz];
   for (const L of LAZY) { const d = Math.hypot(L.sph.center.x - cx, L.sph.center.z - cz) - L.sph.radius, lim = L.small ? RS : R;
     if (d < lim + 40) { if (!L.me) want.push([d, L]); else L.me.visible = d < lim; }
-    else if (L.me && d > lim + 160) { scene.remove(L.me); L.me.geometry.dispose(); lazyMem -= L.n; L.me = null; } else if (L.me) L.me.visible = false; }
+    else if (L.me && d > lim + 700) { scene.remove(L.me); L.me.geometry.dispose(); lazyMem -= L.n; L.me = null; } else if (L.me) L.me.visible = false; }
   want.sort((a, b) => a[0] - b[0]);
   for (const [d, L] of want) { if (built >= ((WORLD_READY || window.LIVELOD) ? (jump ? 1e9 : 3) : 1e9) && d > 0 && !(jump && d < near0)) break; if (jump && (WORLD_READY || window.LIVELOD) && d >= near0 && built >= 3) break; /* after a jump: what is next to the player at once, the rest progressively */ const g = mergeStatic(L.items); const me = new THREE.Mesh(g, L.mat); for (const it of L.items) if (it.hk && HIDDEN.has(it.hk)) zeroRange(me, it.vo, it.vc); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); me.visible = d < (L.small ? RS : R); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; built++; } }
 function mergeStatic(items) { // items: [{ geo, m }] -> one indexed geometry (position, normal, uv)
@@ -2094,7 +2094,7 @@ async function main() {
   if (SHOT || Q.get('dev')) document.body.classList.add('dev');
   setPreset(SHOT && SHOT !== 'play' ? SHOT : 'overview');
   start();
-  if (!SHOT) onWorldReady(); else if (REC) { const all = Object.keys(INDEX || {}); const used = all.filter(n => REC.has(n) || /^(Character_|Characters_1_Animations|PoliceMan)/.test(n)); console.log('RECN ' + used.length + ' / ' + all.length); for (let i = 0; i < used.length; i += 15) console.log('RECL ' + used.slice(i, i + 15).join(' ')); }
+  if (!SHOT || Q.get('preload')) onWorldReady(); else if (REC) { const all = Object.keys(INDEX || {}); const used = all.filter(n => REC.has(n) || /^(Character_|Characters_1_Animations|PoliceMan)/.test(n)); console.log('RECN ' + used.length + ' / ' + all.length); for (let i = 0; i < used.length; i += 15) console.log('RECL ' + used.slice(i, i + 15).join(' ')); }
 }
 
 // ================================================================ GAMEPLAY
@@ -2702,7 +2702,7 @@ for (const type of ['keydown', 'keyup']) addEventListener(type, (e) => {
   e.stopImmediatePropagation(); e.preventDefault(); const ev = new KeyboardEvent(type, { code: act[2], key: e.key, bubbles: true }); ev._cc = 1; (document.activeElement || document.body).dispatchEvent(ev);
 }, true);
 // ---- loading progress shown in the menu
-let LOADP = 0, WORLD_READY = false;
+let LOADP = 0, WORLD_READY = false, READY_ALL = null;
 function loadProgress(p, txt) { LOADP = Math.max(LOADP, p); const b = document.getElementById('ldBar'), t = document.getElementById('ldTxt'); if (b) b.style.width = Math.round(LOADP) + '%'; if (t) t.textContent = (txt || 'Chargement de la ville') + ' · ' + Math.round(LOADP) + ' %'; }
 // ---- characters of the pack, by sex (looked at one by one: 3, 4 and 11 are the women)
 const FEMALE_BODY = new Set(['3', '4', '11']);
@@ -2863,6 +2863,7 @@ const TIPS = ['Astuce : le téléphone (bouton jaune) contient la carte, le GPS 
 function goLoad(free) { showScr('scrLoad'); document.body.classList.add('loading'); document.getElementById('loadTip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)]; setTimeout(() => launch(free), WORLD_READY ? 900 : 0); }
 function launch(free) {
   if (!WORLD_READY) { const t = document.getElementById('ldTxt'); if (t) t.textContent = '⏳ Encore un instant, la ville finit de charger… ' + Math.round(LOADP) + ' %'; LAUNCH_WAIT = free; return; }
+  if (READY_ALL && !READY_ALL.done) { READY_ALL.then(() => { document.body.classList.remove('loading'); window.startGame(free); }); return; } /* still preparing: starts as soon as everything is ready */
   document.body.classList.remove('loading'); window.startGame(free);
 }
 let LAUNCH_WAIT = undefined;
@@ -2929,10 +2930,18 @@ let AP_STATE = 'wait';
 async function loadLateAirport() { if (AP_STATE !== 'wait') return; AP_STATE = 'loading';
   try { await loadAirportPack(); const fns = AP_LATE.splice(0); for (const f of fns) f(); const n = buildLateInstances(); AP_STATE = 'done'; console.log('LATEAIRPORT fns=' + fns.length + ' meshes=' + n); }
   catch (e) { AP_STATE = 'wait'; console.warn('late airport', e); setTimeout(loadLateAirport, 15000); } }
-function onWorldReady() { setTimeout(loadLateChars, 1500); setTimeout(loadLateAirport, 4000);
+// everything is loaded and prepared BEFORE the game starts (no download, build or shader compile while playing):
+// the second character pack, the airport pack, every city chunk around the spawn, and all shaders compiled once
+async function preloadAll() { const st = (p, t) => { try { loadProgress(p, t); } catch (e) {} };
+  st(90, 'Chargement des personnages'); await loadLateChars().catch(() => {});
+  st(93, 'Chargement des aéroports'); await loadLateAirport().catch(() => {});
+  st(96, 'Préparation de la ville'); { const p = player.pos; let n = 0; for (const L of LAZY) { if (L.me) continue; const d = Math.hypot(L.sph.center.x - p.x, L.sph.center.z - p.z) - L.sph.radius; if (d > (QS.view || 400) + 40) continue; const g = mergeStatic(L.items); const me = new THREE.Mesh(g, L.mat); for (const it of L.items) if (it.hk && HIDDEN.has(it.hk)) zeroRange(me, it.vo, it.vc); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; if (++n % 12 === 0) await new Promise(r => setTimeout(r, 0)); } lazyAt = [p.x, p.z]; }
+  st(99, 'Préparation des effets'); try { await (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve(renderer.compile(scene, camera))); } catch (e) {} }
+function onWorldReady() {
   prof('ready'); if (REC) { const all = Object.keys(INDEX || {}); const used = all.filter(n => REC.has(n) || /^(Character_|Characters_1_Animations|PoliceMan)/.test(n)); console.log('RECN ' + used.length + ' / ' + all.length); for (let i = 0; i < used.length; i += 80) console.log('RECL ' + used.slice(i, i + 80).join(' ')); window.RECLIST = used; } WORLD_READY = true; loadProgress(100, 'Ville prête'); const ld = document.getElementById('ld'); if (ld) setTimeout(() => ld.classList.add('done'), 800);
   if (CHAR && CHAR.model) setPlayerModel(skinned[CHAR.model] ? CHAR.model : (Object.keys(skinned).find(n => n.startsWith(CHAR.model.split('_').slice(0, 3).join('_') + '_')) || CHAR.model), CHAR.colors); // saved style not here yet: same body/outfit family until the second pack arrives
-  if (LAUNCH_WAIT !== undefined) { const f = LAUNCH_WAIT; LAUNCH_WAIT = undefined; setTimeout(() => { document.body.classList.remove('loading'); window.startGame(f); }, 600); }
+  READY_ALL = SHOT && !Q.get('preload') ? Promise.resolve() : preloadAll(); prof('preload-start'); READY_ALL.then(() => { prof('preload-done'); console.log('PRELOAD built=' + LAZY.filter(L => L.me).length + '/' + LAZY.length + ' skinned=' + Object.keys(skinned).length + ' ap=' + AP_STATE); }); READY_ALL.then(() => { READY_ALL.done = true; });
+  if (LAUNCH_WAIT !== undefined) { const f = LAUNCH_WAIT; LAUNCH_WAIT = undefined; READY_ALL.then(() => setTimeout(() => { document.body.classList.remove('loading'); window.startGame(f); }, 300)); }
 }
 window.player_dbg = () => ({ ipd: ipackDone, ipf: IPFAST, ent: entering, ipr: !!ipackReady, ipn: window.__ipn || 0, pos: player.pos.toArray().map(v => +v.toFixed(1)), cam: camera.position.toArray().map(v => +v.toFixed(1)), yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, free: game.freeCam, inside: !!inside, dpr: renderer.getPixelRatio() });
 function togglePause() { const p = document.getElementById('pause'); const on = !p.classList.contains('on'); p.classList.toggle('on', on); window.PAUSED = on; if (on) { keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); } }
@@ -6233,13 +6242,13 @@ function animLOD(dt) {
 }
 const FPS = { t: 0, n: 0, low: 0, done: false };
 // dynamic resolution: the render scale follows the frame rate (sharp whenever the device can, never lowers lighting or models)
-const DYN = { js: 0, rd: 0, t: 0, n: 0, s: 0, max: Math.min(devicePixelRatio || 1, MOBILE ? 2 : 2), min: 0.7, fps: 0, ms: 0, worst: 0 };
+const DYN = { js: 0, rd: 0, t: 0, n: 0, s: 0, max: Math.min(devicePixelRatio || 1, MOBILE ? 1.25 : 2), min: MOBILE ? 0.5 : 0.7, fps: 0, ms: 0, worst: 0 };
 function dynRes(dt) {
   DYN.t += dt; DYN.n++; DYN.worst = Math.max(DYN.worst, dt);
   if (DYN.t < 1) return; const fps = DYN.n / DYN.t; DYN.fps = fps; DYN.ms = DYN.t / DYN.n * 1000; DYN.t = 0; DYN.n = 0;
-  const mode = localStorage.getItem('cc_res') || 'auto'; if (!DYN.s) DYN.s = Math.min(DYN.max, MOBILE ? 1.5 : Math.min(DYN.max, QS.dpr));
+  const mode = localStorage.getItem('cc_res') || 'auto'; if (!DYN.s) DYN.s = MOBILE ? 0.85 : Math.min(DYN.max, QS.dpr);
   let s = DYN.s;
-  if (mode === 'auto') { if (fps < 50) s = Math.max(DYN.min, s - (fps < 35 ? 0.15 : 0.08)); else if (fps > 58 && s < DYN.max) s = Math.min(DYN.max, s + 0.05); }
+  if (mode === 'auto') { const lo = MOBILE ? 28 : 50, hi = MOBILE ? 50 : 58; if (fps < lo) s = Math.max(DYN.min, s - (fps < lo * 0.7 ? 0.15 : 0.08)); else if (fps > hi && s < DYN.max) s = Math.min(DYN.max, s + 0.05); }
   else s = Math.min(DYN.max, +mode * (devicePixelRatio || 1));
   if (Math.abs(s - renderer.getPixelRatio()) > 0.02) { renderer.setPixelRatio(s); renderer.setSize(innerWidth, innerHeight); } DYN.s = s;
   const f = document.getElementById('fps'); if (f && f.style.display !== 'none') { f.textContent = Math.round(fps) + ' FPS · ' + DYN.ms.toFixed(1) + ' ms (pire ' + (DYN.worst * 1000).toFixed(0) + ') · JS ' + (DYN.js / Math.max(1, fps)).toFixed(1) + ' · rendu ' + (DYN.rd / Math.max(1, fps)).toFixed(1) + ' · résolution ' + Math.round(s / (devicePixelRatio || 1) * 100) + ' % · ' + renderer.info.render.calls + ' appels · ' + (renderer.info.render.triangles / 1e6).toFixed(1) + ' M tri · ' + QUAL; }
@@ -6257,7 +6266,7 @@ function applyQuality(q, auto) {
   QUAL = q; QS = QSET[q]; if (!auto) { try { localStorage.setItem('cc_quality', q); } catch (e) {} }
   renderer.setPixelRatio(Math.min(devicePixelRatio, QS.dpr)); renderer.setSize(innerWidth, innerHeight);
   useAO = QS.ao; camera.far = QS.far; camera.updateProjectionMatrix(); if (scene.fog) { scene.fog.near = QS.fog[0]; scene.fog.far = QS.fog[1]; }
-  renderer.shadowMap.enabled = QS.shadow > 0; sun.castShadow = QS.shadow > 0; if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } if (QS.shadow) sun.shadow.mapSize.set(QS.shadow, QS.shadow);
+  renderer.shadowMap.enabled = QS.shadow > 0 && !MOBILE; sun.castShadow = QS.shadow > 0 && !MOBILE; if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } if (QS.shadow) sun.shadow.mapSize.set(QS.shadow, QS.shadow);
   scene.traverse(o => { if (o.material) [].concat(o.material).forEach(mm => mm.needsUpdate = true); });
   lampLights.forEach((l, i) => { l.visible = i < QS.lights; });
   banner('⚙️ Qualité graphique : ' + q + (auto ? ' (réglée automatiquement)' : ''), 1800);
@@ -7674,6 +7683,7 @@ function start() {
       } else if (auto === 'lateair') { window.PENDING = (async () => { const before = Object.keys(proto).filter(n => n.startsWith('AP_')).length; await loadLateAirport(); const A = airfields[0]; console.log('LATEAIRTEST before=' + before + ' after=' + Object.keys(proto).filter(n => n.startsWith('AP_')).length + ' state=' + AP_STATE + ' planes=' + airfields.filter(a => a.plane).length + '/' + airfields.length); game.on = true; player.pos.set(A.pos.x, 0, A.pos.z); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); camera.position.set(A.pos.x + 160, 170, A.pos.z + 160); controls.target.set(A.pos.x, 0, A.pos.z - 40); controls.update(); for (let i = 0; i < 10; i++) { cullT = 0; cullCity(1); } })();
       } else if (auto === 'decoshot') { window.PENDING = (async () => { game.on = true; M.money = 1e7; const b = doors.filter(d => d.type === 'appart' && !d.unit)[3]; const us = unitsOf(b); us.forEach(u => u.npc = false); acquire(us[0], true, true, 'principal'); await goUnit(us[0]); for (let i = 0; i < 10; i++) step(); give('F:I_Sofa_05'); startPlace('F:I_Sofa_05'); const r = inside.room; L.placing.pos.set(r.ox + 1.5, 0, r.oz + 1.2); decoCheck(); const bad = L.placing.ok; L.placing.pos.set(r.ox + r.w / 2, 0, r.oz + r.d / 2 - 1); L.placing.rot = Math.PI / 2; decoCheck(); for (let i = 0; i < 30; i++) step(); console.log('DECO firstOk=' + bad + ' centreOk=' + L.placing.ok + ' bar=' + (DECOM.el && DECOM.el.style.display)); })();
       } else if (auto === 'doorblock') { const DS = doors.filter(d => !d.unit && d.out); const by = {}; let n = 0; for (const L of PUTLOG) { if (!DOOR_BLOCK.test(L[0]) || L[2] > 3) continue; const pts = propPoints(L[0], L[1], L[3], L[4]); for (const d of DS) if (pts.some(([px, pz]) => doorFrontHit(d, px, pz))) { n++; const k = L[0].replace(/_[A-Z]?\d*$/, ''); by[k] = (by[k] || 0) + 1; break; } } console.log('DOORBLOCK remaining=' + n + ' doors=' + DS.length + ' ' + JSON.stringify(by));
+      } else if (auto === 'preload') { window.PENDING = (async () => { const t0 = performance.now(); while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; console.log('PRELOADT ' + ((performance.now() - t0) / 1000).toFixed(1) + 's'); })();
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
