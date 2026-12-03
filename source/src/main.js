@@ -1631,9 +1631,60 @@ const cars = [];
 function initCarsList() {
   for (const n of Object.keys(proto)) if (/^(C_(Femintine|Mascuilo|car3)|SportCar_\d+|PickUp_\d+|PostCar_\d+|Van_\d+|Ambulance|IceCreamTruck_\d|PoliceCar|SMAT|Taxi|Car_\d+_[A-Z]+|Taxi_\d|Car_Police_\d_A_1|Ambulance_2_A|PostCar_1_A|IceTruck_1_A|Truck_A|RVCar_A|Car_3_1_A|Car_4_1_A)$/.test(n)) CARS.push(n);
 }
+// ---- exact wheel cut (every vehicle model): the meshes are split into their connected pieces (vertices welded at 0.1 mm); only round,
+// thin pieces touching the ground with their axle across the car are wheels — rims / hubs inside a tyre join that tyre; everything else stays body.
+// Each wheel gets its pivot at its own centre, so it turns on its axle and nothing of the body turns with it.
+const VEH_RE = /^(V_|Bus_|RVCar_|Truck|SportCar_|PickUp_|PostCar_|Van_|Ambulance|IceCreamTruck_|IceTruck_|PoliceCar|Car_|Taxi|SMAT|C_(Femintine|Mascuilo|car3))/;
+function splitWheels(parts) {
+  const tris = []; // [part index, a, b, c] with positions in model space
+  const P = parts.map(p => { const g = p.geo, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, idx = g.index ? g.index.array : null, n = idx ? idx.length : pos.count;
+    const nm = new THREE.Matrix3().getNormalMatrix(p.mtx), v = new THREE.Vector3(), w = new THREE.Vector3();
+    const X = new Float32Array(pos.count * 3), N = nor ? new Float32Array(pos.count * 3) : null; for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(p.mtx); X.set([v.x, v.y, v.z], i * 3); if (N) { w.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize(); N.set([w.x, w.y, w.z], i * 3); } }
+    return { p, X, N, U: uv ? uv.array : null, ix: (k) => idx ? idx[k] : k, n }; });
+  const box = new THREE.Box3(); for (const q of P) for (let i = 0; i < q.X.length; i += 3) box.expandByPoint(new THREE.Vector3(q.X[i], q.X[i + 1], q.X[i + 2]));
+  const ground = box.min.y, H = box.max.y - box.min.y;
+  // union-find over triangles sharing a welded vertex (0.1 mm)
+  const key = (q, i) => Math.round(q.X[i * 3] * 1e4) + ',' + Math.round(q.X[i * 3 + 1] * 1e4) + ',' + Math.round(q.X[i * 3 + 2] * 1e4);
+  const T = []; P.forEach((q, pi) => { for (let k = 0; k + 2 < q.n; k += 3) T.push([pi, q.ix(k), q.ix(k + 1), q.ix(k + 2)]); });
+  const par = new Int32Array(T.length).map((_, i) => i), f = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; }, first = new Map();
+  T.forEach((tr, ti) => { const q = P[tr[0]]; for (let j = 1; j < 4; j++) { const k = key(q, tr[j]), o = first.get(k); if (o === undefined) first.set(k, ti); else par[f(ti)] = f(o); } });
+  const comp = new Map(); T.forEach((tr, ti) => { const r = f(ti); let c = comp.get(r); if (!c) comp.set(r, c = { tris: [], b: new THREE.Box3() }); c.tris.push(ti); const q = P[tr[0]]; for (let j = 1; j < 4; j++) c.b.expandByPoint(new THREE.Vector3(q.X[tr[j] * 3], q.X[tr[j] * 3 + 1], q.X[tr[j] * 3 + 2])); });
+  const C = [...comp.values()], wheels = [];
+  for (const c of C) { const s = c.b.getSize(new THREE.Vector3()), h = s.y, d = s.z, w = s.x;
+    if (h < 0.18 || h > Math.max(1.8, H * 0.7) || Math.abs(h - d) > 0.22 * Math.max(h, d) || w > h * 0.95 || c.b.min.y > ground + 0.08 * h + 0.03) continue;
+    c.wheel = wheels.length; wheels.push({ b: c.b.clone(), comps: [c] }); }
+  { // same wheel cut in several round pieces (tyre + rim side by side): merge; round pieces not on the same ground line as the wheels are not wheels
+    for (let i = 0; i < wheels.length; i++) for (let j = i + 1; j < wheels.length; j++) { const A = wheels[i], B = wheels[j]; if (!A || !B) continue; const ca = A.b.getCenter(new THREE.Vector3()), cb = B.b.getCenter(new THREE.Vector3()), r = Math.max(A.b.max.y - A.b.min.y, B.b.max.y - B.b.min.y) / 2;
+      if (Math.hypot(ca.x - cb.x, ca.z - cb.z) < 0.6 * r && Math.abs(ca.y - cb.y) < 0.3 * r) { A.b.union(B.b); A.comps.push(...B.comps); wheels[j] = null; } }
+    const live = wheels.filter(Boolean), low = Math.min(...live.map(W => W.b.min.y));
+    const keep = live.filter(W => W.b.min.y <= low + 0.04 + 0.05 * (W.b.max.y - W.b.min.y) / 2);
+    wheels.length = 0; for (const W of keep) { for (const c of W.comps) c.wheel = wheels.length; wheels.push(W); }
+    for (const c of C) if (c.wheel !== undefined && !keep.some(W => W.comps.includes(c))) delete c.wheel; }
+  for (const c of C) if (c.wheel === undefined) for (let i = 0; i < wheels.length; i++) { const W = wheels[i].b.clone().expandByScalar(0.02); if (W.containsBox(c.b)) { c.wheel = i; wheels[i].comps.push(c); break; } } // rims, hubs, bolts inside a tyre
+  // a wheel welded into the body: cut it out triangle by triangle at the mirror place of the detected wheel (all 3 vertices inside its volume, 1 mm tolerance)
+  const triW = new Map(), cx0 = (box.min.x + box.max.x) / 2;
+  const cz0 = (box.min.z + box.max.z) / 2, mirrors = []; for (const W of wheels) { const a1 = W.b.clone(); a1.min.x = 2 * cx0 - W.b.max.x; a1.max.x = 2 * cx0 - W.b.min.x; const a2 = W.b.clone(); a2.min.z = 2 * cz0 - W.b.max.z; a2.max.z = 2 * cz0 - W.b.min.z; const a3 = a2.clone(); a3.min.x = a1.min.x; a3.max.x = a1.max.x; mirrors.push(a1, a2, a3); }
+  for (const mb of mirrors) {
+    if (wheels.some(V => V.b.intersectsBox(mb))) continue; const zone = mb.clone().expandByScalar(0.001), v = new THREE.Vector3(), got = [];
+    for (const c of C) if (c.wheel === undefined) for (const ti of c.tris) { const tr = T[ti], q = P[tr[0]]; let all = true; for (let j = 1; j < 4 && all; j++) all = zone.containsPoint(v.set(q.X[tr[j] * 3], q.X[tr[j] * 3 + 1], q.X[tr[j] * 3 + 2])); if (all) got.push(ti); }
+    const gb = new THREE.Box3(); for (const ti of got) { const tr = T[ti], q = P[tr[0]]; for (let j = 1; j < 4; j++) gb.expandByPoint(v.set(q.X[tr[j] * 3], q.X[tr[j] * 3 + 1], q.X[tr[j] * 3 + 2])); } const gs = gb.getSize(new THREE.Vector3()), ms = mb.getSize(new THREE.Vector3());
+    if (got.length >= 12 && gs.y >= 0.85 * ms.y && gs.z >= 0.85 * ms.z && Math.abs(gs.y - gs.z) < 0.15 * gs.y) { const id = wheels.length; wheels.push({ b: mb, comps: [] }); for (const ti of got) triW.set(ti, id); } }
+  // rebuild: body per material + one group per wheel and material, all in model space (identity matrix)
+  const out = [], build = (triIdx, mat) => { const pos = [], nor = [], uv = []; for (const ti of triIdx) { const tr = T[ti], q = P[tr[0]]; for (let j = 1; j < 4; j++) { const i = tr[j]; pos.push(q.X[i * 3], q.X[i * 3 + 1], q.X[i * 3 + 2]); if (q.N) nor.push(q.N[i * 3], q.N[i * 3 + 1], q.N[i * 3 + 2]); uv.push(q.U ? q.U[i * 2] : 0, q.U ? q.U[i * 2 + 1] : 0); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (nor.length === pos.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); else g.computeVertexNormals(); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return g; };
+  const groups = new Map(); for (const c of C) for (const ti of c.tris) { const wi = c.wheel !== undefined ? c.wheel : triW.get(ti); const k = (wi === undefined ? 'b' : 'w' + wi) + '|' + T[ti][0]; let a = groups.get(k); if (!a) groups.set(k, a = []); a.push(ti); }
+  for (const [k, tl] of groups) { const [kind, pi] = k.split('|'), p = parts[+pi]; out.push({ geo: build(tl, p.mat), mat: p.mat, mtx: new THREE.Matrix4(), wheel: kind !== 'b', wid: kind === 'b' ? -1 : +kind.slice(1) }); }
+  return { parts: out, wheels: wheels.map(W => ({ c: W.b.getCenter(new THREE.Vector3()), r: (W.b.max.y - W.b.min.y) / 2, n: W.comps.length || -1 })), ground, box };
+}
 function makeObject(name) {
   const g = new THREE.Group(); g.userData.name = name;
-  for (const p of proto[name].parts) {
+  const PR = proto[name];
+  if (!PR.wcut && VEH_RE.test(name)) { PR.wcut = true; try { const s = splitWheels(PR.parts); PR.parts = s.parts; PR.wheelInfo = s.wheels; } catch (e) { console.log('WHEELCUT ' + name + ' ' + e.message); } }
+  const piv = {};
+  for (const p of PR.parts) if (p.wid >= 0 && PR.wheelInfo) { // one pivot per wheel at its own centre
+    let pv = piv[p.wid]; if (!pv) { const W = PR.wheelInfo[p.wid]; pv = piv[p.wid] = new THREE.Group(); pv.position.copy(W.c); g.add(pv); (g.userData.wheels = g.userData.wheels || []).push({ pv, r: Math.max(0.12, W.r) }); }
+    const m = new THREE.Mesh(p.geo, p.mat); m.position.copy(pv.position).negate(); m.castShadow = true; pv.add(m); }
+  for (const p of PR.wcut ? PR.parts.filter(p => !(p.wid >= 0)) : PR.parts) {
     const m = new THREE.Mesh(p.geo, p.mat); m.applyMatrix4(p.mtx); m.castShadow = true; m.receiveShadow = true;
     if (p.wheel) { // pivot at the wheel's centre so it rolls around its axle (car length is on Z, axle on X)
       p.geo.computeBoundingBox(); const b = p.geo.boundingBox.clone().applyMatrix4(p.mtx), c = b.getCenter(new THREE.Vector3());
@@ -4007,7 +4058,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) {
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km, color: c.color })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush();
 }
 function loadGame() {
@@ -4016,7 +4067,7 @@ function loadGame() {
     M.money = s.money; L.bank = s.bank; L.inv = s.inv || {}; Object.assign(L.needs, s.needs || {}); L.sick = !!s.sick; L.props = [];
     for (const q of s.props || []) { const b = doors[q.b]; if (!b) continue; const u = unitsOf(b)[q.k]; if (!u) continue; u.npc = false; u.furnished = q.furnished; L.props.push({ uid: u.id, own: q.own, mode: q.mode, furnished: q.furnished, due: q.due || RENT_PERIOD, tenant: q.tenant || 0, furn: q.furn || [] }); }
     if (!s.props && s.home != null && doors[s.home]) { setHome(doors[s.home], !!s.homeRent); const p = L.props[0]; if (p) p.furn = s.furn || []; }
-    syncHome(); L.furn = []; L.fines = s.fines || 0; L.permis = !!s.permis; Object.assign(L, s.x2 || {}); const savedCars = (s.x2 && s.x2.cars) || []; delete L.cars; (async () => { if (!VCAT.length) await loadVCat(); for (const q of savedCars) { const v = VCAT.find(v => v.n === q.n); if (v) { const c = await buyVeh(null, v, { x: q.x, z: q.z, r: q.r }); c.fuel = q.fuel; c.hp = q.hp; if (q.tire != null) { c.tire = q.tire; c.tg = q.tg; c.mot = q.mot; c.km = q.km || 0; c.electric = q.mot === 'elec' || c.electric; } if (q.color != null) paintCar(c, q.color); c.trunk = q.trunk || {}; } } })(); Object.assign(chest, s.chest || {}); J.job = s.job || null; J.inv = s.jinv || {};
+    syncHome(); L.furn = []; L.fines = s.fines || 0; L.permis = !!s.permis; Object.assign(L, s.x2 || {}); const savedCars = (s.x2 && s.x2.cars) || []; delete L.cars; (async () => { if (!VCAT.length) await loadVCat(); for (const q of savedCars) { const v = VCAT.find(v => v.n === q.n); if (v) { const c = await buyVeh(null, v, { x: q.x, z: q.z, r: q.r }); c.fuel = q.fuel; c.hp = q.hp; if (q.tire != null) { c.tire = q.tire; c.tg = q.tg; c.mot = q.mot; c.km = q.km || 0; c.electric = q.mot === 'elec' || c.electric; } c.trunk = q.trunk || {}; } } })(); Object.assign(chest, s.chest || {}); J.job = s.job || null; J.inv = s.jinv || {};
     if (L.props.some(p => p.furn.length)) loadInteriorPack();
     updateMissionHud();
   } catch (e) {}
@@ -6191,7 +6242,6 @@ function vehicleMenu(c) { // §6.1: one management screen per vehicle
   carInit(c); menu(() => { const T = TIRES[c.tg], Mo = MOTORS[c.mot]; openMenu('🚗 ' + (c.name || 'Véhicule'), [
     { sep: 'État' }, { t: '⚙️ Moteur : ' + Math.round(c.hp) + ' % — ' + Mo.n, fn: () => {} }, { t: '🛞 Pneus : ' + Math.round(c.tire) + ' % — ' + T.n, fn: () => {} },
     { t: (c.mot === 'elec' ? '🔋 Charge : ' : '⛽ Carburant : ') + Math.round(c.fuel ?? 100) + ' % — consommation ×' + (Mo.cons * T.cons).toFixed(2), fn: () => {} }, { t: '📏 Compteur : ' + c.km.toFixed(1) + ' km', fn: () => {} },
-    { sep: 'Couleur (personnalisation)' }, ...CAR_COLORS.map(([n, col]) => ({ t: '🎨 ' + n + (c.color === col || (!c.color && col == null) ? ' (actuelle)' : ''), fn: () => paintCar(c, col) })),
     { sep: 'Entretien' }, { t: '🔧 Réparations, moteur et pneus : au garage (atelier de la ville)', fn: () => { const s = nearestSpot('garage'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Garage'; } } }],
     'Moteur : usure à l’utilisation. Pneus : usure selon les kilomètres et leur gamme. À 0 % de moteur, le véhicule fume et n’avance plus.'); });
 }
@@ -7357,6 +7407,18 @@ function start() {
       } else if (auto === 'names') { const re = new RegExp(Q.get('re') || 'Pallet', 'i'); const L = Object.keys(proto).filter(n => re.test(n)); for (let i = 0; i < L.length; i += 12) console.log('NAMES ' + L.slice(i, i + 12).map(n => n + ':' + proto[n].bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(1)).join('x')).join(' '));
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
+      } else if (auto === 'whlaudit') { // audit: cut every vehicle model, report wheels per model, positions, left/right symmetry
+        window.PENDING = (async () => { if (!VCAT.length) await loadVCat(); const A = +(Q.get('a') || 0), B = +(Q.get('b') || 999); const base = Object.keys(proto).filter(n => VEH_RE.test(n) && !/^V_/.test(n)).sort();
+          let names; if (Q.get('only')) { names = []; for (const n of Q.get('only').split(',')) { if (/^V_/.test(n)) await loadVeh(n.slice(2)).catch(() => {}); if (proto[n]) names.push(n); } for (const n of names) { makeObject(n); const P2 = proto[n]; console.log('WD ' + n + ' bb=' + P2.bb.min.toArray().map(v => v.toFixed(2)) + '..' + P2.bb.max.toArray().map(v => v.toFixed(2)) + ' W=' + (P2.wheelInfo || []).map(w => '(' + w.c.toArray().map(v => v.toFixed(2)) + ' r' + w.r.toFixed(2) + ' n' + w.n + ')').join(' ')); } }
+          else if (Q.get('vmp')) { const vs = VCAT.slice(A, B); for (const v of vs) await loadVeh(v.n).catch(() => {}); names = vs.map(v => 'V_' + v.n).filter(n => proto[n]); } else names = base.slice(A, B); console.log('WHLN total base=' + base.length + ' vmp=' + VCAT.length); const rows = []; let ok = 0;
+          for (const n of names) { const o = makeObject(n), PR = proto[n], W = PR.wheelInfo || [], bb = PR.bb || new THREE.Box3().setFromObject(o);
+            const L = W.filter(w => w.c.x < 0).length, Rr = W.filter(w => w.c.x > 0).length, grounded = W.every(w => Math.abs(w.c.y - w.r - Math.min(...W.map(x => x.c.y - x.r))) < 0.05);
+            const two = W.length === 2 && W.every(w => Math.abs(w.c.x) < 0.15); const good = (two || (W.length >= 4 && L === Rr)) && grounded; if (good) ok++; rows.push(n + ':' + W.length + (good ? '' : '!') + (good ? '' : '[L' + L + ' R' + Rr + (grounded ? '' : ' sol') + ']')); }
+          for (let i = 0; i < rows.length; i += 14) console.log('WHL ' + rows.slice(i, i + 14).join(' ')); console.log('WHLSUM ok=' + ok + ' / ' + names.length); })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'whlshot') { window.PENDING = (async () => { const L2 = Q.get('only').split(','); setFreeCam(true); let k = 0;
+          for (const n of L2) { if (/^V_/.test(n)) await loadVeh(n.slice(2)).catch(() => {}); if (!proto[n]) continue; const o = makeObject(n), x = 3000 + (k % 4) * 7, z = 3000 + Math.floor(k / 4) * 8; o.position.set(x, 300, z); o.rotation.y = Math.PI / 2; scene.add(o); spinWheels(o, 3, 0.37);
+            for (const w of o.userData.wheels || []) w.pv.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(0xff2020); } }); k++; }
+          camera.position.set(3010, 302.5, 3017); controls.target.set(3010, 300.6, 3004); controls.update(); })();
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
