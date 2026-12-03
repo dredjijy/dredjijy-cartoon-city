@@ -1088,9 +1088,13 @@ const coastW = (x, z) => smooth(WORLD.beachZ - 900 + fbm(x / 400, 9) * 200, WORL
 const plainW = (x, z) => { let m = smooth(HALF + 950, HALF + 500, Math.max(Math.abs(x), Math.abs(z))); for (const [cx, cz] of Object.values(WORLD.cities)) m = Math.max(m, smooth(1000, 520, Math.hypot(x - cx, z - cz) + fbm(x / 300, z / 300) * 150)); return m; };
 const terrace = (b, step, sharp) => { const q = b / step, i = Math.floor(q); return (i + smooth(1 - sharp, 1, q - i)) * step; };
 function biomeW(x, z) { const d = desertW(x, z), c = coastW(x, z) * (1 - d), p = plainW(x, z) * (1 - d) * (1 - c * 0.5); return { d, c, p, f: Math.max(0, 1 - d - c - p) }; }
-function reliefH(x, z) { const B = biomeW(x, z);
-  const plain = terrace(Math.max(0, fbm(x / 330, z / 330) + 0.3) * 11, 3.5, 0.35);
-  const forest = terrace(Math.max(0, fbm(x / 420 + 3, z / 420 - 5) * 0.8 + vnoise(x / 150, z / 150) * 0.35 + 0.35) * 46, 6.5, 0.18);
+function quarryRim(x, z) { let h = 0; for (const q of WORLD.quarries) { const [a, b, c, d] = q.rect, e = Math.hypot(Math.max(a - x, 0, x - c), Math.max(b - z, 0, z - d)); if (e > 260) continue;
+  h = Math.max(h, terrace(smooth(8, 70, e) * (1 - smooth(170, 260, e)) * (22 + vnoise(x / 40, z / 40) * 6), 6, 0.06)); } return h; }
+function reliefH(x, z) { const B = biomeW(x, z), qr = quarryRim(x, z); if (qr > 0.01) return Math.max(qr, reliefH0(x, z, B)); return reliefH0(x, z, B); }
+function reliefH0(x, z, B) {
+  const ramp = smooth(0.25, 0.55, vnoise(x / 180 - 13, z / 180 + 21)), sh = 0.05 + ramp * 0.6; // mostly sharp cliffs, a gentle ramp here and there
+  const plain = terrace(Math.max(0, fbm(x / 330, z / 330) + 0.3) * 13, 4, Math.max(sh, 0.12));
+  const forest = terrace(Math.max(0, fbm(x / 420 + 3, z / 420 - 5) * 0.8 + vnoise(x / 150, z / 150) * 0.35 + 0.35) * 52, 7, sh);
   const dunes = Math.pow(1 - Math.abs(vnoise(x / 110 + 40, z / 160 - 7)), 2.2) * 11 + vnoise(x / 30, z / 30) * 0.9 + 1, mesa = fbm(x / 260 - 20, z / 260 + 6) > 0.35 ? terrace((fbm(x / 260 - 20, z / 260 + 6) - 0.35) * 90, 8, 0.12) : 0;
   const cliffs = terrace(Math.max(0, fbm(x / 300 + 11, z / 300) + 0.45) * 30, 6, 0.15) * smooth(WORLD.beachZ - 20, WORLD.beachZ - 160, z); // coastal cliffs dropping to the beach
   return plain * B.p + forest * B.f + (dunes + mesa) * B.d + cliffs * B.c; }
@@ -1103,7 +1107,7 @@ function buildFlatGrid(feats) { // feats: segments [ax,az,bx,bz,halfwidth] and b
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = T.o + i * c, z = T.o + j * c, k = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2)), d = Math.hypot(x - ax - vx * k, z - az - vz * k) - hw; if (d < D[j * n + i]) D[j * n + i] = d; } }
   for (const [x0, z0, x1, z1] of feats.box) { const [i0, i1] = span(x0, x1), [j0, j1] = span(z0, z1);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = T.o + i * c, z = T.o + j * c, d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)); if (d < D[j * n + i]) D[j * n + i] = d; } }
-  T.F = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const z = T.o + Math.floor(k / n) * c; T.F[k] = z > WORLD.beachZ - 15 ? 0 : smooth(12, 150, D[k]); }
+  T.F = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const z = T.o + Math.floor(k / n) * c; T.F[k] = z > WORLD.beachZ - 15 ? 0 : smooth(10, 60, D[k]); }
   T.ready = true;
 }
 // ---- terrain tiles (400 m): low-poly flat shading, coarse mesh everywhere, a fine mesh only near the camera
@@ -1111,7 +1115,7 @@ let terrainMat = null;
 function terrainColor(x, z, h, slope, c, out) {
   const B = biomeW(x, z), v = fbm(x / 160, z / 160);
   if (z > WORLD.beachZ - 15 && mountainH(x, z) <= 0) { out.setHex(0xf3dfa6); return 0; }
-  if (slope > 0.55 && h > 1.2) { const band = Math.floor(h / 2.2) % 3; out.setHex(B.d > 0.5 ? [0xc98b55, 0xb7774a, 0xd9a06a][band] : [0x9a9088, 0x857b72, 0xaaa199][band]); return 0; } // cliff faces: rock strata
+  if (slope > 0.45 && h > 1.0) { const band = Math.floor(h / 2.2) % 3; out.setHex(B.d > 0.5 ? [0xc98b55, 0xb7774a, 0xd9a06a][band] : [0x9a9088, 0x857b72, 0xaaa199][band]); return 0; } // cliff faces: rock strata
   if (h > 60) { out.setHex(0x8a8278).lerp(c.snow, Math.max(0, (h - 150) / 60)); return 0; }
   out.copy(c.g).lerp(v > 0 ? c.gl : c.gd, Math.min(1, Math.abs(v) * 1.5)).lerp(c.fd, B.f * 0.55).lerp(c.pl, B.p * 0.35).lerp(c.dry, smooth(0.05, 0.6, B.d) * (1 - smooth(0.6, 0.95, B.d)) * 0.9);
   if (B.c > 0.3) out.lerp(c.coast, (B.c - 0.3) * 0.5);
@@ -1139,7 +1143,7 @@ let terrT = 0;
 function updateTerrainLOD(dt) { // fine 8 m mesh for the tiles around the camera (built on demand, a few per frame), coarse 20 m mesh elsewhere
   terrT -= dt; if (terrT > 0) return; terrT = 0.2; const T = TERRAIN, cx = camera.position.x, cz = camera.position.z, near = Math.max(500, (QS.view || 400) * 1.2); let built = 0;
   for (const tl of T.tiles) { const d = Math.max(Math.abs(cx - tl.cx), Math.abs(cz - tl.cz)) - T.TS / 2;
-    if (d < near) { if (!tl.hi && built < 2) { tl.hi = terrainTile(tl.x0, tl.z0, T.TS, 50); scene.add(tl.hi); built++; } if (tl.hi) { tl.hi.visible = true; tl.lo.visible = false; } }
+    if (d < near) { if (!tl.hi && built < 2) { tl.hi = terrainTile(tl.x0, tl.z0, T.TS, 80); scene.add(tl.hi); built++; } if (tl.hi) { tl.hi.visible = true; tl.lo.visible = false; } }
     else { tl.lo.visible = true; if (tl.hi) { if (d > near + 600) { scene.remove(tl.hi); tl.hi.geometry.dispose(); tl.hi = null; } else tl.hi.visible = false; } } }
 }
 function cliffBlock(ax, az, bx, bz) { const d = Math.hypot(bx - ax, bz - az); if (d < 1e-4 || (Math.abs(bx) < HALF + 10 && Math.abs(bz) < HALF + 10)) return false; return (worldH(bx, bz) - worldH(ax, az)) / d > 1.1; } // cliff faces cannot be climbed (on foot or by car)
@@ -1399,13 +1403,13 @@ function updateFlight(dt) {
 }
 function forestDress(f) { // natural wood: density highest in the core, ragged edges spilling 30 m out, one clearing, undergrowth, mossy rocks, fallen logs
   const [a, b, c, d] = f.rect, cx = (a + c) / 2, cz = (b + d) / 2, hw = (c - a) / 2 + 30, hd = (d - b) / 2 + 30, cl = [cx + rr(-20, 20), cz + rr(-20, 20)], ex = (L) => L.filter(n => proto[n]);
-  const TR = ex(['N_Conifer_Tree_2_DH', 'N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC']).concat(Object.keys(proto).filter(n => /^Tree_[A-F]_\d_?$/.test(n)).slice(0, 20)), UN = Object.keys(proto).filter(n => /^Bush_[12]_[A-C]_\d$/.test(n)), GR = Object.keys(proto).filter(n => /^Grass_[A-E]_\d_?$/.test(n));
+  const TR = ex(['N_Conifer_Tree_2_DH', 'N_Conifer_Tree_2_DH', 'N_Big_Tree_1_AD', 'N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC']), UN = Object.keys(proto).filter(n => /^Bush_[12]_[A-C]_\d$/.test(n)), GR = Object.keys(proto).filter(n => /^Grass_[A-E]_\d_?$/.test(n));
   const RK = ex(['N_Rock_10_1_A', 'N_Rock_11_1_A', 'N_Rock_12_2_A', 'N_Rock_14_1_A', 'RockFormation_1']), LG = ex(['N_Wooden_Log_1_1_A', 'N_Wooden_Log_1_2_A']), road = (x, z) => WORLD.nearRoad && WORLD.nearRoad(x, z, 6);
-  for (let z = cz - hd; z < cz + hd; z += 5.5) for (let x = cx - hw; x < cx + hw; x += 5.5) {
+  for (let z = cz - hd; z < cz + hd; z += 6) for (let x = cx - hw; x < cx + hw; x += 6) {
     const px = x + rr(-2.4, 2.4), pz = z + rr(-2.4, 2.4), e = Math.max(Math.abs(px - cx) / hw, Math.abs(pz - cz) / hd) + vnoise(px / 25, pz / 25) * 0.18; if (e > 1 || road(px, pz)) continue;
     if (Math.hypot(px - cl[0], pz - cl[1]) < 16) { if (Math.random() < 0.25 && GR.length) put(pick(GR), px, 0, pz, rr(0, 6), rr(1, 1.6)); continue; } // clearing
     const core = 1 - smooth(0.55, 1, e), r = Math.random();
-    if (r < 0.15 + core * 0.45) put(pick(TR), px, 0, pz, rr(0, 6.28), 1.1 + core * 0.9 + rr(-0.2, 0.4));
+    if (r < 0.5 + core * 0.45) put(pick(TR), px, 0, pz, rr(0, 6.28), 1.6 + core * 0.8 + rr(-0.2, 0.4));
     else if (r < 0.32 + core * 0.45 && UN.length) put(pick(Math.random() < 0.6 ? UN : GR), px, 0, pz, rr(0, 6.28), rr(1, 1.7));
     else if (r > 0.985 && RK.length) put(pick(RK), px, 0, pz, rr(0, 6.28), rr(0.8, 1.6));
     else if (r > 0.97 && LG.length) put(pick(LG), px, 0, pz, rr(0, 6.28), rr(1.2, 1.6));
@@ -1500,6 +1504,18 @@ function buildWorld() {
     if (r >= 0.985 && B.d > 0.15 && DG.length) { if (!free(x, z)) continue; put(pick(DG), x, 0, z, rr(0, 6.28), rr(1.2, 2)); cnt.dg++; continue; }
     if (r >= 0.993 && td > 0.3 && LOGS.length && free(x, z)) put(pick(LOGS), x, 0, z, rr(0, 6.28), rr(1.2, 1.7));
   }
+  // deep woods: in the forest biome core the trees stand on a 7 m grid with tall canopies (no line of sight through, room to walk between trunks)
+  const DEEP = CONIF.concat(BIG, BIG); cnt.deep = 0;
+  if (DEEP.length) for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 7) for (let gx = -W.play + 20; gx < W.play - 20; gx += 7) {
+    const [x, z] = jit(gx, gz, 6, 9), B = biomeW(x, z); if (B.f < 0.6) continue; const td = treeD(x, z); if (td < -0.3) continue;
+    if (hash2(gx * 13 + 4, gz * 7 + 1) > 0.55 + smooth(-0.3, 0.1, td) * 0.4) continue; if (!free(x, z)) continue;
+    const north = smooth(-2000, -3000, z), L = hash2(Math.floor(x / 160), Math.floor(z / 160)) < 0.35 + north * 0.5 && CONIF.length ? CONIF : DEEP;
+    put(pick(L), x, 0, z, rr(0, 6.28), (L === CONIF ? 2.0 : 1.8) + rr(0, 0.8)); cnt.deep++; }
+  // boulders along the foot of the plateau cliffs (like the reference: grey rocks lining the steps)
+  cnt.foot = 0; for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 9) for (let gx = -W.play + 20; gx < W.play - 20; gx += 9) {
+    if (hash2(gx * 5 + 3, gz * 11 + 2) > 0.22) continue; const [x, z] = jit(gx, gz, 8, 4), B = biomeW(x, z); if (B.d > 0.5) continue;
+    const h = worldH(x, z), up = Math.max(worldH(x + 6, z), worldH(x - 6, z), worldH(x, z + 6), worldH(x, z - 6)); if (up - h < 3 || !free(x, z)) continue;
+    put(pick(ROCKS), x, 0, z, rr(0, 6.28), rr(0.9, 2.2)); cnt.foot++; }
   // rock clusters at the foot of the cliffs and in the plains (desert-pack rocks in the desert)
   for (let gz = -W.play + 40; gz < W.beachZ - 50; gz += 70) for (let gx = -W.play + 40; gx < W.play - 40; gx += 70) {
     const [cx2, cz2] = jit(gx, gz, 70, 3); if (fbm(cx2 / 170 - 8, cz2 / 170 + 2) < 0.28) continue; const B = biomeW(cx2, cz2), L = B.d > 0.5 && DR.length ? DR : ROCKS, n = 2 + Math.floor(hash2(gx, gz) * 5);
@@ -7045,6 +7061,7 @@ function start() {
           player.pos.set(d.x + d.out[0] * 1.2, SW, d.z + d.out[1] * 1.2); for (let i = 0; i < 5; i++) step(); interiorAction(); for (let n = 0; n < 200 && !inside; n++) { await new Promise(r => setTimeout(r, 50)); step(); }
           keys.add('KeyW'); for (let i = 0; i < 60; i++) step(); keys.clear(); for (let i = 0; i < 5; i++) step(); const r = inside && inside.room; const kids = r ? r.group.children.length : 0; let vis = 0; if (r) r.group.traverse(o => { if (o.isMesh && o.visible) vis++; });
           console.log('DOORW ' + k + ' inside=' + !!inside + ' pos=' + player.pos.toArray().map(v => v.toFixed(1)) + ' g=' + groundY(player.pos.x, player.pos.z) + ' kids=' + kids + ' visMeshes=' + vis + ' grpVisible=' + (r && r.group.visible) + ' cam=' + camera.position.toArray().map(v => v.toFixed(1))); })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'treecol') { const L = Object.keys(proto).filter(n => /^Tree_[A-F]_\d_?$/.test(n)).sort(); console.log('TROW ' + L.join(' ')); L.forEach((n, k) => put(n, 2000 + (k % 10) * 9, 0.5, -60 + Math.floor(k / 10) * 12, 0, 1.4)); setFreeCam(true); camera.position.set(2040, 40, 10); controls.target.set(2040, 0, -40); controls.update();
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
