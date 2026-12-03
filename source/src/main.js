@@ -350,8 +350,17 @@ const DESIG_SET = new Set(Object.values(DESIG));
 // the reserved model, always in the same colour (first variant), never recoloured by variantOf
 function desigModel(kind) { const b = DESIG[kind]; if (!b) return null; if (proto[b + '_A']) return b + '_A'; if (proto[b]) return b; return Object.keys(proto).sort().find(n => modelBase(n) === b) || null; }
 const PUTREC = [], NOGREEN = [];
+// street furniture registry (main city, ground level): nothing is ever placed inside another object
+const SPROP = /^(Tree_|Lights_|StreetLamp|Lamp_Court|Trashbin|BinB|BinG|Hydrant|Bench_|PlantPot|BushPot|FlowerPot|BusStop|Kiosk|FoodCart|PostBox|NewspaperH|Parkomat|BikePlace|Bilboard|SignHolder|RoadSign|Sign_|Cone_|Bollard|Fountain|Mailbox|Bush_)/, SPOLE = /^(Tree_|Lights_|StreetLamp|Lamp_Court|RoadSign|Sign_)/;
+const SREG = new Map(); const sregK = (x, z) => Math.floor(x / 6) + ',' + Math.floor(z / 6);
+function sFoot(name, x, z, rot, sc) { if (SPOLE.test(name)) return [x - 0.3, z - 0.3, x + 0.3, z + 0.3]; const b = proto[name].bb, c = Math.cos(rot), s = Math.sin(rot); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (const [bx, bz] of [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.min.x, b.max.z], [b.max.x, b.max.z]]) { const px = x + (bx * c + bz * s) * sc, pz = z + (-bx * s + bz * c) * sc; x0 = Math.min(x0, px); x1 = Math.max(x1, px); z0 = Math.min(z0, pz); z1 = Math.max(z1, pz); } return [x0, z0, x1, z1]; }
+function sHits(f) { const out = []; const a = Math.floor(f[0] / 6) - 1, b = Math.floor(f[2] / 6) + 1, c = Math.floor(f[1] / 6) - 1, d = Math.floor(f[3] / 6) + 1; for (let i = a; i <= b; i++) for (let j = c; j <= d; j++) for (const e of SREG.get(i + ',' + j) || []) if (!e.gone && Math.min(f[2], e.f[2]) - Math.max(f[0], e.f[0]) > 0.05 && Math.min(f[3], e.f[3]) - Math.max(f[1], e.f[1]) > 0.05) out.push(e); return out; }
 function put(name, x, y, z, rot = 0, sc = 1, sy) {
   if (!proto[name]) { console.warn('missing', name); return; }
+  let sfoot = null;
+  if (SPROP.test(name) && (y === 0 || y < 3) && Math.abs(x) < HALF + 2 && Math.abs(z) < HALF + 2 && !put._raw) { sfoot = sFoot(name, x, z, rot, sc); const hit = sHits(sfoot);
+    if (hit.length) { if (SPOLE.test(name) && hit.every(e => !SPOLE.test(e.n))) { for (const e of hit) { e.gone = true; if (e.h) hideInstance(e.h); } } else { put.skipped = (put.skipped || 0) + 1; return; } } }
   if (y === 0 && TERRAIN.ready) y = worldH(x, z); // countryside props sit on the relief (0 wherever the ground is kept flat)
   if (/^(Tree|Bush|Bench)/.test(name) && y < 2.5 && NOGREEN.some(r => x > r[0] && x < r[2] && z > r[1] && z < r[3])) return; // fenced truck yards stay clear
   if (!put._raw) name = variantOf(name, x, z);
@@ -364,6 +373,7 @@ function put(name, x, y, z, rot = 0, sc = 1, sy) {
   let b = buckets.get(key); if (!b) { b = { name, mats: [] }; buckets.set(key, b); } if (inst) b.inst = true;
   _q.setFromAxisAngle(_up, rot); _s.set(sc, sy ?? sc, sc); _p.set(x, y, z);
   b.mats.push(new THREE.Matrix4().compose(_p, _q, _s)); rec.key = key; rec.idx = b.mats.length - 1;
+  if (sfoot) { const e = { n: name, f: sfoot, h: { key, idx: b.mats.length - 1 } }; const k = sregK(sfoot[0], sfoot[1]); (SREG.get(k) || SREG.set(k, []).get(k)).push(e); }
   if (y < 2.5 && PROP_COL.test(name)) propCollider(name, x, z, rot, sc);
   if (/^(Lights_5|Lamp_Court|StreetLamp)/.test(name)) registerLamp(name, x, y, z, rot, sc);
   if (y < 2.5 && /^Bench_\d_[A-E](_1)?$/.test(name)) { const s = benchSeat(name, x, z, rot || 0); benches.push({ x: s.x, z: s.z, rot: s.rot, y: s.y }); }
@@ -3369,7 +3379,8 @@ function partition(axis, fixed, a, b, gaps = [], wall) {
   const r = curRoom, Tt = 2.5, w = wall || r.wallName || 'I_Wall_01';
   const piece = (from, len) => { // wall segment along the partition from 'from' (tile units * Tt) for 'len' metres
     const mid = from + len / 2, cx = axis === 'x' ? mid : fixed, cz = axis === 'x' ? fixed : mid;
-    const o = makeObject(w); o.position.set(r.ox + cx, 0, r.oz + cz); o.rotation.y = axis === 'x' ? 0 : Math.PI / 2; o.scale.set(len / Tt, 0.85, 1); r.group.add(o);
+    const bw = proto[w] ? proto[w].bb.max.x - proto[w].bb.min.x : Tt, bc = proto[w] ? (proto[w].bb.max.x + proto[w].bb.min.x) / 2 : 0, sx = len / bw; // the model's real width: no overhang, no gap
+    const o = makeObject(w); o.position.set(r.ox + cx, 0, r.oz + cz); o.rotation.y = axis === 'x' ? 0 : Math.PI / 2; o.scale.set(sx, 1, 1); r.group.add(o);
     r.cols.push(axis === 'x' ? [r.ox + from, r.oz + fixed - 0.12, r.ox + from + len, r.oz + fixed + 0.12] : [r.ox + fixed - 0.12, r.oz + from, r.ox + fixed + 0.12, r.oz + from + len]);
   };
   for (let t = a; t < b; t++) {
@@ -3379,7 +3390,10 @@ function partition(axis, fixed, a, b, gaps = [], wall) {
       let dw = 1.0; if (dn) { const f = footprint(dn, rot); dw = axis === 'x' ? f.maxx - f.minx : f.maxz - f.minz; }
       const open = Math.min(1.3, Math.max(0.9, dw + 0.08)), side = (Tt - open) / 2;
       piece(t * Tt, side); piece(t * Tt + side + open, side);
-      if (dn) { const f = footprint(dn, rot), c0 = t * Tt + side + open / 2; const dx = axis === 'x' ? c0 - (f.minx + f.maxx) / 2 : fixed - (f.minx + f.maxx) / 2, dz = axis === 'x' ? fixed - (f.minz + f.maxz) / 2 : c0 - (f.minz + f.maxz) / 2; const d = iput(dn, dx, dz, rot, 0, false); if (d) d.rotation.y = rot + (axis === 'x' ? -1.2 : 1.2); }
+      if (dn) { // open leaf resting flat against the partition, right beside the opening (hinge on the opening edge)
+        const c0 = t * Tt + side + open / 2; let best = 0, rr = 0; for (const r0 of [0, Math.PI / 2]) { const f = footprint(dn, r0), ext = axis === 'x' ? f.maxx - f.minx : f.maxz - f.minz; if (ext > best) { best = ext; rr = r0; } }
+        const f = footprint(dn, rr), Ld = axis === 'x' ? f.maxx - f.minx : f.maxz - f.minz, th = axis === 'x' ? f.maxz - f.minz : f.maxx - f.minx, along = c0 - open / 2 - Ld / 2, perp = fixed + 0.1 + th / 2;
+        const tx = axis === 'x' ? along : perp, tz = axis === 'x' ? perp : along; iput(dn, tx - (f.minx + f.maxx) / 2, tz - (f.minz + f.maxz) / 2, rr, 0, false); }
       continue;
     }
     piece(t * Tt, Tt);
@@ -3407,7 +3421,7 @@ function buildService(kind) {
     const cars = ['SportCar_1', 'SportCar_5', 'SportCar_9', 'PickUp_3'].filter(n => proto[n]);
     cars.forEach((c, i) => { const o = makeObject(c); o.position.set(R.ox + 2.2 + i * 3.2, 0.24, R.oz + 6.0); o.rotation.y = 0.5; R.group.add(o); R.cols.push([R.ox + 1.2 + i * 3.2, R.oz + 4.4, R.ox + 3.2 + i * 3.2, R.oz + 7.6]); });
     OFFICE(4, 1.4); OFFICE(1.6, 1.4); counter(11.2, 2.1, 2); roomNPC(11.2, 1.3, 'Idle_A-loop', 0); roomNPC(5, 7, 'LookingAround-loop', 0.4);
-    for (const [n, x, z] of [['K_Parts_Pile_Large', 9, 0.8], ['K_Fuel_A_Barrels', 14, 0.8], ['K_Containers_Box_Large', 14.2, 2.4]]) iput(n, x, z, rr(0, 6));
+    for (const [n, x, z] of [['K_Parts_Pile_Large', 9, 0.8], ['K_Fuel_A_Barrels', 14, 0.8], ['K_Containers_Box_Large', 14.2, 2.4]]) iput(n, x, z, 0);
     DECO(0.5, 9.5); DECO(14.5, 9.5); return;
   }
   serviceShell();
@@ -3422,7 +3436,7 @@ function buildService(kind) {
     counter(7.5, 6.0, 2); roomNPC(7.5, 5.45, 'Idle_A-loop', 0);
     wallShelves(0.25, 5.4, 9.6, -1, PHARMA); wallShelves(14.75, 5.4, 9.6, 1, PHARMA);
     if (proto.G_Screen_1) iput('G_Screen_1', 7.5, 6.0, Math.PI, topOf('I_Bar_01'), false);
-    for (let k = 0; k < 8; k++) iput(pick(['K_Containers_Box_Medium', 'K_Containers_Box_Small', 'K_Containers_Box_Large']), rr(0.8, 6.6), rr(0.8, 4.2), rr(0, 6));
+    stockPile(['K_Containers_Box_Medium', 'K_Containers_Box_Small', 'K_Containers_Box_Large'], 0.8, 0.8, 6.6, 4.2, 8);
     OFFICE(11.25, 2.0); iput('I_Library', 14.7, 2.5, -Math.PI / 2); roomNPC(11.25, 2.8, 'Idle_B-loop', Math.PI); roomLabel('Réserve', 3.75); roomLabel('Préparation', 11.25);
     DECO(4, 9.5); DECO(11, 9.5);
   } else if (kind === 'police') {
@@ -3442,7 +3456,7 @@ function buildService(kind) {
     counter(7.5, 6.0, 2); roomNPC(7.5, 5.45, 'Idle_A-loop', 0); hall.sofa();
     for (const [x, z] of [[1.9, 1.5], [5.4, 1.5], [1.9, 3.7], [5.4, 3.7]]) { OFFICE(x, z); if (chance(0.6)) roomNPC(x, z + 0.8, 'Idle_B-loop', Math.PI); }
     if (kind === 'bureaux') { iput(pickExisting(['I_KitchenTable_02']), 11.25, 2.4); for (const [dx, dz, r] of [[-0.5, -0.85, 0], [0.5, -0.85, 0], [-0.5, 0.85, Math.PI], [0.5, 0.85, Math.PI]]) iput('I_OfficeChair_01', 11.25 + dx, 2.4 + dz, r); iput('I_TV', 11.25, 0.2, 0, 0.8, false); }
-    else { for (const x of [8.4, 10.4, 12.4, 14.4]) iput('I_Library', x, 0.25, 0); for (let k = 0; k < 6; k++) iput(pick(['K_Containers_Box_Small', 'K_Containers_Box_Medium']), rr(8.5, 14), rr(2, 4.3), rr(0, 6)); }
+    else { for (const x of [8.4, 10.4, 12.4, 14.4]) iput('I_Library', x, 0.25, 0); stockPile(['K_Containers_Box_Small', 'K_Containers_Box_Medium'], 8.5, 2, 14, 4.3, 6); }
   } else if (kind === 'meubles') {
     counter(7.5, 6.0, 2); roomNPC(7.5, 5.45, 'Idle_A-loop', 0);
     // showroom: bedroom (left back), kitchen (right back), living room in the hall
@@ -3455,7 +3469,7 @@ function buildService(kind) {
     for (const z of [7.0, 8.8]) { for (let k = 0; k < 4; k++) iput('R_StandShelf_1_A', 1.5 + k * 1.0, z, Math.PI / 2); stock(z < 8 ? GROCERY : BAKERY, 1.0, 5.0, z, topOf('R_StandShelf_1_A'), 0, 3, 1.6, 0.16); }
     for (let k = 0; k < 4; k++) if (proto.G_Fridge_2) iput('G_Fridge_2', 14.4, 5.8 + k * 1.05, -Math.PI / 2);
     if (proto.G_Cofe_Maker_1) iput('G_Cofe_Maker_1', 8.2, 6.0, Math.PI, topOf('I_Bar_01'), false);
-    for (let k = 0; k < 6; k++) iput(pick(['K_Fuel_A_Barrels', 'K_Fuel_A_Barrel', 'K_Fuel_A_Jerrycan', 'K_Fuel_B_Barrels']), rr(0.8, 6.5), rr(0.8, 4.2), rr(0, 6));
+    stockPile(['K_Fuel_A_Barrels', 'K_Fuel_A_Barrel', 'K_Fuel_B_Barrels'], 0.8, 0.8, 6.5, 4.2, 6);
     iput('I_Toilet_01', 9.0, 0.5); iput('I_Toilet_02', 11.0, 0.5); iput('I_ShowerTable_01', 13.5, 0.4);
   } else { hall.sofa(); counter(7.5, 6.0, 2); }
 }
@@ -4100,7 +4114,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) {
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r })) })), fines: L.fines, permis: L.permis, x2: { cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush();
 }
 function loadGame() {
@@ -4109,7 +4123,7 @@ function loadGame() {
     M.money = s.money; L.bank = s.bank; L.inv = s.inv || {}; Object.assign(L.needs, s.needs || {}); L.sick = !!s.sick; L.props = [];
     for (const q of s.props || []) { const b = doors[q.b]; if (!b) continue; const u = unitsOf(b)[q.k]; if (!u) continue; u.npc = false; u.furnished = q.furnished; L.props.push({ uid: u.id, own: q.own, mode: q.mode, furnished: q.furnished, due: q.due || RENT_PERIOD, tenant: q.tenant || 0, furn: q.furn || [] }); }
     if (!s.props && s.home != null && doors[s.home]) { setHome(doors[s.home], !!s.homeRent); const p = L.props[0]; if (p) p.furn = s.furn || []; }
-    syncHome(); L.furn = []; L.fines = s.fines || 0; L.permis = !!s.permis; Object.assign(L, s.x2 || {}); const savedCars = (s.x2 && s.x2.cars) || []; delete L.cars; (async () => { if (!VCAT.length) await loadVCat(); for (const q of savedCars) { const v = VCAT.find(v => v.n === q.n); if (v) { const c = await buyVeh(null, v, { x: q.x, z: q.z, r: q.r }); c.fuel = q.fuel; c.hp = q.hp; if (q.tire != null) { c.tire = q.tire; c.tg = q.tg; c.mot = q.mot; c.km = q.km || 0; c.electric = q.mot === 'elec' || c.electric; } c.trunk = q.trunk || {}; } } })(); Object.assign(chest, s.chest || {}); J.job = s.job || null; J.inv = s.jinv || {};
+    syncHome(); L.furn = []; L.fines = s.fines || 0; L.permis = !!s.permis; Object.assign(L, s.x2 || {}); const savedCars = (s.x2 && s.x2.cars) || []; delete L.cars; (async () => { if (!VCAT.length) await loadVCat(); for (const q of savedCars) { const v = VCAT.find(v => v.n === q.n); if (v) { const c = await buyVeh(null, v, { x: q.x, z: q.z, r: q.r }); c.fuel = q.fuel; c.hp = q.hp; if (q.plate) c.plate = q.plate; if (q.tire != null) { c.tire = q.tire; c.tg = q.tg; c.mot = q.mot; c.km = q.km || 0; c.electric = q.mot === 'elec' || c.electric; } c.trunk = q.trunk || {}; } } })(); Object.assign(chest, s.chest || {}); J.job = s.job || null; J.inv = s.jinv || {};
     if (L.props.some(p => p.furn.length)) loadInteriorPack();
     updateMissionHud();
   } catch (e) {}
@@ -4222,9 +4236,15 @@ const topOf = (name, sc = 1) => proto[name] ? proto[name].bb.max.y * sc : 0.8;
 const pickExisting = (arr) => { const a = arr.filter(n => proto[n]); return a.length ? a[Math.floor(rnd() * a.length)] : null; };
 function iputOn(baseName, items, x, z, rot, n = 4, spread = 0.5, sc = 1) {
   const y = topOf(baseName);
-  for (let k = 0; k < n; k++) { const it = pickExisting(items); if (!it) continue; const a = rot, lx = rr(-spread, spread), lz = rr(-spread * 0.5, spread * 0.5); iput(it, x + lx * Math.cos(a) + lz * Math.sin(a), z - lx * Math.sin(a) + lz * Math.cos(a), rr(0, 6.28), y, false, sc); }
+  for (let k = 0; k < n; k++) { const it = pickExisting(items); if (!it) continue; const a = rot, lx = n > 1 ? -spread + (2 * spread) * k / (n - 1) : 0, lz = 0; iput(it, x + lx * Math.cos(a) + lz * Math.sin(a), z - lx * Math.sin(a) + lz * Math.cos(a), a, y, false, sc); } // evenly spaced along the shelf / table, facing its front
 }
 // room shell: W x D tiles of 2.5 m, door gap on the south wall at tile doorI
+// storage: boxes lined up and stacked (no random scatter): rows along the area, same orientation, 2-3 high depending on their size
+function stockPile(list, x0, z0, x1, z1, n) { const L = list.filter(k => proto[k]); if (!L.length) return; let placed = 0, x = x0, z = z0, rowD = 0;
+  while (placed < n) { const nm = L[placed % L.length], f = footprint(nm, 0), w = f.maxx - f.minx, d = f.maxz - f.minz, h = proto[nm].bb.max.y - proto[nm].bb.min.y;
+    if (x + w > x1) { x = x0; z += rowD + 0.15; rowD = 0; } if (z + d > z1) break; const lv = Math.max(1, Math.min(3, Math.floor(1.3 / Math.max(0.2, h))));
+    for (let k = 0; k < lv && placed < n; k++, placed++) iput(nm, x + w / 2 - (f.minx + f.maxx) / 2, z + d / 2 - (f.minz + f.maxz) / 2, 0, k * h, false);
+    x += w + 0.1; rowD = Math.max(rowD, d); } }
 function shell(W, D, floor, wall, doorI) {
   const r = curRoom, T = 2.5;
   r.w = W * T; r.d = D * T;
@@ -4394,9 +4414,9 @@ function buildJouets(toys) {
   for (const tz of [3.0, 6.0]) for (const tx of [2.0, 4.8]) { const t = tables.length ? pick(tables) : 'R_StationTable_1_A'; iput(t, tx, tz, 0); iputOn(t, small, tx, tz, 0, 5, 0.6); }
   // games corner + gym corner
   games.slice(0, 4).forEach((g, i) => iput(g, 1.0 + i * 1.6, 0.8, 0));
-  gym.forEach((g, i) => iput(g, 8.0 + (i % 4) * 1.2, 1.2 + Math.floor(i / 4) * 1.6, rr(-0.2, 0.2)));
+  gym.forEach((g, i) => iput(g, 8.0 + (i % 4) * 1.2, 1.2 + Math.floor(i / 4) * 1.6, 0));
   const net = toys.find(n => /^T_Basketball_Net/.test(n)); if (net) iput(net, 12.3, 7.5, -Math.PI / 2);
-  for (let k = 0; k < 6; k++) { const b = pick(small.filter(n => /Ball|Pin/.test(n)).concat(small).slice(0, 12)); iput(b, rr(8, 12), rr(6, 9.5), rr(0, 6), 0, false); }
+  { const balls = small.filter(n => /Ball/.test(n)); if (proto.R_StandShelf_1_A && balls.length) { iput('R_StandShelf_1_A', 12.0, 6.5, -Math.PI / 2); iputOn('R_StandShelf_1_A', balls, 12.0, 6.5, -Math.PI / 2, 4, 0.4); } } // balls on a rack, not thrown on the floor
   iput('R_StationTable_1_A', 10.5, 9.0, 0); roomNPC(10.5, 8.1, 'Idle_A-loop', Math.PI);
   roomNPC(3.4, 4.5, 'LookingAround-loop', 0);
   // sport corner: a customer walks between the machines (stops in front of each one, facing it) instead of running in place inside them
@@ -4411,7 +4431,7 @@ function buildEntrepot() {
     if (x > 6 && x < 9 && row === 2) continue;
     iput('R_StandShelf_1_A', x, z, 0); iputOn('R_StandShelf_1_A', row === 1 ? T_NAMES.map(n => 'T_' + n) : smallk, x, z, 0, 3, 0.4);
   }
-  for (let k = 0; k < 14; k++) iput(pick(big), rr(0.8, 14.2), rr(8, 9.6), rr(0, 6.28));
+  stockPile(big.slice(0, 6), 0.8, 7.8, 14.2, 9.6, 14);
   for (let k = 0; k < 6; k++) iput(pickExisting(CR_NAMES.map(n => 'CR_' + n)), 1 + k * 0.7, 9.4, 0); iput('T_anvil', 13.6, 8.4, 0.3); iput('T_grindstone', 12.2, 9.2);
   roomNPC(4, 8.8, 'LookingAround-loop', 0); roomNPC(11, 6.4, 'Idle_A-loop', Math.PI);
 }
@@ -5813,7 +5833,7 @@ function buildMairie() {
   labelAt('Salle du conseil', 8.75, 0.3); for (const dx of [-1.2, 1.2]) iput(pickExisting(['I_KitchenTable_02', 'I_KitchenTable_01']), 8.75 + dx, 2.2); for (const dx of [-1.7, -0.6, 0.6, 1.7]) { iput('I_OfficeChair_02', 8.75 + dx, 1.3, 0); iput('I_OfficeChair_02', 8.75 + dx, 3.1, Math.PI); } PLANT('large', 5.6, 0.6); PLANT('large', 11.9, 0.6);
   labelAt('Bureau du maire', 15, 0.3); OFFICE(15, 2.2); iput('I_Library', 17.2, 2.6, -Math.PI / 2); iput(pickExisting(['I_Fireplace_02', 'I_Fireplace_01']), 15, 4.6, Math.PI); roomNPC(15, 3.0, 'Idle_B-loop', Math.PI);
   labelAt('État civil', 2.5, 5.3); OFFICE(1.5, 7.2); OFFICE(3.6, 7.2); OFFICE(2.5, 11.4); roomNPC(1.5, 8.0, 'Idle_B-loop', Math.PI); iput('I_Library', 0.3, 13.6, Math.PI / 2);
-  labelAt('Archives', 15, 5.3); for (const z of [7.0, 9.5, 12.0]) { iput('I_Library', 13.4, z, Math.PI / 2); iput('I_Library', 17.2, z, -Math.PI / 2); } for (let k = 0; k < 5; k++) iput(pick(['K_Containers_Box_Small', 'K_Containers_Box_Medium']), rr(14.4, 16.2), rr(6.5, 14), rr(0, 6));
+  labelAt('Archives', 15, 5.3); for (const z of [7.0, 9.5, 12.0]) { iput('I_Library', 13.4, z, Math.PI / 2); iput('I_Library', 17.2, z, -Math.PI / 2); } stockPile(['K_Containers_Box_Small', 'K_Containers_Box_Medium'], 14.4, 6.5, 16.2, 14, 5);
   labelAt('🏛️ Mairie', 8.75, 5.3); counter(8.75, 6.6, 3); roomNPC(8.75, 5.95, 'Idle_A-loop', 0); waitingArea();
 }
 
@@ -5863,7 +5883,7 @@ function flatSpots(room) {
 function buildRestoPlan() {
   planShell(pickExisting(['I_Floor_10', 'I_Floor_14', 'I_Floor_20']), pickExisting(['I_Wall_06', 'I_Wall_07', 'I_Wall_08']));
   partition('z', 5, 0, 2, [1]); partition('z', 12.5, 0, 4, [1, 3]); partition('x', 5, 5, 7, []); partition('x', 10, 5, 7, []);
-  labelAt('Réserve', 2.5, 0.3); for (const x of [1.0, 2.6, 4.2]) iput('I_Library', x, 0.25, 0); for (let k = 0; k < 7; k++) iput(pick(['K_Containers_Box_Medium', 'K_Containers_Box_Small', 'K_Containers_Box_Large']), rr(0.8, 4.2), rr(1.8, 4.4), rr(0, 6));
+  labelAt('Réserve', 2.5, 0.3); for (const x of [1.0, 2.6, 4.2]) iput('I_Library', x, 0.25, 0); stockPile(['K_Containers_Box_Medium', 'K_Containers_Box_Small', 'K_Containers_Box_Large'], 0.8, 1.8, 4.2, 4.4, 7);
   labelAt('Cuisine', 8.75, 0.3);
   const line = ['R_Furnit_A_1_A', 'R_Owen_A', 'R_Furnit_A_4_A', 'R_Sink_A', 'R_Furnit_A_6_A'];
   let x = 5.4; for (const n of line) { if (!proto[n]) continue; const f = footprint(n, 0); iput(n, x + (f.maxx - f.minx) / 2, 0.5, 0); if (n !== 'R_Owen_A' && n !== 'R_Sink_A') iputOn(n, ['R_Pan_1_A', 'R_CookingPot_1_A', 'R_CuttingBoard_1_A', 'R_Bowl_1_A'], x + (f.maxx - f.minx) / 2, 0.5, 0, 2, 0.3); x += f.maxx - f.minx; }
@@ -5893,7 +5913,7 @@ function buildAgency(kind) {
   labelAt(T[0], 8.75, 0.3); counter(8.75, 2.4, 3); roomNPC(8.75, 1.7, 'Idle_A-loop', 0); PLANT('large', 6.0, 0.7); PLANT('large', 11.5, 0.7);
   labelAt(T[1], 2.5, 0.3); OFFICE(2.5, 2.2); iput('I_Library', 0.3, 2.6, Math.PI / 2); for (const dx of [-0.5, 0.5]) iput('I_OfficeChair_02', 2.5 + dx, 3.6, Math.PI); roomNPC(2.5, 3.0, 'Idle_B-loop', Math.PI);
   labelAt(T[2], 15, 0.3);
-  if (kind === 'banque') { for (const [n, x, z] of [['K_Gold_Bars_Stack_Large', 13.6, 1.0], ['K_Money_Pile_Large', 15.4, 1.0], ['K_Money_Bills_Stack_Large', 17.0, 1.2], ['K_Gems_Chest', 15.4, 3.4]]) iput(n, x, z, rr(0, 6)); }
+  if (kind === 'banque') { for (const [n, x, z] of [['K_Gold_Bars_Stack_Large', 13.6, 1.0], ['K_Money_Pile_Large', 15.4, 1.0], ['K_Money_Bills_Stack_Large', 17.0, 1.2], ['K_Gems_Chest', 15.4, 3.4]]) iput(n, x, z, 0); }
   else { OFFICE(15, 2.2); iput('I_Library', 17.2, 2.6, -Math.PI / 2); for (const dx of [-0.5, 0.5]) iput('I_OfficeChair_02', 15 + dx, 3.6, Math.PI); roomNPC(15, 3.0, 'Idle_B-loop', Math.PI); }
   // lounge
   iput(pickExisting(['I_Catpet_01', 'I_Catpet_02']), 8.75, 10.2, 0, 0.01, false); iput('I_RoomTable_01', 8.75, 10.2);
@@ -6185,14 +6205,29 @@ function updateCallouts(dt, t) {
   }
 }
 // ---- hotel: rooms for one night (studio: double bed, plants, table, TV)
+// furniture orientation: which local direction is the 'front' of each model (seat side of a sofa, screen of a TV, front of a toilet...); default +Z
+const FRONT = { TV: 1, I_TV: 1, I_Toilet: 1, I_Sofa: 1, I_Bed: 1, I_Bath: 1 };
+function frontSign(n) { for (const k in FRONT) if (n.startsWith(k)) return FRONT[k]; return 1; }
+function iface(n, x, z, dx, dz, y, col) { const r = Math.atan2(dx, dz) + (frontSign(n) < 0 ? Math.PI : 0); return iput(n, x, z, r, y, col); } // place n at (x,z) with its front looking along (dx,dz)
+// hotel suite 10 x 7.5 m: bedroom (top left), bathroom (top right), living room with the entrance (bottom); real walls and doors between them
 function buildHotelRoom() {
   curRoom.wallName = pickExisting(IW); shell(4, 3, pickExisting(['I_Floor_05', 'I_Floor_08']), curRoom.wallName, 3);
-  iput(pickExisting(['I_Bed2_01', 'I_Bed2_02']), 2.4, 1.6, 0); iput('I_Bed_Table_01', 0.6, 0.4); iput('I_Bed_Table_02', 4.2, 0.4); iput('I_Lamp_03', 0.6, 0.4, 0, topOf('I_Bed_Table_01'), false);
-  iput('I_RoomTable_01', 7.6, 1.2, -Math.PI / 2); iput('I_TV', 7.6, 1.2, -Math.PI / 2, topOf('I_RoomTable_01'), false);
-  iput(pickExisting(['I_KitchenTable_01', 'I_KitchenTable_03']), 5.6, 5.0); iput('I_KitchenChair_01', 5.6, 5.8, Math.PI); PLANT('medium', 5.6, 5.0 - 0.0 + 0.0); 
-  PLANT('large', 0.6, 6.8); PLANT('small', 7.4, 6.8); iput(pickExisting(['I_Sofa_06', 'I_Sofa_04']), 2.4, 5.6, 0);
-  iput('I_Toilet_01', 7.6, 3.6, -Math.PI / 2);
-  curRoom.spots = { bed: new THREE.Vector3(curRoom.ox + 2.4, 0, curRoom.oz + 3.0) }; curRoom.hotel = true;
+  partition('x', 5, 0, 2, []);            // bedroom / living room wall (z = 5, x 0..5)
+  partition('z', 5, 0, 2, [1]);           // bedroom door (x = 5, z 2.5..5)
+  partition('z', 7.5, 0, 1, []);          // bathroom side wall (x = 7.5, z 0..2.5)
+  partition('x', 2.5, 3, 4, [3]);         // bathroom door (z = 2.5, x 7.5..10)
+  // bedroom
+  iface(pickExisting(['I_Bed2_01', 'I_Bed2_02']), 2.5, 1.7, 0, 1); iput('I_Bed_Table_01', 0.6, 0.45); iput('I_Bed_Table_02', 4.4, 0.45); iput(pickExisting(['I_Lamp_03', 'I_Lamp_04']), 0.6, 0.45, 0, topOf('I_Bed_Table_01'), false);
+  if (proto.R_StandShelf_1_A) iface('R_StandShelf_1_A', 0.45, 4.0, 1, 0); PLANT('small', 4.5, 4.5);
+  // bathroom
+  iface('I_Toilet_01', 8.2, 0.55, 0, 1); iface(pickExisting(['I_InteractiveSink_01', 'I_InteractiveSink_02', 'R_Sink_A']), 9.45, 1.3, -1, 0); if (proto.I_Mirror_01) iput('I_Mirror_01', 9.9, 1.3, -Math.PI / 2, 1.3, false);
+  if (proto.I_Towel_01) iput('I_Towel_01', 8.9, 0.1, 0, 1.0, false);
+  // living room: TV against the west wall, sofa facing it, table and chair by the window side
+  iface('I_RoomTable_01', 0.55, 6.25, 1, 0); iface('I_TV', 0.55, 6.25, 1, 0, topOf('I_RoomTable_01'), false);
+  iface(pickExisting(['I_Sofa_06', 'I_Sofa_04']), 3.3, 6.25, -1, 0);
+  iput(pickExisting(['I_KitchenTable_01', 'I_KitchenTable_03']), 6.3, 4.2); iface('I_KitchenChair_01', 6.3, 5.0, 0, -1);
+  PLANT('large', 9.4, 3.2); PLANT('medium', 4.4, 7.0);
+  curRoom.spots = { bed: new THREE.Vector3(curRoom.ox + 2.5, 0, curRoom.oz + 3.0) }; curRoom.hotel = true;
 }
 const HOTEL_NIGHT = 45;
 function hotelMenu(door) { // hotel reception: nights only (no flats, no lease)
@@ -6396,7 +6431,7 @@ function badlyParked(car) {
   if (Math.abs(p.x) > HALF + 2 || Math.abs(p.z) > HALF + 2) return false; // countryside (farm, quarry)
   if (!BAYS) BAYS = parkedSpots.map(s => [s.x, s.z]).concat(L.impoundBays || []);
   if (BAYS.some(([x, z]) => Math.abs(p.x - x) < 2.6 && Math.abs(p.z - z) < 2.6)) return false; // in a parking bay
-  if (L.street && L.street.car === car && L.street.paidUntil > gameNow()) return false;
+  if (ticketUntil(car) > gameNow()) return false;
   return true;
 }
 function updateImpound(dt) {
@@ -6476,18 +6511,23 @@ function vehiclePanel(car) {
   const go = document.createElement('button'); go.className = 'mc'; go.textContent = '🚗 Monter dans le véhicule'; go.onclick = () => { closeMenu(); toggleCar(); }; m.append(go);
   const cl = document.createElement('button'); cl.className = 'mc'; cl.textContent = 'Fermer'; cl.onclick = () => closeMenu(); m.append(cl);
 }
+// street parking: one ticket per car (like a plate), valid until it expires wherever the car stands in the paid zone; every parked car is followed
+const carKey = (c) => c.plate || (c.plate = 'P' + Math.random().toString(36).slice(2, 8));
+function ticketUntil(car) { return ((L.tickets || {})[carKey(car)]) || 0; }
 function onCarParked(car) {
-  const p = car.obj.position; if (!inPaid(p.x, p.z) || lotsParking.some(l => Math.abs(p.x - l.x) < 21 && Math.abs(p.z - l.z) < 21)) { L.street = null; return; }
-  L.street = { car, x: p.x, z: p.z, paidUntil: 0, since: gameNow(), fined: false };
-  banner('🅿️ Zone payante : ' + PAID.price + ' $ / heure — paie dans l’appli Parking du téléphone (T) ou à l’horodateur', 3200);
+  const p = car.obj.position; L.parkedCars = (L.parkedCars || []).filter(s => s.car !== car);
+  if (!inPaid(p.x, p.z) || lotsParking.some(l => Math.abs(p.x - l.x) < 21 && Math.abs(p.z - l.z) < 21)) { L.street = null; return; }
+  const s = { car, x: p.x, z: p.z, since: gameNow(), fined: false }; L.parkedCars.push(s); L.street = s;
+  const left = Math.round(ticketUntil(car) - gameNow());
+  if (left > 0) banner('🅿️ Ticket encore valable ' + left + ' min pour ce véhicule', 2400);
+  else banner('🅿️ Zone payante : ' + PAID.price + ' $ / heure — paie dans l’appli Parking du téléphone (T) ou à l’horodateur', 3200);
 }
 function updatePaid() {
-  const s = L.street; if (!s) return;
-  if (player.inCar === s.car || Math.hypot(s.car.obj.position.x - s.x, s.car.obj.position.z - s.z) > 3) { L.street = null; return; }
-  const now = gameNow();
-  if (!s.fined && now > Math.max(s.paidUntil, s.since + 20)) { s.fined = true; L.fines += 25; phoneNotify('🚓 Police', 'Amende stationnement : 25 $ (zone payante sans ticket)'); banner('🚨 Amende de stationnement : 25 $', 2200); }
+  const now = gameNow(); L.parkedCars = (L.parkedCars || []).filter(s => player.inCar !== s.car && Math.hypot(s.car.obj.position.x - s.x, s.car.obj.position.z - s.z) <= 3);
+  if (L.street && !L.parkedCars.includes(L.street)) L.street = null;
+  for (const s of L.parkedCars) if (!s.fined && now > Math.max(ticketUntil(s.car), s.since + 20)) { s.fined = true; L.fines += 25; phoneNotify('🚓 Police', 'Amende stationnement : 25 $ (' + (s.car.name || 'véhicule') + ' sans ticket)'); banner('🚨 Amende de stationnement : 25 $', 2200); }
 }
-function payStreet(hours) { const s = L.street; if (!s) return; if (!payMoney(PAID.price * hours)) return; s.paidUntil = Math.max(s.paidUntil, gameNow()) + hours * 60; s.fined = false; phoneNotify('🅿️ Parking', 'Stationnement payé : ' + hours + ' h'); }
+function payStreet(hours) { const s = L.street || (L.parkedCars || []).slice(-1)[0]; if (!s) return; if (!payMoney(PAID.price * hours)) return; const k = carKey(s.car); L.tickets = L.tickets || {}; L.tickets[k] = Math.max(L.tickets[k] || 0, gameNow()) + hours * 60; s.fined = false; phoneNotify('🅿️ Parking', 'Stationnement payé : ' + hours + ' h (' + (s.car.name || 'véhicule') + ')'); }
 function parkomatNear() { if (player.inCar || inside) return null; return parkomats.find(p => Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 1.8) || null; }
 const parkomats = [];
 function drawPaidOnMap(c, k) {
@@ -6616,8 +6656,15 @@ function gridRoute(c, A, B) { // A, B: world points; route on the road centre li
   const onRoad = (p) => { const sx = snap(p.x, L0x), sz = snap(p.z, L0z); return Math.abs(p.x - sx) < Math.abs(p.z - sz) ? { x: sx, z: Math.max(L0z, Math.min(L0z + c.n * P, p.z)), v: true } : { x: Math.max(L0x, Math.min(L0x + c.n * P, p.x)), z: sz, v: false }; };
   const a = onRoad(A), b = onRoad(B), cross = (p, toward) => p.v ? { x: p.x, z: snap(toward.z, L0z) === p.z ? p.z : (toward.z > p.z ? Math.ceil((p.z - L0z) / P) : Math.floor((p.z - L0z) / P)) * P + L0z } : { x: (toward.x > p.x ? Math.ceil((p.x - L0x) / P) : Math.floor((p.x - L0x) / P)) * P + L0x, z: p.z };
   const ia = cross(a, b), ib = cross(b, a), pts = [a, ia, { x: ib.x, z: ia.z }, ib, b].map(p => new THREE.Vector3(p.x, RT + 0.24, p.z));
-  return pts.filter((p, k) => k === 0 || p.distanceTo(pts[k - 1]) > 0.5);
+  return laneShift(pts.filter((p, k) => k === 0 || p.distanceTo(pts[k - 1]) > 0.5));
 }
+// drive on the right-hand lane (2 m from the centre line), like the traffic: every segment is shifted to its right, corners meet where both shifted lines cross
+function laneShift(pts, lane = LANE) { if (pts.length < 2) return pts; const out = [], seg = [];
+  for (let k = 0; k + 1 < pts.length; k++) { const d = pts[k + 1].clone().sub(pts[k]); d.y = 0; const L2 = d.length(); if (L2 < 1e-3) continue; d.divideScalar(L2); seg.push({ a: pts[k], b: pts[k + 1], d, r: new THREE.Vector3(-d.z, 0, d.x) }); }
+  if (!seg.length) return pts; out.push(seg[0].a.clone().addScaledVector(seg[0].r, lane));
+  for (let k = 1; k < seg.length; k++) { const p = seg[k].a, A = seg[k - 1], B = seg[k], cr = A.d.x * B.d.z - A.d.z * B.d.x;
+    if (Math.abs(cr) < 1e-3) out.push(p.clone().addScaledVector(B.r, lane)); else out.push(p.clone().addScaledVector(A.r, lane).addScaledVector(B.r, lane)); }
+  const z = seg[seg.length - 1]; out.push(z.b.clone().addScaledVector(z.r, lane)); return out; }
 const routeLen = (pts) => pts.reduce((s, p, k) => k ? s + p.distanceTo(pts[k - 1]) : 0, 0);
 function taxiDests(c) { // main places of THIS city + home / office / factory when owned and in this city
   const inC = (x, z) => cityAt(x, z) === c || (cityAt(x, z) && cityAt(x, z).name === c.name), r = [];
@@ -6647,7 +6694,7 @@ function updateTaxi(dt) {
   if (!TX) return; const o = TX.obj;
   if (TX.stage === 'come' || TX.stage === 'ride') {
     let step = TX_SPEED * dt;
-    while (step > 0 && TX.i < TX.path.length) { const tg = TX.path[TX.i], d = o.position.distanceTo(tg); if (d <= step) { o.position.copy(tg); step -= d; TX.i++; } else { const v = tg.clone().sub(o.position).normalize(); o.position.addScaledVector(v, step); o.rotation.y = Math.atan2(v.x, v.z); step = 0; } }
+    while (step > 0 && TX.i < TX.path.length) { const tg = TX.path[TX.i], d = o.position.distanceTo(tg); if (d <= step) { o.position.copy(tg); step -= d; TX.i++; } else { const v = tg.clone().sub(o.position).normalize(); o.position.addScaledVector(v, step); o.rotation.y = Math.atan2(v.x, v.z) + Math.PI; step = 0; } } // vehicle models face −Z, like the traffic
     if (TX.i >= TX.path.length) {
       if (TX.stage === 'come') { TX.stage = 'wait'; banner('🚕 Ton taxi est arrivé : E pour monter', 2200); phoneNotify('🚕 Taxi', 'Ton taxi t’attend'); }
       else { const v = new THREE.Vector3(TX.dest.x, SW, TX.dest.z); collide(v, 0.6); player.onBus = null; player.ch.o.visible = true; player.pos.set(v.x, groundY(v.x, v.z), v.z); banner('Arrivé : ' + TX.dest.n, 1600); phoneNotify('🚕 Taxi', 'Arrivé : ' + TX.dest.n); scene.remove(o); TX = null; }
@@ -6726,7 +6773,7 @@ const APP = {
   parking(s) {
     const st = L.street;
     if (!st) s.append(pel('p', 'pt', 'Aucune voiture garée en zone payante.\nZone payante = centre-ville (bleu sur la carte), ' + PAID.price + ' $ / h.\nParkings à barrière : ' + LOT_PRICE + ' $ à l’entrée.'));
-    else { const left = Math.max(0, st.paidUntil - gameNow()); s.append(pel('p', 'pt', '🚗 Garée en zone payante\n' + (left > 0 ? 'Ticket valable encore ' + Math.round(left) + ' min (jeu)' : st.fined ? 'Amende reçue — paie un ticket' : 'Sans ticket !')));
+    else { const left = Math.max(0, ticketUntil(st.car) - gameNow()); s.append(pel('p', 'pt', '🚗 Garée en zone payante\n' + (left > 0 ? 'Ticket valable encore ' + Math.round(left) + ' min (jeu)' : st.fined ? 'Amende reçue — paie un ticket' : 'Sans ticket !')));
       for (const hh of [1, 3, 6]) s.append(prow('Payer ' + hh + ' h — ' + PAID.price * hh + ' $', () => payStreet(hh))); }
     const lot = lotsParking.slice().sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z))[0];
     if (lot) s.append(prow('📍 GPS vers le parking le plus proche', () => gpsSet(lot.x, lot.z, 'Parking')));
@@ -6951,10 +6998,10 @@ function start() {
         cam.yaw = -0.6; cam.dist = 24; cam.pitch = 0.6; for (let i = 0; i < 3; i++) step();
       } else if (auto === 'taxi2') { // call a taxi, wait for it, board, ride to a destination, check that it stayed on the road lines of the city
         game.on = true; window.PENDING = (async () => { const o = {}; const c = cityAt(player.pos.x, player.pos.z); o.city = c && c.name; M.money = 200; callTaxi(c); let n = 0, off = 0;
-          const onLine = (p) => { const L0 = c.x - c.h, Z0 = c.z - c.h, dx = Math.abs(((p.x - L0) % P + P) % P), dz = Math.abs(((p.z - Z0) % P + P) % P); return Math.min(dx, P - dx) < 0.6 || Math.min(dz, P - dz) < 0.6; };
-          while (TX && TX.stage === 'come' && n < 3000) { step(); n++; if (!onLine(TX.obj.position)) off++; } o.arrivedSteps = n; o.stage = TX && TX.stage; player.pos.copy(TX.obj.position); player.pos.x += 2; o.prompt = lifePrompt(); lifeAction();
+          const onLine = (p) => { const L0 = c.x - c.h, Z0 = c.z - c.h, dx = Math.abs(((p.x - L0) % P + P) % P), dz = Math.abs(((p.z - Z0) % P + P) % P); const ex = Math.min(dx, P - dx), ez = Math.min(dz, P - dz); return (Math.abs(ex - LANE) < 0.6 || Math.abs(ez - LANE) < 0.6 || (ex < LANE + 0.6 && ez < LANE + 0.6)); }; // on a lane 2 m from the centre (or turning inside a crossing)
+          let wrong = 0, pp = null; while (TX && TX.stage === 'come' && n < 3000) { step(); n++; { const q = TX.obj.position.clone(); if (pp) { const d = q.clone().sub(pp); if (d.length() > 0.05) { d.normalize(); const fx = -Math.sin(TX.obj.rotation.y), fz = -Math.cos(TX.obj.rotation.y); if (fx * d.x + fz * d.z < 0.5) wrong++; } } pp = q; } if (!onLine(TX.obj.position)) off++; } o.arrivedSteps = n; o.stage = TX && TX.stage; player.pos.copy(TX.obj.position); player.pos.x += 2; o.prompt = lifePrompt(); lifeAction();
           const rows = [...document.querySelectorAll('#menu button')].map(b => b.textContent); o.dests = rows.length; o.sample = rows.slice(0, 4); [...document.querySelectorAll('#menu button')][1].click(); o.riding = !!player.onBus;
-          n = 0; while (TX && n < 6000) { step(); n++; if (TX && !onLine(TX.obj.position)) off++; } o.rideSteps = n; o.done = !TX; o.offRoad = off; o.money = M.money; o.pos = [Math.round(player.pos.x), Math.round(player.pos.z)];
+          n = 0; while (TX && n < 6000) { step(); n++; if (TX && !onLine(TX.obj.position)) off++; } o.rideSteps = n; o.done = !TX; o.offRoad = off; o.wrongFacing = typeof wrong !== 'undefined' ? wrong : -1; o.money = M.money; o.pos = [Math.round(player.pos.x), Math.round(player.pos.z)];
           player.pos.set(-900, 0, 300); o.country = !cityAt(player.pos.x, player.pos.z);
           console.log('TAXI2 ' + JSON.stringify(o)); })().catch(e => console.log('ERR ' + e.stack));
       } else if (auto === 'fly') {
@@ -7489,6 +7536,35 @@ function start() {
   { const sk = {}; scene.traverseVisible(x => { if (!x.isSkinnedMesh) return; let p = x; while (p.parent && p.parent !== scene) p = p.parent; const k = peds.some(q => q.o === p) ? 'ped' : players.some(q => q.o === p) ? 'player' : cars.some(c => c.obj === p) ? 'carDriver' : (p.userData.name || p.name || p.type).slice(0, 20); sk[k] = (sk[k] || 0) + 1; }); { const ex = []; scene.traverseVisible(x => { if (!x.isSkinnedMesh || ex.length > 6) return; let p = x; while (p.parent && p.parent !== scene) p = p.parent; if (peds.some(q => q.o === p) || players.some(q => q.o === p)) return; const w = new THREE.Vector3(); p.getWorldPosition(w); ex.push((p.userData.name || p.name || '') + '@' + w.toArray().map(v => v.toFixed(0)) + ' kids=' + p.children.length + ' ud=' + Object.keys(p.userData).join('/')); }); console.log('SKINEX ' + ex.join(' | ')); } console.log('SKINBY ' + JSON.stringify(Object.entries(sk).sort((a, b) => b[1] - a[1]).slice(0, 12))); }
   { const fr2 = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); const c = {}; scene.traverseVisible(x => { if (!x.isMesh) return; if (x.isInstancedMesh) { if (!x.count || !fr2.intersectsSphere(x.boundingSphere)) return; } else if (x.frustumCulled && !fr2.intersectsObject(x)) return; const b = x.isInstancedMesh ? ([...buckets.values()].find(b => b.meshes && b.meshes.includes(x)) || {}).name || 'inst?' : x.isSkinnedMesh ? 'skin' : CHUNKS.includes(x) ? 'chunk' : 'loose'; const k = String(b).replace(/_[A-Z0-9]+$/, '').slice(0, 18); c[k] = (c[k] || 0) + 1; }); let tot = 0; for (const v of Object.values(c)) tot += v; console.log('REAL ' + tot + ' ' + JSON.stringify(Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 16))); }
   console.log('DRAWN ' + JSON.stringify(Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 18))); }console.log('RSTAT ' + o.join(' | ')); })();
+      } else if (auto === 'ticket') { game.on = true; window.PENDING = (async () => { if (!VCAT.length) await loadVCat(); M.money = 500; const o = {};
+          const A = await buyVeh(null, VCAT[0], { x: 0, z: 0 }), B = await buyVeh(null, VCAT[1], { x: 0, z: 0 }); let spot = null; for (let x = -300; x < 300 && !spot; x += 7) for (let z = -300; z < 300; z += 7) if (inPaid(x, z) && !lotsParking.some(l => Math.abs(x - l.x) < 21 && Math.abs(z - l.z) < 21)) { spot = [x, z]; break; }
+          const park = (c, dx) => { c.obj.position.set(spot[0] + dx, RT, spot[1]); onCarParked(c); };
+          park(A, 0); payStreet(1); o.paidA = Math.round(ticketUntil(A) - gameNow());
+          player.inCar = A; updatePaid(); player.inCar = null; A.obj.position.x += 1; park(A, 0.5); GT.min += 25; updatePaid(); o.reparkSameStillValid = ticketUntil(A) > gameNow(); o.finesAfterRepark = L.fines;
+          park(B, 6); o.newCarValid = ticketUntil(B) > gameNow(); GT.min += 25; updatePaid(); o.finesNewCarUnpaid = L.fines; o.tracked = L.parkedCars.length;
+          GT.min += 40; updatePaid(); o.finesAfterAExpired = L.fines; console.log('TICKET ' + JSON.stringify(o)); })();
+      } else if (auto === 'overlap') { // every street prop of the main city against every other one: real rotated footprints, hidden instances ignored
+        const hid = new Set(); for (const r of PUTREC) { const b = buckets.get(r.key); if (b && r.idx >= 0) { const mt = b.mats[r.idx]; if (!mt || (mt.elements[0] === 0 && mt.elements[5] === 0)) hid.add(r.log); } }
+        const PROP = /^(Tree_|Lights_|StreetLamp|Lamp_Court|Trashbin|BinB|BinG|Hydrant|Bench_|PlantPot|BushPot|FlowerPot|BusStop|Kiosk|FoodCart|PostBox|NewspaperH|Parkomat|BikePlace|Bilboard|SignHolder|RoadSign|Sign_|Cone_|Bollard|Fountain|Mailbox|Table|Umbrella|Bush_)/;
+        const items = []; PUTLOG.forEach((p, i) => { const [n, x, y, z, rot, sc] = p; if (hid.has(i) || Math.abs(x) > HALF || Math.abs(z) > HALF || y > 3 || !PROP.test(n) || !proto[n]) return; const b = proto[n].bb, c = Math.cos(rot), s = Math.sin(rot), xs = [], zs = [];
+          for (const [bx, bz] of [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.min.x, b.max.z], [b.max.x, b.max.z]]) { xs.push(x + (bx * c + bz * s) * sc); zs.push(z + (-bx * s + bz * c) * sc); }
+          const pole = /^(Tree_|Lights_|StreetLamp|Lamp_Court|RoadSign|Sign_)/.test(n); const cx = pole ? x : (Math.min(...xs) + Math.max(...xs)) / 2, cz = pole ? z : (Math.min(...zs) + Math.max(...zs)) / 2, hx = pole ? 0.3 : (Math.max(...xs) - Math.min(...xs)) / 2, hz = pole ? 0.3 : (Math.max(...zs) - Math.min(...zs)) / 2; items.push({ n, i, x0: cx - hx, x1: cx + hx, z0: cz - hz, z1: cz + hz }); });
+        const G = new Map(); for (const it of items) { const k = Math.floor(it.x0 / 8) + ',' + Math.floor(it.z0 / 8); (G.get(k) || G.set(k, []).get(k)).push(it); }
+        const hits = []; for (const a2 of items) { const gx = Math.floor(a2.x0 / 8), gz = Math.floor(a2.z0 / 8); for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const b2 of G.get((gx + dx) + ',' + (gz + dz)) || []) { if (b2.i <= a2.i) continue; const ox = Math.min(a2.x1, b2.x1) - Math.max(a2.x0, b2.x0), oz = Math.min(a2.z1, b2.z1) - Math.max(a2.z0, b2.z0); if (ox > 0.08 && oz > 0.08) hits.push([a2.n, b2.n, ((a2.x0 + a2.x1) / 2).toFixed(1), ((a2.z0 + a2.z1) / 2).toFixed(1)]); } }
+        const pair = {}; for (const h of hits) { const k = [h[0].replace(/_[A-Z0-9]+(_\d)?$/, ''), h[1].replace(/_[A-Z0-9]+(_\d)?$/, '')].sort().join(' + '); pair[k] = (pair[k] || 0) + 1; }
+        console.log('OVL props=' + items.length + ' overlaps=' + hits.length); for (const [k, v] of Object.entries(pair).sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log('OVLP ' + v + ' ' + k); console.log('OVLX ' + JSON.stringify(hits.slice(0, 12)));
+      } else if (auto === 'doors') { // each door: walking straight out of it, do you reach the road within 9 m (sidewalk side) ?
+        const onRoad = (x, z) => { for (let k = 0; k <= N; k++) { if (Math.abs(x - lineX(k)) < ROAD / 2) return true; if (Math.abs(z - lineX(k)) < ROAD / 2) return true; } return false; };
+        const bad = []; let n = 0; for (const d of doors) { if (Math.abs(d.x) > HALF || Math.abs(d.z) > HALF || d.unit || d.village) continue; n++; let ok = false, dist = 0; for (let s = 0.5; s <= 9; s += 0.5) if (onRoad(d.x + d.out[0] * s, d.z + d.out[1] * s)) { ok = true; dist = s; break; }
+          if (!ok) bad.push([d.service || d.type, d.x.toFixed(1), d.z.toFixed(1), d.out.map(v => v.toFixed(1)).join(','), (d.bld && d.bld.nm) || '']); }
+        console.log('DOORS total=' + n + ' notFacingRoad=' + bad.length); const by = {}; for (const b of bad) by[b[0]] = (by[b[0]] || 0) + 1; console.log('DOORBY ' + JSON.stringify(by)); for (let i = 0; i < Math.min(bad.length, 20); i += 5) console.log('DOORX ' + JSON.stringify(bad.slice(i, i + 5)));
+      } else if (auto === 'intview') { // top view of one interior (no roof / no dark shell), then a low view from the entrance
+        game.on = true; window.PENDING = (async () => { const k = Q.get('k') || 'hotelroom'; let d;
+          if (k === 'hotelroom') d = hotelRoomDoor(doors.find(x => x.service === 'hotel')); else if (k === 'appart') d = doors.find(x => x.type === 'appart' && x.unit) || lobbyFor(doors.find(x => x.type === 'appart')); else if (['resto', 'epicerie', 'entrepot', 'jouets'].includes(k)) d = doors.find(x => x.type === k && !x.unit); else d = doors.find(x => x.service === k);
+          d._viaLobby = true; await enterDoor(d); for (let i = 0; i < 15; i++) step(); for (const mx of mixers) mx.update(0.2); const r = inside.room; r.group.traverse(o => { if (o.isMesh && o.material && (o.material.side === THREE.BackSide || /ceil|roof/i.test(o.parent && o.parent.userData.name || ''))) o.visible = false; if (o.userData && /Ceiling|Lamp_Ceil/i.test(o.userData.name || '')) o.visible = false; });
+          setFreeCam(true); scene.fog = null; const cx = r.ox + r.w / 2, cz = r.oz + r.d / 2;
+          if (Q.get('cv')) { const v = Q.get('cv').split(',').map(Number); camera.position.set(r.ox + v[0], v[1], r.oz + v[2]); controls.target.set(r.ox + v[3], v[4], r.oz + v[5]); } else if (Q.get('low')) { camera.position.set(cx, 1.7, r.oz + r.d - 0.4); controls.target.set(cx, 1.2, r.oz + 1); } else { camera.position.set(cx, Math.max(r.w, r.d) * 1.25, cz + 0.01); controls.target.set(cx, 0, cz); }
+          camera.far = 500; camera.updateProjectionMatrix(); controls.update(); console.log('ROOM ' + k + ' w=' + r.w + ' d=' + r.d); })();
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
@@ -7516,7 +7592,7 @@ function start() {
         togglePhone(true); phoneGo('carte'); window.MSTATE = { label: g1.label, d1: Math.round(g1.d), d2: Math.round(g2.d), rel: +g2.rel.toFixed(2), arr: g2.arr, strip: document.getElementById('gpsStrip').style.display, box: PH.gpsBox && PH.gpsBox.textContent.slice(0, 80), notifs: PH.notifs.length };
       } else if (auto === 'paid') {
         const c = parkedPlayerCars[0]; c.obj.position.set(blockC(6) + 26, SW + 0.24, blockC(6)); player.pos.copy(c.obj.position); player.pos.x += 2; step(); toggleCar(); step(); toggleCar(); M.money = 50;
-        const st = { street: !!L.street }; GT.min += 30; step(); st.fines = L.fines; payStreet(1); st.paid = L.street && L.street.paidUntil > gameNow(); window.MSTATE = st;
+        const st = { street: !!L.street }; GT.min += 30; step(); st.fines = L.fines; payStreet(1); st.paid = L.street && ticketUntil(L.street.car) > gameNow(); window.MSTATE = st;
       } else if (auto === 'night') {
         setFreeCam(true); const it = intersections.get('4,9'); camera.position.set(it.x + 34, 22, it.z + 40); controls.target.set(it.x, 0, it.z); controls.update(); player.pos.set(it.x + 30, SW, it.z + 30);
         for (let i = 0; i < 12; i++) step();
