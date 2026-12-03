@@ -36,6 +36,11 @@ const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147
 const rr = (a, b) => a + (b - a) * rnd();
 const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
 const chance = (p) => rnd() < p;
+// world generation that must not depend on the main sequence: its own seeded generator (same world on every load, whatever is built before)
+const srand = (s) => { s = (Math.abs(s | 0) % 2147483646) + 1; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; };
+const shuffleS = (a, s) => { const r = srand(s); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const WR = srand(4242); // decorative scatter outside the towns (trees, bushes, clearings)
+const keyHash = (k) => { let h = 7; for (const c of String(k)) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
 
 // ---------------------------------------------------------------- renderer
 const renderer = new THREE.WebGLRenderer({ antialias: !MOBILE, preserveDrawingBuffer: !!SHOT, powerPreference: 'high-performance' });
@@ -1312,8 +1317,8 @@ function buildTown(key, name, ox, oz, indSide) {
     ['C', 'R', ST.t ? 'T' : 'C', 'C', 'R', 'C']];
   const at = (li, lj) => indSide === 'N' ? [li, lj] : indSide === 'S' ? [li, n - 1 - lj] : indSide === 'W' ? [lj, li] : [n - 1 - lj, li];
   const all = BUILD.row.filter(nm => proto[nm] && (!ST.maxH || proto[nm].bb.max.y <= ST.maxH) && (!ST.minH || proto[nm].bb.max.y >= ST.minH));
-  const pool = (all.length > 40 ? all : BUILD.row).slice().sort(() => Math.random() - 0.5), T = { name, key, x: ox, z: oz, h };
-  const solo = BUILD.solo.slice().sort(() => Math.random() - 0.5);
+  const pool = shuffleS((all.length > 40 ? all : BUILD.row).slice(), keyHash('town' + key)), T = { name, key, x: ox, z: oz, h };
+  const solo = shuffleS(BUILD.solo.slice(), keyHash('solo' + key));
   for (let lj = 0; lj < n; lj++) for (let li = 0; li < n; li++) { const [i, j] = at(li, lj), cx = lx(i) + P / 2, cz = lz(j) + P / 2, bi = 100 + i + 10 * TOWNS.length, bj = 100 + j, k2 = PLAN[lj][li];
     if (k2 === 'F') blockFactory(cx, cz, bi, bj, false);
     else if (k2 === 'WP' || k2 === 'WG') blockWarehouse(cx, cz, bi, bj, k2 === 'WG' ? 'grand' : 'petit');
@@ -1372,7 +1377,7 @@ function depotAt(x, z, kind, name, rot = 0) { // GDD §21.3.1: small storage dep
 function smallHouses() { return BUILD.row.filter(n => proto[n] && !DESIG_SET.has(modelBase(n)) && proto[n].bb.max.y < 11 && (() => { const f = footprint(n, 0); return f.maxx - f.minx < 16 && f.maxz - f.minz < 14; })()); }
 function buildVillage(v, idx) { // GDD §14: houses + one shop (+ fuel station for 2 of the 4), along the end of its exit road
   const [a, b] = v.road.slice(-2), L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, px = -uz, pz = ux;
-  const pool = smallHouses().sort(() => Math.random() - 0.5); let k = 0, shop = false;
+  const pool = shuffleS(smallHouses(), keyHash('vil' + Math.round(b[0]) + ',' + Math.round(b[1]))); let k = 0, shop = false;
   const ex = (L) => L.filter(n => proto[n]), W2 = (s, o) => [b[0] - ux * s + px * o, b[1] - uz * s + pz * o], rotRoad = Math.atan2(ux, uz);
   const TRS = Object.keys(proto).filter(n => /^Tree_[A-F]_\d_?$/.test(n)), BU = Object.keys(proto).filter(n => /^Bush_[12]_[A-C]_\d$/.test(n)), FW = Object.keys(proto).filter(n => /^WallFence_1_1_[A-E]$/.test(n)), FPOT = Object.keys(proto).filter(n => /^FlowerPot_5_2_/.test(n));
   const pave = new THREE.MeshStandardMaterial({ color: 0xc9c4ba, roughness: 0.95 }), lawn = new THREE.MeshStandardMaterial({ color: 0x6fb446, roughness: 1 }), alongF = (s0, s1, o, w, y, mat) => { const [cx2, cz2] = W2((s0 + s1) / 2, o), len = s1 - s0, m2 = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2), mat); m2.position.set(cx2, y, cz2); m2.rotation.y = rotRoad; m2.receiveShadow = true; scene.add(m2); };
@@ -1394,7 +1399,7 @@ function buildVillage(v, idx) { // GDD §14: houses + one shop (+ fuel station f
     if (d.type === 'epicerie') { alongF(s - 12, s + 12, sd * 9.6, 4.9, 0.1, pave); for (const q of [-8, 8]) { const [bx2, bz2] = W2(s + q, sd * 9.5); if (proto.Bench_4_A) put('Bench_4_A', bx2, 0.1, bz2, rotRoad + (sd > 0 ? -Math.PI / 2 : Math.PI / 2)); } { const [tx3, tz3] = W2(s + 5, sd * 8.5); if (proto.Trashbin_1_A) put('Trashbin_1_A', tx3, 0.1, tz3, 0); } }
   }
   // trees and bushes around the village (back gardens, entrance) so it sits in the landscape
-  for (let s = 6; s < 194; s += 7) for (const sd of [-1, 1]) if (Math.random() < 0.55) { const [x2, z2] = W2(s + rr(-2, 2), sd * rr(32, 46)); if (WORLD.nearRoad && WORLD.nearRoad(x2, z2, 4)) continue; put(Math.random() < 0.6 && TRS.length ? pick(TRS) : pick(BU), x2, 0, z2, rr(0, 6), rr(1.1, 1.8)); }
+  { const vr = srand(keyHash('vd' + Math.round(b[0]) + ',' + Math.round(b[1]))); for (let s = 6; s < 194; s += 7) for (const sd of [-1, 1]) if (vr() < 0.55) { const [x2, z2] = W2(s + rr(-2, 2), sd * rr(32, 46)); if (WORLD.nearRoad && WORLD.nearRoad(x2, z2, 4)) continue; put(vr() < 0.6 && TRS.length ? pick(TRS) : pick(BU), x2, 0, z2, rr(0, 6), rr(1.1, 1.8)); } }
   if (v.station) { const [gx2, gz2] = W2(150, 40); blockJob(gx2, gz2, 200 + idx, 200, 'gas');
     for (const q of [-12, 12]) alongF(150 + q - 3.5, 150 + q + 3.5, 10.5, 10, 0.088, asphaltMat); // entrance and exit from the village street to the forecourt
     for (const [s2, o2] of [[124, 20], [176, 20], [124, 62], [176, 62], [150, 66]]) { const [x2, z2] = W2(s2, o2); if (TRS.length) put(pick(TRS), x2, 0, z2, rr(0, 6), rr(1.3, 1.8)); } }
@@ -1410,7 +1415,7 @@ function buildValleyFarm() { // GDD §12: 12 plots, personal farm, house, office
   groundSign('🌾 ' + F.n, '#558b2f', xc + 12, z1 + 4, Math.PI, 0.06);
   // hedges and trees along the fence (inside), leaving the gate free
   const TRS = Object.keys(proto).filter(n => /^Tree_[A-F]_\d_?$/.test(n)); const _u = 0, BU = Object.keys(proto).filter(n => /^Bush_1_[A-C]_\d$/.test(n));
-  for (let s = 0; s < 1; s += 0.025) for (const [px, pz] of [[x0 + 3 + s * (x1 - x0 - 6), z0 + 3], [x0 + 3, z0 + 3 + s * (z1 - z0 - 6)], [x1 - 3, z0 + 3 + s * (z1 - z0 - 6)]]) { if (TRS.length && Math.random() < 0.35) put(pick(TRS), px + rr(-1, 1), 0, pz + rr(-1, 1), rr(0, 6), rr(1.1, 1.6)); else if (BU.length) put(pick(BU), px, 0, pz, rr(0, 6), rr(1.2, 1.7)); }
+  for (let s = 0; s < 1; s += 0.025) for (const [px, pz] of [[x0 + 3 + s * (x1 - x0 - 6), z0 + 3], [x0 + 3, z0 + 3 + s * (z1 - z0 - 6)], [x1 - 3, z0 + 3 + s * (z1 - z0 - 6)]]) { if (TRS.length && WR() < 0.35) put(pick(TRS), px + rr(-1, 1), 0, pz + rr(-1, 1), rr(0, 6), rr(1.1, 1.6)); else if (BU.length) put(pick(BU), px, 0, pz, rr(0, 6), rr(1.2, 1.7)); }
   // 1. FARMYARD at the entrance: packed-earth yard, house + office side by side (west), depot/warehouse (east) with its two delivery zones, car park at the gate
   flat(170, 70, xc, 0.075, z1 - 38, dirt);
   const house = pickP(/^Building_1_[23]_/) || 'Building_1_1_A'; putC(house, x0 + 24, z1 - 52, 0, faceRot(house, 0));
@@ -1463,6 +1468,7 @@ function buildAirport(A) { // one layout for every city (from the user airport p
   for (let k = 0; k < 26; k++) { const u = -56.6 + Math.floor(rr(0, 40)) * 2.8; if (Math.abs(u) < 6) continue; const [x, z] = P_(u, k % 2 ? 158 : 128); parkCar(pick(civil), x, z, (k % 2 ? Math.PI : 0) + A.a); }
   { const [x, z] = P_(0, 166); groundSign('🅿️ Parking de l’aéroport', '#1565c0', x, z, A.a, 0.09); }
   // terminal (two modules, front turned to the car park), control tower, hangar on the airside
+  const models = () => { // the airport pack's models: placed now if the pack is there, otherwise as soon as it arrives (it is loaded after the city opens)
   put2('AP_07Modulo1', -17.5, 104.5, -Math.PI / 2); put2('AP_07Modulo2', 17.6, 105.5, -Math.PI / 2);
   put2('AP_02ControlTower', 65, 100, 0); put2('AP_04Hangar', -85, 52, Math.PI / 2);
   // apron
@@ -1472,6 +1478,7 @@ function buildAirport(A) { // one layout for every city (from the user airport p
   for (let k = 0; k < 5; k++) put2('AP_05Container' + (k ? k + 1 : ''), -60 + k * 3, 64, 0);
   // runway: 4 pack pieces along u
   for (let k = 0; k < AP_TILES; k++) put2('AP_LandingTrack1Straight', -(AP_TILES - 1) * RWY / 2 + k * RWY, 0, Math.PI / 2, false);
+  };
   // airside fence: from the back corners of the terminal around apron + runway (nobody walks onto the runway)
   chainFence([[-35, 90], [-280, 90], [-280, -28], [280, -28], [280, 90], [36, 90]].map(([u, w]) => P_(u, w)));
   { const SC = Object.keys(proto).filter(n => /^Suitcase_/.test(n)); for (let k = 0; k < 14 && SC.length; k++) { const [x, z] = k < 8 ? P_(rr(-14, 14), rr(118.5, 121)) : P_(rr(-44, -36), rr(69, 75)); put(pick(SC), x, 0, z, rr(0, 6.28)); } }
@@ -1480,10 +1487,11 @@ function buildAirport(A) { // one layout for every city (from the user airport p
   { const [x, z] = P_(-76, 142); airCargo(A.c, x, z, A.a + Math.PI / 2); }
   // flights: counter at the terminal entrance, a pack airliner waiting at the start of the runway (nose along the runway)
   const [cx, cz] = P_(0, 120), pos = new THREE.Vector3(cx, 0, cz), mk = makeMarker(0x29b6f6, 6); mk.position.copy(pos);
-  const nm = ['AP_181Airplane', 'AP_184Airplane'].find(n => proto[n]); let o = null;
-  if (nm) { const [px, pz] = P_(-AP_TILES * RWY / 2 + 30, 0); o = makeObject(nm); o.scale.setScalar(APS); o.position.set(px, 0.1, pz); o.rotation.y = A.a; scene.add(o); }
-  const af = { ...A, pos, mk, plane: o, home: o && o.position.clone(), dir: new THREE.Vector3(Math.cos(A.a), 0, -Math.sin(A.a)) }; airfields.push(af); jobSpots.push({ kind: 'air', def: { label: '✈️ Aéroport' }, pos, mk, air: af });
+  const af = { ...A, pos, mk, plane: null, home: null, dir: new THREE.Vector3(Math.cos(A.a), 0, -Math.sin(A.a)) }; airfields.push(af);
+  const plane = () => { const nm = ['AP_181Airplane', 'AP_184Airplane'].find(n => proto[n]); if (!nm) return; const [px, pz] = P_(-AP_TILES * RWY / 2 + 30, 0); const o = makeObject(nm); o.scale.setScalar(APS); o.position.set(px, 0.1, pz); o.rotation.y = A.a; scene.add(o); af.plane = o; af.home = o.position.clone(); };
+  if (proto.AP_LandingTrack1Straight) { models(); plane(); } else AP_LATE.push(models, plane); jobSpots.push({ kind: 'air', def: { label: '✈️ Aéroport' }, pos, mk, air: af });
 }
+const AP_LATE = [];
 function buildAirfields() { for (const A of WORLD.airports) buildAirport(A); }
 // ---- air freight (GDD: stocks are per city): drop goods at the airport depot, pay, collect them at the depot of the destination city
 const airDepots = [], railDepots = [];
@@ -1520,10 +1528,10 @@ function forestDress(f) { // natural wood: density highest in the core, ragged e
   const RK = ex(['N_Rock_10_1_A', 'N_Rock_11_1_A', 'N_Rock_12_2_A', 'N_Rock_14_1_A', 'RockFormation_1']), LG = ex(['N_Wooden_Log_1_1_A', 'N_Wooden_Log_1_2_A']), road = (x, z) => WORLD.nearRoad && WORLD.nearRoad(x, z, 6);
   for (let z = cz - hd; z < cz + hd; z += 6) for (let x = cx - hw; x < cx + hw; x += 6) {
     const px = x + rr(-2.4, 2.4), pz = z + rr(-2.4, 2.4), e = Math.max(Math.abs(px - cx) / hw, Math.abs(pz - cz) / hd) + vnoise(px / 25, pz / 25) * 0.18; if (e > 1 || road(px, pz) || DEPOT_RECTS.some(r => px > r[0] && px < r[2] && pz > r[1] && pz < r[3])) continue;
-    if (Math.hypot(px - cl[0], pz - cl[1]) < 16) { if (Math.random() < 0.25 && GR.length) put(pick(GR), px, 0, pz, rr(0, 6), rr(1, 1.6)); continue; } // clearing
-    const core = 1 - smooth(0.55, 1, e), r = Math.random();
+    if (Math.hypot(px - cl[0], pz - cl[1]) < 16) { if (WR() < 0.25 && GR.length) put(pick(GR), px, 0, pz, rr(0, 6), rr(1, 1.6)); continue; } // clearing
+    const core = 1 - smooth(0.55, 1, e), r = WR();
     if (r < 0.5 + core * 0.45) { put(pick(TR), px, 0, pz, rr(0, 6.28), 1.6 + core * 0.8 + rr(-0.2, 0.4)); treeCol(px, pz, 0.5); }
-    else if (r < 0.32 + core * 0.45 && UN.length) put(pick(Math.random() < 0.6 ? UN : GR), px, 0, pz, rr(0, 6.28), rr(1, 1.7));
+    else if (r < 0.32 + core * 0.45 && UN.length) put(pick(WR() < 0.6 ? UN : GR), px, 0, pz, rr(0, 6.28), rr(1, 1.7));
     else if (r > 0.985 && RK.length) put(pick(RK), px, 0, pz, rr(0, 6.28), rr(0.8, 1.6));
     else if (r > 0.97 && LG.length) put(pick(LG), px, 0, pz, rr(0, 6.28), rr(1.2, 1.6));
   }
@@ -2618,7 +2626,6 @@ async function loadX3() {
   job.push(loadObj('x3/fence/', 'fence').then(o => { const P = objParts(o); for (const [k, parts] of Object.entries(P)) regParts(/barb/i.test(k) ? 'FN_Barbed' : 'FN_Fence', parts); console.log('FENCE ' + Object.keys(P).join(',') + ' ' + (proto.FN_Barbed ? proto.FN_Barbed.bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(2)) : '')); }).catch(e => console.warn('fence', e)));
   for (const n of ['Barrier_Long_Left', 'Barrier_Long_Right', 'Barrier_Long_Metal', 'Barrier_Short_Left', 'Barrier_Short_Right', 'Barrier_Short_Metal', 'Barrier_Double_Left', 'Barrier_Double_Right', 'Barrier_Double_Metal', 'Barrier_Double_Short_Left', 'Barrier_Double_Short_Right'])
     job.push(loadObj('x3/barrier/', n).then(o => { const P = objParts(o); regParts('RB_' + n, Object.values(P).flat()); }).catch(e => console.warn('barrier', n, e)));
-  job.push(loadAirportPack());
   job.push(loadNamedPack('x3/desert.glb', 'D_'), loadNamedPack('x3/other.glb', ''), loadNamedPack('x3/rail.glb', 'RW_', true), loadNamedPack('x3/kforest.glb', 'KF_'));
   await Promise.all(job);
 }
@@ -2904,7 +2911,17 @@ async function loadLateChars() {
     if (document.getElementById('scrStyle') && document.getElementById('scrStyle').classList.contains('on')) fillStyle(); if (document.getElementById('scrBody') && document.getElementById('scrBody').classList.contains('on')) fillBody();
   } catch (e) { LATE_CHARS = 'wait'; console.warn('late chars', e); setTimeout(loadLateChars, 15000); }
 }
-function onWorldReady() { setTimeout(loadLateChars, 1500);
+// objects placed after the city was built (airport pack, loaded once the game is open): one InstancedMesh per part, like the instanced props
+function buildLateInstances() { let n = 0;
+  for (const b of buckets.values()) { if (b.merged || b.meshes || !b.mats.length || !proto[b.name]) continue;
+    for (const part of proto[b.name].parts) { const im = new THREE.InstancedMesh(part.geo, part.mat, b.mats.length); (b.meshes || (b.meshes = [])).push(im);
+      for (let i = 0; i < b.mats.length; i++) { _m.multiplyMatrices(b.mats[i], part.mtx); im.setMatrixAt(i, _m); } im.castShadow = QUAL !== 'bas'; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); n++; } }
+  return n; }
+let AP_STATE = 'wait';
+async function loadLateAirport() { if (AP_STATE !== 'wait') return; AP_STATE = 'loading';
+  try { await loadAirportPack(); const fns = AP_LATE.splice(0); for (const f of fns) f(); const n = buildLateInstances(); AP_STATE = 'done'; console.log('LATEAIRPORT fns=' + fns.length + ' meshes=' + n); }
+  catch (e) { AP_STATE = 'wait'; console.warn('late airport', e); setTimeout(loadLateAirport, 15000); } }
+function onWorldReady() { setTimeout(loadLateChars, 1500); setTimeout(loadLateAirport, 4000);
   prof('ready'); if (REC) { const all = Object.keys(INDEX || {}); const used = all.filter(n => REC.has(n) || /^(Character_|Characters_1_Animations|PoliceMan)/.test(n)); console.log('RECN ' + used.length + ' / ' + all.length); for (let i = 0; i < used.length; i += 80) console.log('RECL ' + used.slice(i, i + 80).join(' ')); window.RECLIST = used; } WORLD_READY = true; loadProgress(100, 'Ville prête'); const ld = document.getElementById('ld'); if (ld) setTimeout(() => ld.classList.add('done'), 800);
   if (CHAR && CHAR.model) setPlayerModel(skinned[CHAR.model] ? CHAR.model : (Object.keys(skinned).find(n => n.startsWith(CHAR.model.split('_').slice(0, 3).join('_') + '_')) || CHAR.model), CHAR.colors); // saved style not here yet: same body/outfit family until the second pack arrives
   if (LAUNCH_WAIT !== undefined) { const f = LAUNCH_WAIT; LAUNCH_WAIT = undefined; setTimeout(() => { document.body.classList.remove('loading'); window.startGame(f); }, 600); }
@@ -7608,6 +7625,7 @@ function start() {
       } else if (auto === 'nearput') { const x0 = +Q.get('x'), z0 = +Q.get('z'), r = +(Q.get('r') || 30); const c = {}; for (const p of PUTLOG) if (Math.hypot(p[1] - x0, p[3] - z0) < r) { const k = p[0] + ' y' + (+p[2]).toFixed(2) + ' s' + JSON.stringify(p[5]); c[k] = (c[k] || 0) + 1; } console.log('NEAR ' + JSON.stringify(c).slice(0, 900)); console.log('GROUND ' + (TERRAIN.ready ? worldH(x0, z0).toFixed(2) : 'flat'));
       } else if (auto === 'probe') { let x0 = +Q.get('x'), z0 = +Q.get('z'); { const qx = x0, qz = z0; let bd = 1e9; for (const p of PUTLOG) if (p[0] === 'Road_A_2') { const d = Math.hypot(p[1] - qx, p[3] - qz); if (d < bd) { bd = d; x0 = p[1]; z0 = p[3]; } } console.log('PROBEAT ' + x0.toFixed(1) + ',' + z0.toFixed(1)); } { const out = []; for (const [k, b] of buckets) if (b.name === 'Road_A_2') for (const m of b.mats) { const e = m.elements; if (Math.hypot(e[12] - x0, e[14] - z0) < 10) out.push(k + ' ' + Array.from(e).map(v => v.toFixed(2)).join(',')); } console.log('BMAT ' + out.length + ' ' + out.slice(0, 2).join(' | ')); const r = PUTREC.find((r, i) => PUTLOG[r.log] && PUTLOG[r.log][0] === 'Road_A_2' && Math.hypot(PUTLOG[r.log][1] - x0, PUTLOG[r.log][3] - z0) < 1); console.log('PREC ' + JSON.stringify(r)); } game.on = true; player.pos.set(x0, 0, z0); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } scene.updateMatrixWorld(true); { const L3 = LAZY.filter(L => L.items.some(it => Math.hypot(it.m.elements[12] - x0, it.m.elements[14] - z0) < 1))[0]; if (L3) console.log('PROBE3 sph ' + L3.sph.center.x.toFixed(0) + ',' + L3.sph.center.z.toFixed(0) + ' r' + L3.sph.radius.toFixed(0) + ' small=' + L3.small + ' QS.view=' + QS.view + ' detail=' + QS.detail + ' far=' + camera.far + ' inside=' + !!inside + ' freeCam=' + game.freeCam + ' ppos=' + player.pos.x.toFixed(0) + ',' + player.pos.z.toFixed(0)); } const rc = new THREE.Raycaster(new THREE.Vector3(x0, 50, z0), new THREE.Vector3(0, -1, 0)); const hits = rc.intersectObjects(scene.children, true).slice(0, 8).map(h => [h.object.name || h.object.type, (h.object.userData && h.object.userData.name) || '', h.point.y.toFixed(3), h.object.visible, h.instanceId]); console.log('PROBE ' + JSON.stringify(hits)); { let inB = 0, insts = 0; const v = new THREE.Vector3(x0, 0, z0); scene.traverse(o => { if (!o.isMesh) return; if (o.isInstancedMesh) { for (let i = 0; i < o.count; i++) { const m = new THREE.Matrix4(); o.getMatrixAt(i, m); const e = m.elements; if (Math.hypot(e[12] - x0, e[14] - z0) < 1) insts++; } return; } o.geometry.boundingBox || o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); if (b.containsPoint(v.set(x0, (b.min.y + b.max.y) / 2, z0))) inB++; }); const L2 = LAZY.filter(L => L.items.some(it => Math.hypot(it.m.elements[12] - x0, it.m.elements[14] - z0) < 1)); console.log('PROBE2 meshesCovering=' + inB + ' instAt=' + insts + ' lazyChunks=' + L2.length + ' built=' + L2.filter(L => L.me).length + ' visible=' + L2.filter(L => L.me && L.me.visible).length + ' inScene=' + L2.filter(L => L.me && L.me.parent).length); }
       } else if (auto === 'townh') { for (const T of TOWNS) { let mx = 0, at = null, cnt = 0, tot = 0; for (let x = T.x - T.h - 10; x <= T.x + T.h + 10; x += 2) for (let z = T.z - T.h - 10; z <= T.z + T.h + 10; z += 2) { const h = worldH(x, z); tot++; if (Math.abs(h) > 0.05) cnt++; if (Math.abs(h) > Math.abs(mx)) { mx = h; at = [x, z]; } } console.log('TOWNH ' + (T.key || T.name) + ' c=' + T.x + ',' + T.z + ' h=' + T.h + ' maxH=' + mx.toFixed(2) + ' at ' + at + ' nonflat=' + (100 * cnt / tot).toFixed(1) + '%'); } console.log('CITIES ' + JSON.stringify(WORLD.cities)); for (const [x, z] of [[-3174, -94], [-3000, 28], [-3100, 100], [-2900, -100]]) console.log('HPT ' + x + ',' + z + ' m=' + mountainH(x, z).toFixed(2) + ' L=' + levelAt(x, z) + ' f=' + flatF(x, z).toFixed(2) + ' w=' + worldH(x, z).toFixed(2) + ' d=' + desertW(x, z).toFixed(2));
+      } else if (auto === 'lateair') { window.PENDING = (async () => { const before = Object.keys(proto).filter(n => n.startsWith('AP_')).length; await loadLateAirport(); const A = airfields[0]; console.log('LATEAIRTEST before=' + before + ' after=' + Object.keys(proto).filter(n => n.startsWith('AP_')).length + ' state=' + AP_STATE + ' planes=' + airfields.filter(a => a.plane).length + '/' + airfields.length); game.on = true; player.pos.set(A.pos.x, 0, A.pos.z); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); camera.position.set(A.pos.x + 160, 170, A.pos.z + 160); controls.target.set(A.pos.x, 0, A.pos.z - 40); controls.update(); for (let i = 0; i < 10; i++) { cullT = 0; cullCity(1); } })();
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
