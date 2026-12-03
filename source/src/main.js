@@ -992,7 +992,9 @@ function blockFactory(cx, cz, bi, bj, big) {
   } else {
     putAt('Building_Factory_4_A', cx - 20, cz - 20, SW, 0); // the factory model is reserved for factories
     for (let i = 0; i < 6; i++) put(pick(['Container_1_1', 'Container_1_2', 'Container_1_3', 'Container_1_4']), cx - 16 + i * 3, SW + (i % 3 === 0 ? 1.9 : 0) * 0, cz + 14, 0);
-    put('GasTank_1_A', cx + 15, SW, cz + 12, 0);
+    put('GasTank_1_A', cx + 9, SW, cz + 13, 0);
+    put('ChimneyPowerPlant_3_A', cx + 15, SW, cz + 4, 0); smokers.push(new THREE.Vector3(cx + 15, SW + 30, cz + 4));
+    put('ChimneyPowerPlant_2_A', cx + 15, SW, cz - 6, 0); smokers.push(new THREE.Vector3(cx + 15, SW + 19.5, cz - 6));
     smokers.push(...stackTops('Building_Factory_4_A', cx - 20, cz - 20));
   }
   for (let i = 0; i < 8; i++) put(pick(['Pallet_1_1', 'Barrel_1_1', 'WoodStock_1', 'PipesBulk']), cx + rr(-18, 18), SW, cz + rr(5, 18), rr(0, 6));
@@ -1052,9 +1054,9 @@ const WORLD = { R: 4300, play: 4000, seaZ: 3600, beachZ: 3450, desertX: -2000, r
     { c: 'Ville Ouest', rx: -2950, rz: -520, a: Math.PI / 2, gate: [-2832, -140], via: [[-2832, -176], [-2770, -176], [-2770, -520], [-2782, -520]] },
     { c: 'Ville Est', rx: 2810, rz: 530, a: Math.PI / 2, gate: [3000, 196], via: [[3000, 530], [2978, 530]], road: [[2996, 530], [2978, 530]] },
     { c: 'Ville Portuaire', rx: 430, rz: 2750, a: 0, gate: [196, 3032], via: [[196, 2930], [430, 2930], [430, 2918]] }],
-  quarries: [{ n: 'Carrière de pierre', res: ['pierre', 'fer'], rect: [-2680, 856, -2520, 1016], road: [[-2996, 936], [-2680, 936]], ground: 0xbcaaa4 },
+  quarries: [{ n: 'Carrière d’argile', res: ['argile', 'or'], rect: [-2680, 856, -2520, 1016], road: [[-2996, 936], [-2680, 936]], ground: 0xb07a52 },
     { n: 'Carrière de sable', res: ['sable', 'cuivre', 'argent'], rect: [-2680, 1532, -2520, 1692], road: [[-2996, 1612], [-2680, 1612]], ground: 0xe3cc8f },
-    { n: 'Carrière d’argile', res: ['argile', 'or'], rect: [2680, -1692, 2820, -1532], road: [[2466, -1612], [2680, -1612]], ground: 0xb07a52 }],
+    { n: 'Carrière de pierre', res: ['pierre', 'fer'], rect: [2680, -1692, 2820, -1532], road: [[2466, -1612], [2680, -1612]], ground: 0xbcaaa4 }],
   outer: [[1976, -2990], [2990, 1976], [-2990, 2912], [-2990, -1976]] }; // corners of the outer road between neighbouring cities
 // every zone rectangle (villages: around the end of their road) for scenery, map and checks
 // ---- railway (user RailwayDepot pack, scale 2.5): freight loop along the outer edge of the map, past the industrial zones of the 4 towns
@@ -1284,14 +1286,21 @@ function blockResidence(cx, cz, pool, bi, bj, ST = {}) {
 // ---- zones between the cities (phase 8, step 3)
 const depots = [];
 function zoneGround(rect, color) { const [a, b, c, d] = rect; return flat(c - a, d - b, (a + c) / 2, 0.05, (b + d) / 2, new THREE.MeshStandardMaterial({ color, roughness: 1 })); }
-function depotLook(x, z, rot, deco) { // the depot building used everywhere (counter hall = Kiosk_1_A of the pack + stacks of goods)
-  if (proto.Kiosk_1_A) put('Kiosk_1_A', x, 0, z, rot);
-  deco.filter(n => proto[n]).forEach((n, i) => put(n, x + (i - 1) * 4 * Math.cos(rot) + 6 * Math.sin(rot) * 0, 0, z + 6 * Math.cos(rot) - (i - 1) * 4 * Math.sin(rot), rot, 1.3));
+const DEPOT_RECTS = [], DEPOT_S = 1.5, DEPOT_H = 8.2 * DEPOT_S / 2; // Building_3_2 hall (8.2 m) scaled to a storage hall of ~12 m
+function depotLook(x, z, rot, kind) { // zone depot: hall + yard; containers on the left, plastic pallets loaded with the zone's goods on the right; the front (door) stays clear
+  const c = Math.cos(rot), s = Math.sin(rot), at = (u, v) => [x + u * c + v * s, z - u * s + v * c]; // u = sideways, v = towards the front
+  { const [px, pz] = at(0, 3); const g = flat(34, 26, px, 0.06, pz, new THREE.MeshStandardMaterial({ color: 0x9c9890, roughness: 1 })); g.rotation.y = rot; }
+  const B = ['Building_3_2_A', 'Building_3_2_C', 'Building_3_2_E'].filter(n => proto[n]); if (B.length) { const n = B[Math.abs(Math.round(x + z)) % B.length], b = proto[n].bb, ox = (b.min.x + b.max.x) / 2 * DEPOT_S, oz = (b.min.z + b.max.z) / 2 * DEPOT_S; put(n, x - (ox * c + oz * s), 0, z - (-ox * s + oz * c), rot, DEPOT_S); } // centred on its yard
+  const CT = ['Container_1_1', 'Container_1_2', 'Container_1_3', 'Container_1_4'].filter(n => proto[n]);
+  if (CT.length) for (let k = 0; k < 3; k++) { const [cx, cz] = at(-DEPOT_H - 4, -4 + k * 5.2); put(CT[k % CT.length], cx, 0, cz, rot); if (k === 1) put(CT[(k + 1) % CT.length], cx, 1.9, cz, rot); }
+  const load = kind === 'foret' ? ['K_Wood_Log_Stack', 'WoodStock_1', 'K_Wood_Log_Stack'] : ['K_Stone_Chunks_Large', 'N_Crystals_3_K', 'K_Stone_Bricks_Stack_Large'];
+  if (proto.Pallet_1_1) for (let a = 0; a < 2; a++) for (let b = 0; b < 3; b++) { const [px, pz] = at(DEPOT_H + 3 + a * 2.2, -4 + b * 2.6); put('Pallet_1_1', px, 0, pz, rot, 1.6); const L = load[(a + b) % load.length]; if (proto[L]) put(L, px, 0.25, pz, rot + (b % 2) * 0.3, kind === 'foret' ? 1.1 : 1.2); }
 }
 function depotAt(x, z, kind, name, rot = 0) { // GDD §21.3.1: small storage depot at the entrance of a harvest zone, specialised in the resources of its zone
-  depotLook(x, z, rot, kind === 'foret' ? ['K_Wood_Log_Stack', 'WoodStock_1', 'K_Wood_Log_A'] : ['K_Stone_Bricks_Stack_Large', 'K_Stone_Chunks_Large', 'K_Containers_Pile_Medium']);
-  const pos = new THREE.Vector3(x + Math.sin(rot) * 3, 0, z + Math.cos(rot) * 3), mk = makeMarker(0x8d6e63, 6); mk.position.copy(pos);
-  groundSign('📦 Dépôt · ' + name, '#5d4037', x, z - 8, rot, 0.06);
+  NOGREEN.push([x - 19, z - 12, x + 19, z + 18]); DEPOT_RECTS.push([x - 19, z - 12, x + 19, z + 18]); // the yard stays clear of trees
+  depotLook(x, z, rot, kind);
+  const pos = new THREE.Vector3(x + Math.sin(rot) * (DEPOT_H + 3), 0, z + Math.cos(rot) * (DEPOT_H + 3)), mk = makeMarker(0x8d6e63, 6); mk.position.copy(pos);
+  groundSign('📦 Dépôt · ' + name, '#5d4037', x + Math.sin(rot) * (DEPOT_H + 8), z + Math.cos(rot) * (DEPOT_H + 8), rot, 0.06);
   const d = { kind, name, pos, mk }; depots.push(d); jobSpots.push({ kind: 'depot', def: { label: '📦 Dépôt ' + name }, pos, mk, dep: d }); return d;
 }
 function smallHouses() { return BUILD.row.filter(n => proto[n] && !DESIG_SET.has(modelBase(n)) && proto[n].bb.max.y < 11 && (() => { const f = footprint(n, 0); return f.maxx - f.minx < 16 && f.maxz - f.minz < 14; })()); }
@@ -1444,7 +1453,7 @@ function forestDress(f) { // natural wood: density highest in the core, ragged e
   const TR = ex(['N_Conifer_Tree_2_DH', 'N_Conifer_Tree_2_DH', 'N_Big_Tree_1_AD', 'N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC']), UN = Object.keys(proto).filter(n => /^Bush_[12]_[A-C]_\d$/.test(n)), GR = Object.keys(proto).filter(n => /^Grass_[A-E]_\d_?$/.test(n));
   const RK = ex(['N_Rock_10_1_A', 'N_Rock_11_1_A', 'N_Rock_12_2_A', 'N_Rock_14_1_A', 'RockFormation_1']), LG = ex(['N_Wooden_Log_1_1_A', 'N_Wooden_Log_1_2_A']), road = (x, z) => WORLD.nearRoad && WORLD.nearRoad(x, z, 6);
   for (let z = cz - hd; z < cz + hd; z += 6) for (let x = cx - hw; x < cx + hw; x += 6) {
-    const px = x + rr(-2.4, 2.4), pz = z + rr(-2.4, 2.4), e = Math.max(Math.abs(px - cx) / hw, Math.abs(pz - cz) / hd) + vnoise(px / 25, pz / 25) * 0.18; if (e > 1 || road(px, pz)) continue;
+    const px = x + rr(-2.4, 2.4), pz = z + rr(-2.4, 2.4), e = Math.max(Math.abs(px - cx) / hw, Math.abs(pz - cz) / hd) + vnoise(px / 25, pz / 25) * 0.18; if (e > 1 || road(px, pz) || DEPOT_RECTS.some(r => px > r[0] && px < r[2] && pz > r[1] && pz < r[3])) continue;
     if (Math.hypot(px - cl[0], pz - cl[1]) < 16) { if (Math.random() < 0.25 && GR.length) put(pick(GR), px, 0, pz, rr(0, 6), rr(1, 1.6)); continue; } // clearing
     const core = 1 - smooth(0.55, 1, e), r = Math.random();
     if (r < 0.5 + core * 0.45) { put(pick(TR), px, 0, pz, rr(0, 6.28), 1.6 + core * 0.8 + rr(-0.2, 0.4)); treeCol(px, pz, 0.5); }
@@ -1455,7 +1464,7 @@ function forestDress(f) { // natural wood: density highest in the core, ragged e
 }
 function buildZones() {
   const W = WORLD; buildAirfields(); buildRailStations(); W.villages.forEach(buildVillage); buildValleyFarm();
-  for (const f of W.forests) { NOGREEN.push(f.rect); harvestZone(f.rect, [['bois', 45]]); forestDress(f); depotAt(f.depot[0], f.depot[1], 'foret', f.n); }
+  for (const f of W.forests) { NOGREEN.push(f.rect); harvestZone(f.rect, [['bois', 45]]); depotAt(f.depot[0], f.depot[1], 'foret', f.n); forestDress(f); }
   for (const q of W.quarries) { zoneGround(q.rect, q.ground); NOGREEN.push(q.rect); const n = { pierre: 26, sable: 14, argile: 20, fer: 8, cuivre: 8, argent: 6, or: 5 }; harvestZone(q.rect, q.res.map(r => [r, n[r]]));
     const [a, b, c, d] = q.rect, e = q.road[q.road.length - 1]; depotAt(e[0] + (e[0] < (a + c) / 2 ? 8 : -8), e[1] + 10, 'carriere', q.n); groundSign('⛏️ ' + q.n, '#546e7a', (a + c) / 2, b - 6, 0, 0.06);
     if (proto.C_Quarry) { const o = makeObject('C_Quarry'); o.position.set(a + 15, 0.24, d - 15); o.rotation.y = 1; scene.add(o); parkedPlayerCars.push({ obj: o, speed: 0 }); } }
@@ -1525,7 +1534,7 @@ function buildWorld() {
   W.nearRoad = nearRoad;
   // fast tests: the flat grid already knows the distance to every road, town and zone; cliffs are skipped
   const steep = (x, z) => { const h = worldH(x, z); return Math.abs(worldH(x + 3, z) - h) + Math.abs(worldH(x, z + 3) - h) > 2.4; };
-  const free = (x, z) => (Math.abs(x) > HALF + 30 || Math.abs(z) > HALF + 30) && z < W.beachZ - 30 && flatF(x, z) > 0.12 && !W.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 15) && !steep(x, z);
+  const free = (x, z) => (Math.abs(x) > HALF + 30 || Math.abs(z) > HALF + 30) && z < W.beachZ - 30 && flatF(x, z) > 0.12 && !W.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 15) && !steep(x, z) && !DEPOT_RECTS.some(r => x > r[0] - 6 && x < r[2] + 6 && z > r[1] - 6 && z < r[3] + 6);
   W.freeScatter = free;
   const has = n => proto[n] ? n : proto[n + '_'] ? n + '_' : null, fam = (p) => Array.from({ length: 8 }, (_, i) => has(p + (i + 1))).filter(Boolean), ex = (a) => a.filter(n => proto[n]);
   const TREES = ['Tree_A_', 'Tree_B_', 'Tree_C_', 'Tree_D_', 'Tree_E_', 'Tree_F_'].flatMap(p => fam(p)), BIG = ex(['N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC']), CONIF = ex(['N_Conifer_Tree_2_DH']);
@@ -7345,6 +7354,9 @@ function start() {
           const S = wevState(); S.calm = 0; wevStart('greve'); wxState().s = 'pluie'; saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); const x = sv.x2;
           console.log('SAVE wev=' + (x.wev && x.wev.cur && x.wev.cur.k) + ' wx=' + (x.wx && x.wx.s) + ' car=' + JSON.stringify(x.cars.map(c => [c.tire, c.tg, c.mot, c.color])) + ' machine=' + x.eco.companies[playerId()].machine + ' grid=' + !!x.eco.companies[playerId()].grid.locked); })();
       } else if (auto === 'wmap') { game.on = true; openWorldMap();
+      } else if (auto === 'names') { const re = new RegExp(Q.get('re') || 'Pallet', 'i'); const L = Object.keys(proto).filter(n => re.test(n)); for (let i = 0; i < L.length; i += 12) console.log('NAMES ' + L.slice(i, i + 12).map(n => n + ':' + proto[n].bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(1)).join('x')).join(' '));
+      } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
+      } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
