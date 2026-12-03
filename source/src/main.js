@@ -236,7 +236,7 @@ async function loadExtras() {
 const GZ = typeof DecompressionStream !== 'undefined';
 // persistent cache on the device (Cache Storage): packs are kept between sessions, the next launches load from the phone, not the network.
 // Versioned by name: change ASSET_V when the packs change.
-const ASSET_V = 'cc-assets-v2';
+const ASSET_V = 'cc-assets-v3';
 async function cachedFetch(url) {
   try { if (typeof caches === 'undefined') return fetch(url); const c = await caches.open(ASSET_V); const hit = await c.match(url); if (hit) return hit;
     const r = await fetch(url); if (r.ok) { try { await c.put(url, r.clone()); } catch (e) {} } return r; } catch (e) { return fetch(url); } }
@@ -269,11 +269,15 @@ async function loadAll() {
   const all = new Uint8Array(got); let o = 0; for (const c of datas) { all.set(c, o); o += c.length; } datas.length = 0;
   const buf = all.buffer;
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const names = Object.keys(INDEX);
+  // colour variants of a building: same shape as the family's first model, only their texture coordinates are downloaded
+  let VI = null, VUV = null; try { VI = await (await fetch(BASE + 'mvindex.json?' + ASSET_V)).json(); VUV = new Float32Array(await fetchPackBuf(VI.parts[0])); } catch (e) { console.warn('variants', e); VI = null; }
+  const parseVariant = async (name) => { const [base, list] = VI.index[name], [off, len] = INDEX[base]; const g = await loader.parseAsync(buf.slice(off, off + len), ''), A = g.parser.associations, L = {}; for (const [mi, pi, uo, n2] of list) L[mi + ',' + pi] = [uo, n2];
+    g.scene.traverse(o => { if (!o.isMesh) return; const a = A.get(o); if (!a || a.meshes === undefined) return; const r = L[a.meshes + ',' + (a.primitives || 0)]; if (!r) return; o.geometry = o.geometry.clone(); o.geometry.setAttribute('uv', new THREE.BufferAttribute(VUV.slice(r[0] / 4, r[0] / 4 + r[1]), 2)); }); return g; };
+  const names = VI && VI.order ? VI.order.filter(n => INDEX[n] || VI.index[n]) : Object.keys(INDEX).concat(VI ? Object.keys(VI.index) : []); // same order as before the split: the city is generated identically
   let n = 0;
   await Promise.all(names.map(async (name) => {
-    const [off, len] = INDEX[name];
-    const g = await Promise.race([loader.parseAsync(buf.slice(off, off + len), ''), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout ' + name)), 4000))]); // one stuck model never blocks the door
+    const [off, len] = INDEX[name] || [];
+    const g = await Promise.race([INDEX[name] ? loader.parseAsync(buf.slice(off, off + len), '') : parseVariant(name), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout ' + name)), 4000))]); // one stuck model never blocks the door
     n++; if (n % 20 === 0) { say(`Préparation ${n}/${names.length}`); loadProgress(60 + n / names.length * 25, 'Préparation des modèles'); }
     if (name === 'Characters_1_Animations') { for (const c of g.animations) clips[c.name] = c; return; }
     if (name.startsWith('Character_') || name.startsWith('PoliceMan')) {
@@ -309,6 +313,7 @@ async function loadAll() {
       const T = new THREE.Matrix4().makeTranslation(0, -bb.min.y, 0); for (const p of parts) p.mtx.premultiply(T); bb.translate(new THREE.Vector3(0, -bb.min.y, 0)); }
     proto[name] = { parts: mergeParts(parts), bb };
   }));
+  { const done = Object.keys(proto), order = names.filter(n => proto[n]), rest = done.filter(n => !order.includes(n)), tmp = {}; for (const k of done) { tmp[k] = proto[k]; delete proto[k]; } for (const k of order.concat(rest)) proto[k] = tmp[k]; } { const d2 = Object.keys(skinned), o2 = names.filter(n => skinned[n]), t2 = {}; for (const k of d2) { t2[k] = skinned[k]; delete skinned[k]; } for (const k of o2.concat(d2.filter(n => !o2.includes(n)))) skinned[k] = t2[k]; } // models in pack order, whatever order they finished loading in: the city is generated the same every time
 }
 
 // ---------------------------------------------------------------- instancing

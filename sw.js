@@ -1,5 +1,5 @@
 // Cartoon City: keeps every model / texture / pack on the device after the first launch (cache first), the page itself always from the network
-const V = 'cc-sw-v2';
+const V = 'cc-sw-v3';
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (/^cc-sw-/.test(k) && k !== V) await caches.delete(k); await self.clients.claim(); })()));
 self.addEventListener('fetch', e => {
