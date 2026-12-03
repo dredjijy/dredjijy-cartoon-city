@@ -132,7 +132,7 @@ function basePrice(id) {
   for (const c of Object.values(PNJ_COMPANIES)) for (const id of Object.keys(c.sells)) if (!c.sells[id]) c.sells[id] = { n: PRODUCTS[id].n, p: PRODUCTS[id].price };
 })();
 
-export const itemName = (id) => (RAW[id] && RAW[id].n) || (PRODUCTS[id] && PRODUCTS[id].n) || Object.values(PNJ_COMPANIES).map(c => c.sells[id] && c.sells[id].n).find(Boolean) || id;
+export const itemName = (id) => (id === 'moteur' ? 'Moteurs' : null) || (RAW[id] && RAW[id].n) || (PRODUCTS[id] && PRODUCTS[id].n) || Object.values(PNJ_COMPANIES).map(c => c.sells[id] && c.sells[id].n).find(Boolean) || id;
 export const itemPrice = basePrice;
 export const isRaw = (id) => !!RAW[id];
 
@@ -199,9 +199,30 @@ function consume(co, pid, n) {
     if (need && own.includes(m)) { co.stockProd[m] -= need; if (!co.stockProd[m]) delete co.stockProd[m]; }
   }
 }
-export function speedOf(co) { // le meilleur ouvrier affecté accélère la fabrication
-  const w = (co.employees || []).filter(e => e.role === 'fabrication'); return 1 + Math.max(0, ...w.map(e => e.level * EMPLOYEE.trainBonus));
+export function speedOf(co) { // le meilleur ouvrier affecté accélère la fabrication ; la version de la machine multiplie le rendement (§3)
+  const w = (co.employees || []).filter(e => e.role === 'fabrication'); return (1 + Math.max(0, ...w.map(e => e.level * EMPLOYEE.trainBonus))) * MACHINE_V[co.machine || 0].yield;
 }
+// §3 / §3.1 — machines numériques : 4 versions par type de machine (nom, meilleur rendement, prix plus élevé, consommation électrique plus élevée) ; aucun changement visuel dans le monde
+// valeurs provisoires (P) : rendement, prix (multiple du prix de l'usine), consommation en kWh par jour de jeu
+export const MACHINE_V = [
+  { v: 'V1', n: 'Machine de base', yield: 1, priceK: 0, kwh: 40 },
+  { v: 'V2', n: 'Machine améliorée', yield: 1.3, priceK: 0.8, kwh: 60 },
+  { v: 'V3', n: 'Machine industrielle', yield: 1.7, priceK: 2, kwh: 90 },
+  { v: 'V4', n: 'Machine haute performance', yield: 2.2, priceK: 5, kwh: 130 }];
+export const MACHINE_TYPE = { agro: 'Ligne de transformation alimentaire', scierie: 'Scie industrielle', construction: 'Malaxeur à matériaux', chimie: 'Réacteur chimique', metal: 'Laminoir', mobilier: 'Atelier d’ébénisterie', electronique: 'Ligne d’assemblage électronique', automobile: 'Chaîne d’assemblage automobile' };
+export const machinePrice = (co, lv) => Math.round(FACTORY_PRICE[co.factory] * MACHINE_V[lv].priceK);
+export function upgradeMachine(co) { const lv = (co.machine || 0) + 1; if (lv > 3) return { ok: false, why: 'Machine déjà au maximum (V4)' }; const p = machinePrice(co, lv); if (co.cash < p) return { ok: false, why: 'Trésorerie insuffisante (' + p + ' $)' }; co.cash -= p; co.machine = lv; return { ok: true, cost: p }; }
+// §2.4 — dépenses régulières de l'usine : électricité (selon la machine, au prix de la centrale PNJ) et eau ; valeurs provisoires (P)
+export const WATER_PER_DAY = 10;
+export function dailyCosts(co) { const elec = Math.round(MACHINE_V[co.machine || 0].kwh * 0.2 * 100) / 100; return { elec, eau: WATER_PER_DAY, total: elec + WATER_PER_DAY }; }
+export function payDailyCosts(co, days) { const c = dailyCosts(co), due = Math.round(c.total * days * 100) / 100, paid = Math.min(due, Math.max(0, co.cash)); co.cash -= paid; co.spent = (co.spent || 0) + paid; return { paid, due, short: paid < due, ...c }; }
+// §2.2 — grille tarifaire : le joueur fixe le prix de tous ses produits (bornes : 80 % à 120 % du prix du marché, §2.1), la grille validée est verrouillée jusqu'au lundi suivant
+export const PRICE_MIN = 0.8, PRICE_MAX = 1.2;
+export const isMonday = (day) => (day - 1) % 7 === 0; // jour 1 = lundi
+export function gridOpen(co, day) { const g = co.grid; if (!g || !g.locked) return true; if (day >= g.until) { g.locked = false; return true; } return false; }
+export function setGridPrice(co, id, price, day) { if (!gridOpen(co, day)) return { ok: false, why: 'Grille verrouillée jusqu’à lundi' }; const b = basePrice(id); co.grid = co.grid || { prices: {}, locked: false }; co.grid.prices[id] = Math.max(Math.round(b * PRICE_MIN * 100) / 100, Math.min(Math.round(b * PRICE_MAX * 100) / 100, Math.round(price * 100) / 100)); return { ok: true }; }
+export function lockGrid(co, day) { if (!gridOpen(co, day)) return { ok: false, why: 'Grille déjà verrouillée' }; co.grid = co.grid || { prices: {}, locked: false }; for (const id of companyProducts(co)) if (co.grid.prices[id] == null) co.grid.prices[id] = basePrice(id); let next = day + 1; while (!isMonday(next)) next++; co.grid.locked = true; co.grid.until = next; return { ok: true, until: next }; }
+export const salePrice = (co, id) => (co && co.grid && co.grid.prices[id] != null ? co.grid.prices[id] : itemPrice(id));
 // lance une série : vérifie les matières, les retire, démarre le chrono (minutes de jeu)
 export function startProduction(co, pid, n, auto = false) {
   if (co.production) return { ok: false, why: 'Une fabrication est déjà en cours' };
@@ -283,7 +304,7 @@ export function sell(co, id, n, dest, day) {
   if ((co.stockProd[id] || 0) < n) return { ok: false, why: 'Stock insuffisant' };
   const D = DEST[dest]; if (!D) return { ok: false, why: 'Destination inconnue' };
   if (D.daily) { co.sold = co.sold && co.sold.day === day ? co.sold : { day, q: {} }; const left = shopDemand(id) - (co.sold.q[id] || 0); if (left < n) return { ok: false, why: 'Les magasins n’achètent plus que ' + Math.max(0, left) + ' aujourd’hui' }; co.sold.q[id] = (co.sold.q[id] || 0) + n; }
-  const gain = Math.round(itemPrice(id) * D.k * n * 100) / 100; co.stockProd[id] -= n; if (!co.stockProd[id]) delete co.stockProd[id];
+  const gain = Math.round(salePrice(co, id) * D.k * n * 100) / 100; co.stockProd[id] -= n; if (!co.stockProd[id]) delete co.stockProd[id];
   co.cash += gain; co.revenue = (co.revenue || 0) + gain; return { ok: true, gain };
 }
 // Commandes PNJ : client, produit, quantité, montant, délai, destination. Accepter / refuser / abandonner. Réputation 0 à 3.
@@ -426,6 +447,7 @@ export const zonesFree = (zones, nowS) => zones.filter(z => !z.by || z.until <= 
 // =====================================================================
 export const RES_MISSION_DEST = ['Chantier de la ville', 'Usine de mobilier', 'Usine d’assemblage automobile', 'Station-service', 'Entrepôt logistique'];
 export function newResMission(nowMin, rnd = Math.random) {
+  if (rnd() < 0.25) { const total = 60; return { id: 'r' + nowMin.toString(36) + Math.floor(rnd() * 1e6).toString(36), res: 'moteur', total, taken: 0, delivered: 0, load: 0, dest: 'Garage', pay: Math.round(total * 18 * (0.8 + rnd() * 0.3) + 80), deadline: nowMin + 600 + total * 4 }; } // §9.1 : approvisionnement des garages (ex. 60 moteurs de l'entrepôt fournisseur au garage)
   const ids = Object.keys(RAW), res = ids[Math.floor(rnd() * ids.length)], total = 10 * Math.round(6 + rnd() * 30); // 60 à 360 unités
   const dest = RES_MISSION_DEST[Math.floor(rnd() * RES_MISSION_DEST.length)];
   const pay = Math.round(total * RAW[res].p * (0.5 + rnd() * 0.3) + 80);
