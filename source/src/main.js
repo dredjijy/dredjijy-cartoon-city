@@ -7039,7 +7039,7 @@ function start() {
       } else if (auto === 'uishot') { game.on = true; M.money = 120; L.bank = 1340;
         window.PENDING = (async () => { const d = doors.find(d => d.service === (Q.get('k') || 'supermarche')); serviceMenu(d); const b = [...document.querySelectorAll('#menu button.mrow')].find(b => !b.disabled); if (b && !Q.get('noclick')) b.click(); L.bank += 60; moneyTag('Loyer A3'); for (let i = 0; i < 3; i++) step(); })();
       } else if (auto === 'intcheck') { game.on = true;
-        window.PENDING = (async () => { const o = []; for (const k of ['banque', 'pharmacie', 'hotel', 'supermarche']) { const d = doors.find(d => d.service === k); await enterDoor(d); for (let i = 0; i < 30; i++) step(); const b = new THREE.Box3().setFromObject(inside.room.group); o.push(k + ' y=' + player.pos.y.toFixed(2) + ' room ' + b.min.y.toFixed(1) + '..' + b.max.y.toFixed(1)); exitInterior(true); } console.log('INTC ' + o.join(' | ')); })();
+        window.PENDING = (async () => { const o = []; for (const k of ['banque', 'room', 'hotel', 'supermarche']) { const d = k === 'room' ? hotelRoomDoor(doors.find(d => d.service === 'hotel')) : doors.find(d => d.service === k); await enterDoor(d); for (let i = 0; i < 30; i++) step(); const b = new THREE.Box3().setFromObject(inside.room.group); o.push(k + ' y=' + player.pos.y.toFixed(2) + ' room ' + b.min.y.toFixed(1) + '..' + b.max.y.toFixed(1)); if (k !== 'room') exitInterior(true); else break; } console.log('INTC ' + o.join(' | ')); })();
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
