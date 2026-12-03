@@ -817,9 +817,10 @@ function blockCity(cx, cz, pool, bi, bj) {
     excl[e] = (excl[e] || []).concat([[zm - cz - 3.4, zm - cz + 3.4]]);
     flat(40, gap, cx, SW + 0.015, zm);
     driveway(cx, cz, e, zm - cz, 6);
-    for (let x = -18.5; x <= 18.5; x += 3) {
-      flat(0.12, 4.6, cx + x, SW + 0.03, z1 + 2.4, paintMat);
-      if (x < 18 && chance(0.6) && Math.abs(cx + x + 1.5 - (e === 'E' ? cx + 20 : cx - 20)) > 4) parkCar(pick(CARS), cx + x + 1.5, z1 + 2.5, chance(0.5) ? 0 : Math.PI);
+    const rowsZ = gap >= 12.5 ? [z1 + 2.4, z2 - 2.4] : [z1 + 2.4]; // two rows of bays facing each other when the yard is deep enough, the aisle between them
+    for (const rz of rowsZ) for (let x = -18.5; x <= 18.5; x += 3) {
+      flat(0.12, 4.6, cx + x, SW + 0.03, rz, paintMat);
+      if (x < 18 && chance(0.6) && Math.abs(cx + x + 1.5 - (e === 'E' ? cx + 20 : cx - 20)) > 4) parkCar(pick(CARS), cx + x + 1.5, rz + 0.1, chance(0.5) ? 0 : Math.PI);
     }
     lotsParking.push({ x: cx, z: zm }); for (const q of placed) if (q.cz === cz && q.side && Math.abs((q.x0 + q.x1) / 2 - cx) < 21) q.park = q.z1 - q.z0 + 0.01; // courtyard car park: rows can't grow
   } else courtyard(cx, cz, z1, z2);
@@ -1007,7 +1008,7 @@ function blockMall(cx, cz, bi, bj) {
 // Mountains close north, east and west; the sea is the natural limit to the south. Terrain = simple geometry (user approved), props from the packs.
 // 8 km x 8 km world (about 2 minutes of motorway between two cities): main city in the centre, the 4 towns 3 km away
 const WORLD = { R: 4300, play: 4000, seaZ: 3600, beachZ: 3450, desertX: -2000, ringR: 560,
-  cities: { nord: [28, -3000], ouest: [-3000, 28], est: [3000, 28], port: [28, 3200] }, townN: 4, // town grids are aligned on the motorway (x or z = lineX(8) = 28)
+  cities: { nord: [28, -3000], ouest: [-3000, 28], est: [3000, 28], port: [28, 3200] }, townN: 6, // town grids are aligned on the motorway (x or z = lineX(8) = 28)
   lakes: [['Lac Nord', -988, -1820, 208], ['Lac Ouest', -1700, 1092, 192], ['Lac Est', 1976, 1092, 208]],
   tolls: [],
   // GDD §12-14 / §21.3.1: zones between the cities. rect = [x0, z0, x1, z1]; road = access from a motorway exit (villages, farm) or a short drive from the outer road (quarries)
@@ -1023,10 +1024,10 @@ const WORLD = { R: 4300, play: 4000, seaZ: 3600, beachZ: 3450, desertX: -2000, r
   // gate = point of the city road grid where its access road starts, via = access road to the entrance of the car park
   airports: [
     { c: 'Ville Principale', rx: 480, rz: -620, a: 0, gate: [420, -364], via: [[480, -364], [480, -452]] },
-    { c: 'Ville Nord', rx: 430, rz: -2960, a: 0, gate: [140, -2888], via: [[140, -2780], [430, -2780], [430, -2792]] },
-    { c: 'Ville Ouest', rx: -2950, rz: -450, a: Math.PI / 2, gate: [-2888, -84], via: [[-2888, -120], [-2770, -120], [-2770, -450], [-2782, -450]] },
-    { c: 'Ville Est', rx: 2810, rz: 460, a: Math.PI / 2, gate: [3000, 140], via: [[3000, 460], [2978, 460]], road: [[2996, 460], [2978, 460]] },
-    { c: 'Ville Portuaire', rx: 430, rz: 2750, a: 0, gate: [140, 3088], via: [[140, 2930], [430, 2930], [430, 2918]] }],
+    { c: 'Ville Nord', rx: 500, rz: -2960, a: 0, gate: [196, -2832], via: [[196, -2724], [500, -2724], [500, -2736]] },
+    { c: 'Ville Ouest', rx: -2950, rz: -520, a: Math.PI / 2, gate: [-2832, -140], via: [[-2832, -176], [-2770, -176], [-2770, -520], [-2782, -520]] },
+    { c: 'Ville Est', rx: 2810, rz: 530, a: Math.PI / 2, gate: [3000, 196], via: [[3000, 530], [2978, 530]], road: [[2996, 530], [2978, 530]] },
+    { c: 'Ville Portuaire', rx: 430, rz: 2750, a: 0, gate: [196, 3032], via: [[196, 2930], [430, 2930], [430, 2918]] }],
   quarries: [{ n: 'Carrière de pierre', res: ['pierre', 'fer'], rect: [-2680, 856, -2520, 1016], road: [[-2996, 936], [-2680, 936]], ground: 0xbcaaa4 },
     { n: 'Carrière de sable', res: ['sable', 'cuivre', 'argent'], rect: [-2680, 1532, -2520, 1692], road: [[-2996, 1612], [-2680, 1612]], ground: 0xe3cc8f },
     { n: 'Carrière d’argile', res: ['argile', 'or'], rect: [2680, -1692, 2820, -1532], road: [[2466, -1612], [2680, -1612]], ground: 0xb07a52 }],
@@ -1034,7 +1035,7 @@ const WORLD = { R: 4300, play: 4000, seaZ: 3600, beachZ: 3450, desertX: -2000, r
 // every zone rectangle (villages: around the end of their road) for scenery, map and checks
 // ---- railway (user RailwayDepot pack, scale 2.5): freight loop along the outer edge of the map, past the industrial zones of the 4 towns
 const RWS = 2.5, RAIL = { pts: [], len: [], total: 0, train: [] };
-function railLoop() { const x0 = -3150, x1 = 3150, z0 = -3150, z1 = 3350, r = 140, P2 = [], arc = (cx, cz, a0) => { for (let k = 0; k <= 12; k++) { const a = a0 + k / 12 * Math.PI / 2; P2.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]); } };
+function railLoop() { const x0 = -3230, x1 = 3230, z0 = -3230, z1 = 3420, r = 140, P2 = [], arc = (cx, cz, a0) => { for (let k = 0; k <= 12; k++) { const a = a0 + k / 12 * Math.PI / 2; P2.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]); } };
   arc(x0 + r, z0 + r, Math.PI); arc(x1 - r, z0 + r, -Math.PI / 2); arc(x1 - r, z1 - r, 0); arc(x0 + r, z1 - r, Math.PI / 2); return P2; }
 function buildRailway() {
   const P2 = railLoop(), ballast = new THREE.MeshStandardMaterial({ color: 0x8b8178, roughness: 1 }); ribbon(P2, 7, ballast, 0.04, true); WORLD_ROADS.push({ pts: P2, closed: true, w: 9, rail: true });
@@ -1054,7 +1055,7 @@ function railStation(c, x, z, rot) { // freight station of an industrial zone: s
   { const [px, pz] = at(-30, 28); groundSign('🚆 Gare de marchandises · ' + c, '#4e342e', px, pz, rot, 0.09); }
 }
 function buildRailStations() { const H = WORLD.townN * P / 2, C = WORLD.cities;
-  railStation('Ville Nord', C.nord[0] + 28, -3150, 0); railStation('Ville Ouest', -3150, C.ouest[1] + 28, Math.PI / 2); railStation('Ville Est', 3150, C.est[1] - 28, -Math.PI / 2); railStation('Ville Portuaire', C.port[0] + 28, 3350, Math.PI);
+  railStation('Ville Nord', C.nord[0] + 28, -3230, 0); railStation('Ville Ouest', -3230, C.ouest[1] + 28, Math.PI / 2); railStation('Ville Est', 3230, C.est[1] - 28, -Math.PI / 2); railStation('Ville Portuaire', C.port[0] + 28, 3420, Math.PI);
   // the freight train: locomotive + 5 wagons (pack models), running round the loop
   const parts = ['RW_freight_train_01', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01'].filter(n => proto[n]);
   let off = 0; for (const n of parts) { const o = makeObject(n); o.scale.setScalar(RWS); scene.add(o); const len = (proto[n].bb.max.z - proto[n].bb.min.z) * RWS + 0.8; RAIL.train.push({ o, off: off + len / 2 }); off += len; }
@@ -1191,15 +1192,52 @@ function buildTown(key, name, ox, oz, indSide) {
   }
   for (let i = 0; i <= n; i++) for (let j = 0; j < n; j++) for (let k = 1; k <= 6; k++) { const c = k === 1 || k === 6, s = lz(j) + k * 8, s2 = lx(j) + k * 8;
     put(c ? 'Road_A_2_1' : 'Road_A_1', lx(i), 0, s, 0); put(c ? 'Road_A_2_1' : 'Road_A_1', s2, 0, lz(i), Math.PI / 2); }
-  const ind = { N: [[1, 0], [2, 0]], S: [[1, 3], [2, 3]], W: [[0, 1], [0, 2]], E: [[3, 1], [3, 2]] }[indSide];
-  const pool = BUILD.row.slice().sort(() => Math.random() - 0.5), T = { name, key, x: ox, z: oz, h };
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const cx = lx(i) + P / 2, cz = lz(j) + P / 2, bi = 100 + i, bj = 100 + j;
-    if (ind[0][0] === i && ind[0][1] === j) blockFactory(cx, cz, bi, bj, false);
-    else if (ind[1][0] === i && ind[1][1] === j) blockWarehouse(cx, cz, bi, bj, 'petit');
-    else if (i === 1 && j === 1 || i === 2 && j === 2) blockPark(cx, cz, bi, bj, i === 1);
-    else blockCity(cx, cz, pool, bi, bj); }
+  // plan in local coordinates (row 0 = industrial edge, away from the motorway): same equipment as the main city, the factory and the look change from town to town
+  const ST = TOWN_STYLE[key] || {}, PLAN = [
+    ['F', 'WP', 'WG', 'WP', 'DL', 'GA'],
+    ['HO', 'C', 'FI', 'C', 'GS', 'R'],
+    ['R', 'PK', 'C', 'C', ST.t ? 'T' : 'C', 'R'],
+    ['C', 'C', ST.bk || 'BK', 'C', 'R', 'PG'],
+    ['R', 'C', 'C', 'ST', 'C', 'TX'],
+    ['C', 'R', ST.t ? 'T' : 'C', 'C', 'R', 'C']];
+  const at = (li, lj) => indSide === 'N' ? [li, lj] : indSide === 'S' ? [li, n - 1 - lj] : indSide === 'W' ? [lj, li] : [n - 1 - lj, li];
+  const all = BUILD.row.filter(nm => proto[nm] && (!ST.maxH || proto[nm].bb.max.y <= ST.maxH) && (!ST.minH || proto[nm].bb.max.y >= ST.minH));
+  const pool = (all.length > 40 ? all : BUILD.row).slice().sort(() => Math.random() - 0.5), T = { name, key, x: ox, z: oz, h };
+  const solo = BUILD.solo.slice().sort(() => Math.random() - 0.5);
+  for (let lj = 0; lj < n; lj++) for (let li = 0; li < n; li++) { const [i, j] = at(li, lj), cx = lx(i) + P / 2, cz = lz(j) + P / 2, bi = 100 + i + 10 * TOWNS.length, bj = 100 + j, k2 = PLAN[lj][li];
+    if (k2 === 'F') blockFactory(cx, cz, bi, bj, false);
+    else if (k2 === 'WP' || k2 === 'WG') blockWarehouse(cx, cz, bi, bj, k2 === 'WG' ? 'grand' : 'petit');
+    else if (k2 === 'HO') blockJob(cx, cz, bi, bj, 'hospital'); else if (k2 === 'FI') blockJob(cx, cz, bi, bj, 'fire'); else if (k2 === 'GS') blockJob(cx, cz, bi, bj, 'gas');
+    else if (k2 === 'GA') blockJob(cx, cz, bi, bj, 'garage'); else if (k2 === 'DL') blockJob(cx, cz, bi, bj, 'delivery'); else if (k2 === 'TX') blockJob(cx, cz, bi, bj, 'taxi');
+    else if (k2 === 'PK' || k2 === 'ST') { blockPark(cx, cz, bi, bj, k2 === 'ST'); townGreen(cx, cz, ST); }
+    else if (k2 === 'BK') blockBasket(cx, cz, bi, bj); else if (k2 === 'PG') blockParking(cx, cz, bi, bj);
+    else if (k2 === 'T' && solo.length) { blockTower(cx, cz, bi, bj, solo.shift()); lots.push({ cx, cz }); }
+    else if (k2 === 'R') { blockResidence(cx, cz, pool, bi, bj, ST); lots.push({ cx, cz }); }
+    else { blockCity(cx, cz, pool, bi, bj); if ((li + lj) % 2) lots.push({ cx, cz }); } }
   groundSign('🏙️ ' + name, '#1d4ed8', ox, oz - h - 10, 0, 0.05);
   TOWNS.push(T); return T;
+}
+// each town has its own look: building heights, park vegetation, street furniture
+const TOWN_STYLE = {
+  nord: { t: true, minH: 9, green: ['N_Conifer_Tree_2_DH'], bk: 'PK' },               // mountain town: taller blocks, towers, conifers
+  ouest: { maxH: 16, green: ['D_Cactus_1A', 'D_Cactus_2A', 'D_Cactus_3B', 'D_Rock_3'], bk: 'BK' }, // desert town: low buildings, cacti and rocks
+  est: { green: ['N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC'], bk: 'PK' },                 // green town: more parks
+  port: { maxH: 22, green: ['Tree_A_2', 'Tree_C_3_', 'Bush_2_A_1'], bk: 'BK' } };     // seaside town: low and mid-rise
+function townGreen(cx, cz, ST) { const L = (ST.green || []).filter(n => proto[n]); if (!L.length) return; for (let k = 0; k < 8; k++) put(pick(L), cx + rr(-17, 17), SW, cz + rr(-17, 17), rr(0, 6), rr(1.2, 1.8)); }
+// residences with a private courtyard: buildings on two sides, a fenced garden inside (lawn, trees, benches) entered through a gate
+function blockResidence(cx, cz, pool, bi, bj, ST = {}) {
+  blockBase(cx, cz, {});
+  const d1 = buildingRow(cx, cz, 'N', pool, 15), d2 = buildingRow(cx, cz, 'S', pool, 15);
+  const z1 = cz - 20 + d1 + 0.6, z2 = cz + 20 - d2 - 0.6, gap = z2 - z1;
+  if (gap > 6) { flat(38, gap - 0.4, cx, SW + 0.02, (z1 + z2) / 2, new THREE.MeshStandardMaterial({ color: 0x6fb446, roughness: 1 }));
+    const FW = Object.keys(proto).filter(n => /^WallFence_2_1_[A-E]$/.test(n)), FN = FW.length ? FW[(bi + bj) % FW.length] : null, gate = Object.keys(proto).find(n => /^WallFence_3_Gate_/.test(n));
+    if (FN) for (const sx of [-1, 1]) for (let z = z1 + 1.05; z < z2 - 1; z += 2.1) { const g = Math.abs(z - (z1 + z2) / 2) < 1.2; if (g && sx < 0 && gate) { put(gate, cx + sx * 19.6, SW, z, Math.PI / 2); continue; } put(FN, cx + sx * 19.6, SW, z, Math.PI / 2); propCols.push([cx + sx * 19.6 - 0.15, z - 1.05, cx + sx * 19.6 + 0.15, z + 1.05]); }
+    const TRS = ((ST.green || []).filter(n => proto[n]).length ? ST.green.filter(n => proto[n]) : ['Tree_A_3', 'Tree_A_5', 'Tree_B_2'].filter(n => proto[n]));
+    for (let x = -15; x <= 15; x += 7.5) { const z = (z1 + z2) / 2 + rr(-gap / 4, gap / 4); if (chance(0.75)) put(pick(TRS), cx + x, SW, z, rr(0, 6), rr(1.1, 1.6)); }
+    if (proto.Bench_4_A) for (const x of [-6, 6]) put('Bench_4_A', cx + x, SW, (z1 + z2) / 2, 0);
+    for (const x of [-10, 0, 10]) if (proto.Flowers_1_A) put(pick(['Flowers_1_A', 'Flowers_2_A', 'Flowers_3_A'].filter(n => proto[n])), cx + x, SW, (z1 + z2) / 2 + rr(-1, 1), rr(0, 6)); }
+  else courtyard(cx, cz, z1, z2);
+  sidewalkProps(cx, cz, bi, bj, { excl: busExcl(bi, bj) });
 }
 // ---- zones between the cities (phase 8, step 3)
 const depots = [];
@@ -1262,7 +1300,7 @@ function buildValleyFarm() { // GDD §12: 12 plots, personal farm, house, office
   const off = smallHouses()[0]; if (off) { putC(off, x0 + 50, z1 - 52, 0, faceRot(off, 0)); groundSign('🏢 Bureau', '#455a64', x0 + 50, z1 - 40, 0, 0.09); }
   putC('Building_Factory_1_A', x1 - 30, z1 - 52, 0, Math.PI / 2); groundSign('📦 Dépôt / entrepôt de la ferme', '#5d4037', x1 - 30, z1 - 28, 0, 0.09);
   [[0x1e88e5, 'Zone A (arrivées)'], [0xfb8c00, 'Zone B (départs)']].forEach(([c, lab], i) => { const zx = x1 - 50 + i * 12, zz = z1 - 22; flat(9, 12, zx, 0.09, zz, new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, transparent: true, opacity: 0.6 })); groundSign(lab, i ? '#e65100' : '#1565c0', zx, zz + 8, 0, 0.1); });
-  flat(36, 14, xc, 0.085, z1 - 12, asphaltMat); for (let i = 0; i <= 7; i++) if (i !== 3 && i !== 4) flat(0.12, 5, xc - 17.5 + i * 5, 0.09, z1 - 15, paintMat);
+  flat(36, 16, xc, 0.085, z1 - 12, asphaltMat); for (let i = 0; i <= 7; i++) if (i !== 3 && i !== 4) for (const zz of [z1 - 16.5, z1 - 7.5]) flat(0.12, 5, xc - 17.5 + i * 5, 0.09, zz, paintMat);
   // farm stand (job + selling vegetables) in front of the office
   const mpos = new THREE.Vector3(x0 + 70, 0, z1 - 30); if (proto.MarketSign_1_A) put('MarketSign_1_A', mpos.x, 0, mpos.z - 2.5, 0);
   for (const [n, dx] of [['K_Food_Crate_Large_Apples', 2], ['K_Food_Basket_A_Berries', -2]]) if (proto[n]) put(n, mpos.x + dx, 0, mpos.z - 2, 0, 1.6);
@@ -2745,7 +2783,7 @@ function buildQuarry() {
 
 // ---- tasks
 function sidewalkTarget(minD, maxD, from = player.pos) { return sidewalkPoint(minD, maxD, from); }
-function nearestSpot(kind) { return jobSpots.find(s => s.kind === kind); }
+function nearestSpot(kind) { let b = null, bd = 1e18; for (const s of jobSpots) if (s.kind === kind) { const d = (s.pos.x - player.pos.x) ** 2 + (s.pos.z - player.pos.z) ** 2; if (d < bd) { bd = d; b = s; } } return b; }
 // a call is offered, the player accepts or refuses (no forced chaining); unanswered = refused after 25 s
 const OFFER_TXT = { pompier: '🔥 Incendie signalé', ambulancier: '🚑 Blessé à prendre en charge', taxi: '🚕 Client qui attend', livreur: '📦 Tournée de colis' };
 function jobOffer() {
@@ -3484,10 +3522,11 @@ function swapBuilding(d, kind) {
 function assignServices() {
   for (const d of doors) d.bld = doorBuilding(d);
   const fit = (d, want) => { const h = d.bld.h; return want === 'low' ? (h < 14 ? 0 : h < 22 ? 1 : 3) : want === 'tall' ? (h >= 24 ? 0 : h >= 16 ? 1 : 3) : want === 'mid' ? (h >= 12 && h < 32 ? 0 : 2) : 0; };
-  for (const [kind, s] of Object.entries(SERVICES)) for (let c = 0; c < s.n; c++) {
+  const regions = [{ main: true, in: (d) => Math.abs(d.x) < HALF + 6 && Math.abs(d.z) < HALF + 6 }].concat(TOWNS.map(T => ({ in: (d) => Math.abs(d.x - T.x) < T.h + 6 && Math.abs(d.z - T.z) < T.h + 6 })));
+  for (const RG of regions) for (const [kind, s] of Object.entries(SERVICES)) for (let c = 0; c < (RG.main ? s.n : Math.min(1, s.n)); c++) {
     const want = SERVICE_FIT[kind] || 'any';
     const M = desigModel(kind), fm = M && footprint(M, 0), mw = fm ? Math.min(fm.maxx - fm.minx, fm.maxz - fm.minz) : 0;
-    let best = null, bs = 1e9; for (const d of doors) { if (d.service || d.type === 'lobby' || d.unit || d.village) continue; const P = d.bld.p; const room = !M || lotRoom(d, M).ok ? 0 : 1; const sc = room * 1000 + ((d.id * 7919 + c * 31 + kind.length * 13) % 97); if (sc < bs) { bs = sc; best = d; } }
+    let best = null, bs = 1e9; for (const d of doors) { if (d.service || d.type === 'lobby' || d.unit || d.village || !RG.in(d)) continue; const P = d.bld.p; const room = !M || lotRoom(d, M).ok ? 0 : 1; const sc = room * 1000 + ((d.id * 7919 + c * 31 + kind.length * 13) % 97); if (sc < bs) { bs = sc; best = d; } }
     if (!best) break; best.service = kind; best.type = s.interior || 'service'; if (M && !swapBuilding(best, kind)) { const f0 = footprint(M, 0), P = best.bld.p; console.log('DESIG nofit ' + kind + ' model ' + (f0.maxx - f0.minx).toFixed(1) + 'x' + (f0.maxz - f0.minz).toFixed(1) + ' lot ' + (P ? (P.x1 - P.x0).toFixed(1) + 'x' + (P.z1 - P.z0).toFixed(1) + (P.tower ? 'T' : '') : 'none')); }
   }
   // non-business doors: restaurants and grocers at street level, flats in the taller buildings
