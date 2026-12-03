@@ -1148,7 +1148,7 @@ const mountainH = (x, z) => { // height of the border mountains (0 inside the pl
   if (d <= 0) return 0; const n = Math.sin(x * 0.013) * Math.cos(z * 0.011) * 0.5 + Math.sin(x * 0.031 + z * 0.027) * 0.3 + 0.8;
   return Math.min(1, d / 90) * (70 + 120 * n) * (z > W.beachZ - 40 ? Math.max(0, 1 - (z - W.beachZ + 40) / 120) : 1);
 };
-function worldClamp(p) { const W = WORLD; p.x = Math.max(-W.play, Math.min(W.play, p.x)); p.z = Math.max(-W.play, Math.min(W.seaZ - 25, p.z)); }
+function worldClamp(p) { if (inside || p.x > 5200) return; /* interiors live outside the map */ const W = WORLD; p.x = Math.max(-W.play, Math.min(W.play, p.x)); p.z = Math.max(-W.play, Math.min(W.seaZ - 25, p.z)); }
 function ribbon(pts, w, mat, y = 0.03, closed = false) { // flat strip following a polyline
   const pos = [], idx = [], P = closed ? pts.concat([pts[0]]) : pts;
   for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)]; let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; pos.push(P[i][0] - dz * w / 2, y, P[i][1] + dx * w / 2, P[i][0] + dz * w / 2, y, P[i][1] - dx * w / 2); if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); } }
@@ -7040,6 +7040,11 @@ function start() {
         window.PENDING = (async () => { const d = doors.find(d => d.service === (Q.get('k') || 'supermarche')); serviceMenu(d); const b = [...document.querySelectorAll('#menu button.mrow')].find(b => !b.disabled); if (b && !Q.get('noclick')) b.click(); L.bank += 60; moneyTag('Loyer A3'); for (let i = 0; i < 3; i++) step(); })();
       } else if (auto === 'intcheck') { game.on = true;
         window.PENDING = (async () => { const o = []; for (const k of ['banque', 'room', 'hotel', 'supermarche']) { const d = k === 'room' ? hotelRoomDoor(doors.find(d => d.service === 'hotel')) : doors.find(d => d.service === k); await enterDoor(d); for (let i = 0; i < 30; i++) step(); const b = new THREE.Box3().setFromObject(inside.room.group); o.push(k + ' y=' + player.pos.y.toFixed(2) + ' room ' + b.min.y.toFixed(1) + '..' + b.max.y.toFixed(1)); if (k !== 'room') exitInterior(true); else break; } console.log('INTC ' + o.join(' | ')); })();
+      } else if (auto === 'doorwalk') { game.on = true; // walk up to a real door and press E, like a player
+        window.PENDING = (async () => { const k = Q.get('k') || 'banque'; const d = k === 'resto' || k === 'appart' || k === 'epicerie' ? doors.find(d => d.type === k && !d.unit) : doors.find(d => d.service === k);
+          player.pos.set(d.x + d.out[0] * 1.2, SW, d.z + d.out[1] * 1.2); for (let i = 0; i < 5; i++) step(); interiorAction(); for (let n = 0; n < 200 && !inside; n++) { await new Promise(r => setTimeout(r, 50)); step(); }
+          keys.add('KeyW'); for (let i = 0; i < 60; i++) step(); keys.clear(); for (let i = 0; i < 5; i++) step(); const r = inside && inside.room; const kids = r ? r.group.children.length : 0; let vis = 0; if (r) r.group.traverse(o => { if (o.isMesh && o.visible) vis++; });
+          console.log('DOORW ' + k + ' inside=' + !!inside + ' pos=' + player.pos.toArray().map(v => v.toFixed(1)) + ' g=' + groundY(player.pos.x, player.pos.z) + ' kids=' + kids + ' visMeshes=' + vis + ' grpVisible=' + (r && r.group.visible) + ' cam=' + camera.position.toArray().map(v => v.toFixed(1))); })().catch(e => console.log('ERR ' + e.stack));
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
