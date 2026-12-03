@@ -219,6 +219,40 @@
   .bmh{display:flex;gap:12px;align-items:center;margin-bottom:8px}.bmh button{font-size:18px;border-radius:10px;border:0;padding:4px 10px}
   .dtabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.dtabs button{padding:5px 10px;border-radius:10px;border:2px solid #cbd5e1;background:#fff;font:inherit;font-size:12px}.dtabs .on{background:#ffd54f;border-color:#1d2740}
   .dnav{display:flex;gap:10px;align-items:center;justify-content:center;margin:6px 0}
+
+  /* ---- menus v2: icon header, wallet chips, sections, rows with title / detail / price pill, click feedback */
+  #menu{width:min(560px,calc(100vw - 24px))!important;padding:0!important;overflow:hidden;border:3px solid #1d2740;box-shadow:0 8px 0 #1d2740,0 18px 50px rgba(0,0,0,.4)!important}
+  #menu .mh{background:linear-gradient(#2f6fe4,#2457c0);color:#fff;padding:12px 14px;margin:0!important;gap:10px!important;justify-content:flex-start!important}
+  #menu .mh .mhi{width:44px;height:44px;object-fit:contain;filter:drop-shadow(0 2px 0 rgba(0,0,0,.25))}
+  #menu .mht{flex:1;min-width:0;display:flex;flex-direction:column}#menu .mht b{font-size:20px!important;line-height:1.1;color:#fff}#menu .mht small{font-size:12px;color:#dbe6ff;line-height:1.25;margin-top:2px}#menu .mht small:empty{display:none}
+  #menu .wal{display:flex;flex-direction:column;gap:3px;align-items:flex-end}#menu .wal span{display:flex;align-items:center;gap:4px;background:rgba(0,0,0,.22);border-radius:20px;padding:2px 9px 2px 3px;font-weight:800;font-size:13px;color:#fff!important}#menu .wal img{width:20px;height:20px;object-fit:contain}
+  #menu>p{display:none}
+  #menu .ml{padding:10px 12px!important;gap:7px!important;background:#f3f6fb}
+  #menu .msec{display:flex;align-items:center;gap:7px;margin:8px 0 2px;padding-bottom:4px;border-bottom:2px solid #d5ddeb;font-weight:800;color:#2b3756;font-size:14px;text-transform:none}#menu .msec:first-child{margin-top:0}#menu .msec img{width:22px;height:22px;object-fit:contain}
+  #menu button.mrow{display:grid!important;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:10px;background:#fff;border:2px solid #dfe5f0;border-radius:14px;padding:7px 10px 7px 7px!important;box-shadow:0 3px 0 #dfe5f0;transition:transform .08s,background .2s,border-color .2s;min-height:54px}
+  #menu button.mrow:hover:not(:disabled){border-color:#2f6fe4;background:#f6f9ff}#menu button.mrow:active:not(:disabled){transform:translateY(2px);box-shadow:0 1px 0 #dfe5f0}
+  #menu .ri{width:42px;height:42px;border-radius:12px;background:linear-gradient(#eef3ff,#dfe8fb);display:flex;align-items:center;justify-content:center;overflow:hidden}#menu .ri img{width:36px;height:36px;object-fit:contain}#menu .ri i{font-style:normal;font-size:24px;line-height:1;color:#2b3756;font-weight:800}
+  #menu .rt{display:flex;flex-direction:column;min-width:0}#menu .rt b{font-size:15px;color:#1d2740;line-height:1.2}#menu .rt small{font-size:12px;color:#6a7390;line-height:1.25;margin-top:2px}
+  #menu .mrow em{font-style:normal;font-weight:900;font-size:14px;background:#ffd23f;color:#1d2740;border-radius:20px;padding:5px 11px;white-space:nowrap;box-shadow:0 2px 0 #c99a00}
+  #menu .mrow em.gain{background:#3ccf6e;color:#fff;box-shadow:0 2px 0 #23944a}#menu .mrow em.short{background:#ffd6d0;color:#c0392b;box-shadow:none}
+  #menu button.mrow:disabled{opacity:.55;background:#f1f3f7}
+  #menu button.mrow.done{border-color:#2fb85c!important;background:#e9fbef!important}#menu button.mrow.done .ri{background:#2fb85c url(ui/Checkmark.png) center/30px no-repeat}#menu button.mrow.done .ri>*{visibility:hidden}
+  #menu button.mrow.nope{animation:nope .4s;border-color:#e74c3c!important}@keyframes nope{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+  #menu .mc{margin:0!important;border-radius:0!important;padding:12px!important;font-weight:800;font-size:15px}
+  #menu .qrow.dish{background:#fff!important;border:2px solid #dfe5f0!important}
+  /* toasts */
+  #toasts{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+  .toast{display:flex;align-items:center;gap:8px;background:#fff;color:#1d2740;font-weight:800;font-size:14px;border-radius:14px;padding:7px 14px 7px 8px;border:3px solid #2fb85c;box-shadow:0 4px 0 rgba(0,0,0,.25);animation:tin .25s ease-out;max-width:86vw}
+  .toast img{width:28px;height:28px;object-fit:contain}.toast.bad{border-color:#e74c3c}.toast.gain{border-color:#ffc21a}.toast.gps{border-color:#2f6fe4}.toast.info{border-color:#8a97b8}
+  .toast.out{opacity:0;transform:translateY(-8px);transition:.3s}@keyframes tin{from{opacity:0;transform:translateY(-10px) scale(.95)}}
+  /* floating money changes + passive income */
+  .mfloat{position:fixed;z-index:30;font-weight:900;font-size:17px;pointer-events:none;text-shadow:0 2px 0 #1d2740,0 0 6px rgba(0,0,0,.5);animation:mfl 2.6s ease-out forwards;white-space:nowrap}.mfloat.up{color:#3cff8a}.mfloat.dn{color:#ff7a6a}
+  @keyframes mfl{0%{opacity:0;transform:translate(-100%,6px)}10%{opacity:1;transform:translate(-100%,0)}80%{opacity:1}100%{opacity:0;transform:translate(-100%,-34px)}}
+  #needs .cash{cursor:pointer}#needs .pas{margin:0;font-size:12px;color:#b9c6e4;cursor:pointer}#needs .pas b{color:#3cff8a}
+  /* HUD: no overlaps (fps strip at the bottom, job card stacked under the missions, zoom buttons out of the way) */
+  #fps{left:12px!important;top:auto!important;bottom:44px;max-width:60vw;font-size:10px!important;white-space:normal}
+  #job{background:rgba(20,26,40,.85)!important;border-left:6px solid #ff7043;max-width:min(340px,44vw)!important}
+  @media(max-height:500px){#tZin{left:auto!important;right:250px!important;top:8px!important;bottom:auto!important}#tZout{left:auto!important;right:200px!important;top:8px!important;bottom:auto!important}#job{font-size:11px;padding:6px 10px}#job b{font-size:13px}}
 </style>
 </head>
 <body class="menu">

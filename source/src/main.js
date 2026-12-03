@@ -1095,7 +1095,7 @@ function reliefH(x, z) { const B = biomeW(x, z);
   const cliffs = terrace(Math.max(0, fbm(x / 300 + 11, z / 300) + 0.45) * 30, 6, 0.15) * smooth(WORLD.beachZ - 20, WORLD.beachZ - 160, z); // coastal cliffs dropping to the beach
   return plain * B.p + forest * B.f + (dunes + mesa) * B.d + cliffs * B.c; }
 const treeD = (x, z) => fbm(x / 230 + 5, z / 230 - 3) + fbm(x / 70 - 2, z / 70 + 9) * 0.25 - (fbm(x / 55 + 70, z / 55) > 0.5 ? 0.6 : 0); // woods density (with clearings)
-function worldH(x, z) { const m = mountainH(x, z); if (m > 0) return m; const f = flatF(x, z); return f > 0.001 ? f * reliefH(x, z) : 0; }
+function worldH(x, z) { if (x > 5200) return 0; /* interiors are built out there, on a flat floor */ const m = mountainH(x, z); if (m > 0) return m; const f = flatF(x, z); return f > 0.001 ? f * reliefH(x, z) : 0; }
 function buildFlatGrid(feats) { // feats: segments [ax,az,bx,bz,halfwidth] and boxes [x0,z0,x1,z1]: ground kept flat on them, smooth rise from 10 m to 80 m away
   const T = TERRAIN, c = T.cell, n = T.n = Math.ceil(T.size / c) + 1, D = new Float32Array(n * n).fill(1e9), M = 160;
   const span = (a, b) => [Math.max(0, Math.floor((a - M - T.o) / c)), Math.min(n - 1, Math.ceil((b + M - T.o) / c))];
@@ -2173,6 +2173,7 @@ function updatePlayerFoot(dt) {
   const g = groundY(player.pos.x, player.pos.z);
   if (keys.has('Space') && player.onGround) { player.vy = 5.2; player.onGround = false; }
   player.vy -= 15 * dt; player.pos.y += player.vy * dt;
+  if (!Number.isFinite(player.pos.y) || player.pos.y < g - 3) { player.pos.y = g; player.vy = 0; } // safety net: never fall below the ground
   if (player.pos.y <= g) { player.pos.y = g; player.vy = 0; player.onGround = true; }
   else if (player.onGround && player.pos.y - g < 0.35) { player.pos.y = g; player.vy = 0; } // step down kerbs
   else player.onGround = false;
@@ -2845,7 +2846,7 @@ function clearTask() {
   if (t.ch) { scene.remove(t.ch.o); const i = mixers.indexOf(t.ch.mixer); if (i >= 0) mixers.splice(i, 1); }
   J.task = null; J.cooldown = 4; if (J.offer) { J.offer = null; const el = document.getElementById('joboffer'); if (el) el.style.display = 'none'; }
 }
-function pay(n, why) { n = garnish(n); M.money += n; L.earned = (L.earned || 0) + Math.max(0, n); banner(why + ' +' + n + ' $', 2200); updateMissionHud(); }
+function pay(n, why) { n = garnish(n); moneyTag(String(why).replace(/[:\s]+$/, '')); M.money += n; L.earned = (L.earned || 0) + Math.max(0, n); banner(why + ' +' + n + ' $', 2200); updateMissionHud(); }
 function invCount() { return Object.values(J.inv).reduce((a, b) => a + b, 0); }
 
 // ---- E key
@@ -3316,23 +3317,70 @@ function payMoney(n) {
 // ---- generic menu
 const UI = { open: false };
 window._openMenu = (...a) => openMenu(...a);
+// UI pack icons (user's low-poly icon pack, dist/ui) used to illustrate menus, sections and rows
+const UICON = { cash: 'Cash', card: 'Credit_Card', house: 'Blue_House', box: 'Box', cart: 'Cart', burger: 'Burger', pizza: 'Pizza', heart: 'Heart', hammer: 'Hammer', star: 'Star', pin: 'Location_Pin', ok: 'Checkmark', no: 'X', warn: 'Exclamation_Mark', leaf: 'Leaf', bolt: 'Lighting', scroll: 'Scroll', planet: 'Planet', cloud: 'Cloud', clock: 'zx_clock' };
+const uicon = (k) => 'ui/' + (UICON[k] || k) + '.png';
+const ICON_RULES = [[/banque|💳|🏦|prêt|compte|finance|📈|assurance/i, 'card'], [/💵|\$|achet|vend|loyer|salaire|paie/i, 'cash'], [/🏠|🏢|immob|appart|maison|hôtel|🛎️|🔑|résid/i, 'house'], [/📦|entrepôt|dépôt|stock|fret|colis/i, 'box'],
+  [/🛒|supermarch|épicerie|course|magasin|🛍️/i, 'cart'], [/🍕|pizza|livr/i, 'pizza'], [/🍽️|🍔|resto|repas|plat|café|☕|manger/i, 'burger'], [/🏥|💊|pharmac|soin|santé|urgence|médec|hôpital/i, 'heart'],
+  [/🔧|garage|répar|usine|🏭|travail|emploi|💼|métier/i, 'hammer'], [/📍|gps|aller|taxi|✈️|vol|aéroport|🚆|train|gare/i, 'pin'], [/🚔|police|mairie|📜|permis|amende|contrat|📋/i, 'scroll'], [/⭐|niveau|formation|sport|🏀/i, 'star'], [/⛽|station|essence|électri/i, 'bolt']];
+const iconFor = (s) => { for (const [re, k] of ICON_RULES) if (re.test(s)) return k; return null; };
+// splits "🍕 Pizza — 6 $ (détail)" into an emoji, a title, a price and a detail line
+function parseRow(t) {
+  let s = String(t), emo = '', m = s.match(/^(\p{Extended_Pictographic}[️‍\p{Extended_Pictographic}]*)\s*/u); if (m) { emo = m[1]; s = s.slice(m[0].length); }
+  let price = '', det = ''; const parts = s.split(' — '); let title = parts[0];
+  for (const p of parts.slice(1)) { const pm = p.match(/^([+−-]?\s?[\d\s ., ]+\s?\$(?:\s?\/\s?\w+)?)(.*)$/u); if (pm && !price) { price = pm[1].trim(); if (pm[2].trim()) det += (det ? ' · ' : '') + pm[2].trim().replace(/^[(·,]\s*|\)$/g, ''); } else det += (det ? ' · ' : '') + p; }
+  if (!price) { const pm = title.match(/^(.*?)\s*(?:·|:)\s*([+−-]?[\d\s ., ]+\s?\$)\s*$/u); if (pm) { title = pm[1]; price = pm[2]; } }
+  const pr = title.match(/^(.*?)\s*\(([^)]*)\)\s*$/); if (pr && pr[1]) { title = pr[1]; det = pr[2] + (det ? ' · ' + det : ''); }
+  return { emo, title, price, det };
+}
+const priceNum = (p) => { const n = +String(p).replace(/[^\d,.]/g, '').replace(/[ ,.](?=\d{3}\b)/g, '').replace(',', '.'); return Number.isFinite(n) ? n : 0; };
+// toasts: clear confirmation of what just happened (purchase validated, money received, GPS set…)
+function toast(text, kind = 'ok', ms = 2200) {
+  let box = document.getElementById('toasts'); if (!box) { box = document.createElement('div'); box.id = 'toasts'; document.body.append(box); }
+  const el = document.createElement('div'); el.className = 'toast ' + kind; const ic = kind === 'ok' ? 'ok' : kind === 'bad' ? 'no' : kind === 'gain' ? 'cash' : kind === 'gps' ? 'pin' : 'warn';
+  el.innerHTML = '<img src="' + uicon(ic) + '"><span></span>'; el.lastChild.textContent = text; box.append(el);
+  while (box.children.length > 4) box.firstChild.remove();
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 350); }, ms);
+}
+window._toast = toast;
+const walletOf = () => M.money + L.bank;
+function snapUI() { return { w: walletOf(), cash: M.money, inv: JSON.stringify(L.inv) + JSON.stringify(J.inv), gps: L.gps ? L.gps.x + ',' + L.gps.z : '', ban: (document.getElementById('banner') || {}).textContent, home: L.home, hotel: JSON.stringify(L.hotel || 0), props: (L.props || []).length, cars: (L.owned || []).length, job: J.job, task: J.task && J.task.goal }; }
+// tells the player what a click did, row by row
+function feedback(b, r, s0) {
+  const s1 = snapUI(), dw = s1.w - s0.w, ban = s1.ban !== s0.ban && s1.ban ? s1.ban : '';
+  if (/Pas assez|impossible|refus|déjà|Il faut|Ce n’est pas/i.test(ban)) { b.classList.add('nope'); setTimeout(() => b.classList.remove('nope'), 600); toast(ban, 'bad'); return; }
+  const what = parseRow(r.t).title;
+  if (dw < 0 && (s1.inv !== s0.inv || s1.props !== s0.props || s1.cars !== s0.cars || s1.hotel !== s0.hotel || /achet|commander|réserv|louer|acquér|payer|souscri|abonn|consult|soin|formation|plein|répar/i.test(r.t))) toast('Acheté : ' + what + ' · −' + (-dw).toLocaleString('fr-FR') + ' $', 'ok');
+  else if (dw < 0) toast(what + ' · −' + (-dw).toLocaleString('fr-FR') + ' $', 'ok');
+  else if (dw > 0) toast(what + ' · +' + dw.toLocaleString('fr-FR') + ' $', 'gain');
+  else if (s1.cash !== s0.cash) toast(what + ' · liquide ' + s1.cash.toLocaleString('fr-FR') + ' $ · banque ' + L.bank.toLocaleString('fr-FR') + ' $', 'ok');
+  else if (s1.gps !== s0.gps && s1.gps) toast('GPS activé : ' + (L.gpsLabel || what), 'gps');
+  else if (s1.inv !== s0.inv) toast(ban || ('Fait : ' + what), 'ok');
+  else if (s1.job !== s0.job || s1.task !== s0.task) toast(ban || ('Mission : ' + what), 'ok');
+  else if (ban) toast(ban, 'info');
+  else return;
+  b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 900);
+}
 function openMenu(title, rows, sub = '') {
   UI.open = true; keys.clear(); if (document.pointerLockElement) document.exitPointerLock();
-  const m = document.getElementById('menu'); m.style.display = 'flex'; m.innerHTML = '';
-  const h = document.createElement('div'); h.className = 'mh';
-  const b = document.createElement('b'); b.textContent = title; h.append(b);
-  const money = document.createElement('span'); money.textContent = '💵 ' + M.money + ' $ · 🏦 ' + L.bank + ' $'; h.append(money);
-  m.append(h);
-  if (sub) { const s = document.createElement('p'); s.textContent = sub; m.append(s); }
+  const m = document.getElementById('menu'); const sc = m.querySelector('.ml') ? m.querySelector('.ml').scrollTop : 0, same = m._title === title; m._title = title;
+  m.style.display = 'flex'; m.innerHTML = '';
+  const h = document.createElement('div'); h.className = 'mh'; const ik = iconFor(title);
+  h.innerHTML = (ik ? '<img class="mhi" src="' + uicon(ik) + '">' : '') + '<div class="mht"><b></b><small></small></div><div class="wal"><span><img src="' + uicon('cash') + '">' + M.money.toLocaleString('fr-FR') + ' $</span><span><img src="' + uicon('card') + '">' + L.bank.toLocaleString('fr-FR') + ' $</span></div>';
+  h.querySelector('b').textContent = title.replace(/^\p{Extended_Pictographic}️?\s*/u, ''); h.querySelector('small').textContent = sub; m.append(h);
   const list = document.createElement('div'); list.className = 'ml';
+  let sec = null;
   for (const r of rows) {
-    if (r.sep) { const s = document.createElement('i'); s.textContent = r.sep; list.append(s); continue; }
-    const btn = document.createElement('button'); btn.textContent = r.t; if (r.dis) btn.disabled = true;
-    if (r.img) { btn.className = 'mimg'; const th = itemThumb(r.img); btn.innerHTML = (th ? '<img src="' + th + '">' : '<i>' + (ITEM_EMOJI[r.img] || '📦') + '</i>') + '<span></span>'; btn.lastChild.textContent = r.t; }
-    btn.onclick = () => { r.fn(); if (UI.open && r.keep !== false && m._refresh) m._refresh(); };
+    if (r.sep) { const s = document.createElement('div'); s.className = 'msec'; const k = iconFor(r.sep); s.innerHTML = (k ? '<img src="' + uicon(k) + '">' : '') + '<span></span>'; s.lastChild.textContent = r.sep; list.append(s); sec = null; continue; }
+    const P = parseRow(r.t), btn = document.createElement('button'); btn.className = 'mrow' + (r.img ? ' mimg' : ''); if (r.dis) btn.disabled = true;
+    const th = r.img ? itemThumb(r.img) : null, k = !th && !P.emo ? iconFor(r.t) : null;
+    btn.innerHTML = '<span class="ri">' + (th ? '<img src="' + th + '">' : P.emo ? '<i>' + P.emo + '</i>' : r.img ? '<i>' + (ITEM_EMOJI[r.img] || '📦') + '</i>' : k ? '<img src="' + uicon(k) + '">' : '<i>›</i>') + '</span><span class="rt"><b></b><small></small></span>' + (P.price ? '<em></em>' : '');
+    btn.querySelector('b').textContent = P.title; btn.querySelector('small').textContent = P.det; if (!P.det) btn.querySelector('small').remove();
+    if (P.price) { const e = btn.querySelector('em'); e.textContent = P.price; if (/^\+/.test(P.price)) e.className = 'gain'; else if (r.dis && priceNum(P.price) > walletOf()) { e.className = 'short'; btn.title = 'Pas assez d’argent'; } }
+    btn.onclick = () => { const s0 = snapUI(); r.fn(); feedback(btn, r, s0); if (UI.open && r.keep !== false && m._refresh) m._refresh(); updateNeedsHud(); };
     list.append(btn);
   }
-  m.append(list);
+  m.append(list); if (same) list.scrollTop = sc;
   const c = document.createElement('button'); c.className = 'mc'; c.textContent = 'Fermer (Échap)'; c.onclick = closeMenu; m.append(c);
 }
 function closeMenu() { UI.open = false; const m = document.getElementById('menu'); m.style.display = 'none'; m._refresh = null; }
@@ -3579,7 +3627,7 @@ function serviceMenu(d) {
     if (kind === 'meubles') return openMenu(T, FURN.map(([m, n, p]) => ({ t: n + ' — ' + p + ' $', fn: async () => { if (!payMoney(p)) return; await loadInteriorPack(); give('F:' + m); banner('Acheté : ' + n + ' (inventaire → placer chez moi)', 1600); } })), L.home === null ? 'Il te faut un logement pour placer les meubles (agence immobilière).' : 'Les meubles vont dans l’inventaire (I), puis « placer chez moi ».');
     if (kind === 'emploi') {
       const r = Object.entries(JOBS).map(([k, j]) => { const s = jobSpots.find(s => s.def.job === k); return { t: j.icon + ' ' + j.label + (J.job === k ? ' (ton métier)' : '') + ' — GPS', fn: () => { if (s) { L.gps = s.pos.clone(); L.gpsLabel = j.label; banner('GPS : ' + j.label, 1200); } }, keep: false }; });
-      r.push({ t: '💼 Employé de bureau — GPS vers des bureaux', fn: () => gpsTo('bureaux', 'Bureaux') }, { t: '🏭 Ouvrier d’usine — GPS', fn: () => { const s = jobSpots.find(s => s.kind === 'factory'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Usine'; } } }, { t: '📦 Manutention en entrepôt — GPS', fn: () => { const s = jobSpots.find(s => s.kind === 'warehouse'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Entrepôt'; } } });
+      r.push({ t: '💼 Employé de bureau — GPS vers des bureaux', fn: () => gpsTo('bureaux', 'Bureaux') }, { t: '🏭 Ouvrier d’usine — GPS', fn: () => { const s = nearestSpot('factory'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Usine'; } } }, { t: '📦 Manutention en entrepôt — GPS', fn: () => { const s = nearestSpot('warehouse'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Entrepôt'; } } });
       return openMenu(T, r, 'Choisis un métier : le GPS t’y emmène (cercle blanc sur la minicarte).');
     }
     if (kind === 'immobilier') {
@@ -3781,10 +3829,36 @@ function updateLife(dt) {
   saveT += dt; if (saveT > 15) { saveT = 0; saveGame(true); }
   updateNeedsHud();
 }
+// ---- money flows: every change of cash + bank is logged with its source and shown as a floating +/− chip
+const NH = { w: null, tag: '', tagT: 0 };
+function moneyTag(s) { NH.tag = s; NH.tagT = performance.now(); }
+function passiveIncome() { // per game day (rents arrive every RENT_PERIOD s = 2 game hours)
+  let rent = 0, cost = 0;
+  for (const p of L.props || []) { const u = doors[p.uid]; if (!u) continue; const r = unitRent(u, p.furnished) * (1440 / (RENT_PERIOD / 60 * 24)); if (p.own && p.mode === 'invest' && !(p.tenant > 0)) rent += r; else if (!p.own) cost += r; }
+  return { rent: Math.round(rent), cost: Math.round(cost) };
+}
+function trackMoney() {
+  const w = walletOf(); if (NH.w === null) { NH.w = w; return; } const d = w - NH.w; if (!d) return; NH.w = w;
+  const src = performance.now() - NH.tagT < 1500 ? NH.tag : ''; (L.ledger = L.ledger || []).push({ d, s: src, t: 'J' + GT.day + ' ' + hourStr() }); if (L.ledger.length > 40) L.ledger.splice(0, L.ledger.length - 40);
+  const box = document.getElementById('needs'); if (!box) return; const f = document.createElement('div'); f.className = 'mfloat ' + (d > 0 ? 'up' : 'dn'); f.textContent = (d > 0 ? '+' : '−') + Math.abs(d).toLocaleString('fr-FR') + ' $' + (src ? ' · ' + src : '');
+  const r = box.getBoundingClientRect(); f.style.left = (r.left + 8) + 'px'; f.style.top = (r.top + 30) + 'px'; document.body.append(f); setTimeout(() => f.remove(), 2600);
+}
+function financesMenu() {
+  menu(() => { const p = passiveIncome(), r = [{ sep: '📈 Revenus passifs (par jour de jeu)' }];
+    r.push({ t: '🏠 Loyers reçus — +' + p.rent + ' $', fn: () => {} }); r.push({ t: '🔑 Loyers payés — −' + p.cost + ' $', fn: () => {} });
+    for (const p2 of L.props || []) { const u = doors[p2.uid]; if (u && p2.own && p2.mode === 'invest') r.push({ t: '🏢 Appartement ' + u.label + (p2.tenant > 0 ? ' (en attente de locataire)' : '') + ' — +' + unitRent(u, p2.furnished) + ' $', fn: () => {} }); }
+    r.push({ sep: '🧾 Derniers mouvements' });
+    const lg = (L.ledger || []).slice(-15).reverse(); if (!lg.length) r.push({ t: 'Aucun mouvement pour l’instant', dis: true, fn: () => {} });
+    for (const e of lg) r.push({ t: (e.d > 0 ? '💵 ' : '💸 ') + (e.s || (e.d > 0 ? 'Entrée d’argent' : 'Dépense')) + ' (' + e.t + ') — ' + (e.d > 0 ? '+' : '−') + Math.abs(e.d).toLocaleString('fr-FR') + ' $', fn: () => {} });
+    openMenu('💳 Mes finances', r, 'Liquide + banque. Les revenus passifs arrivent tout seuls, même quand tu fais autre chose.'); });
+}
+window._fin = financesMenu;
 function updateNeedsHud() {
+  trackMoney();
+  { const mi = document.getElementById('mission'), jb = document.getElementById('job'); if (mi && jb && jb.style.display !== 'none') { const y = Math.round(mi.getBoundingClientRect().bottom + 8) + 'px'; if (jb.style.top !== y) jb.style.top = y; } }
   const el = document.getElementById('needs'); if (!el) return;
   const mo = document.getElementById('money'); if (mo && mo.textContent !== M.money + ' $') mo.textContent = M.money + ' $';
-  const n = L.needs; let h = '<p class="cash"><span>💵 ' + M.money + ' $</span><small>🏦 ' + L.bank + ' $</small></p><em>🕗 ' + hourStr() + ' · Jour ' + GT.day + ' · ' + phase(GT.min / 60) + '</em>';
+  const n = L.needs; const pi = passiveIncome(); let h = '<p class="cash" onclick="_fin()"><span>💵 ' + M.money + ' $</span><small>🏦 ' + L.bank + ' $</small></p>' + (pi.rent || pi.cost ? '<p class="pas" onclick="_fin()">📈 Passif <b>' + (pi.rent - pi.cost >= 0 ? '+' : '−') + Math.abs(pi.rent - pi.cost) + ' $</b>/jour</p>' : '') + '<em>🕗 ' + hourStr() + ' · Jour ' + GT.day + ' · ' + phase(GT.min / 60) + '</em>';
   for (const k of Object.keys(NEED_ICONS)) { const v = Math.round(n[k]), c = v < 20 ? '#ff5a3c' : v < 45 ? '#ffc21a' : '#3cff8a'; h += '<div><span>' + NEED_ICONS[k] + '</span><i><b style="width:' + v + '%;background:' + c + '"></b></i></div>'; }
   if (L.sick) h += '<em>🤒 Malade</em>';
   const car = player.inCar; if (car) h += '<em>⛽ ' + Math.round(car.fuel ?? 100) + ' % · 🔧 ' + Math.round(car.hp ?? 100) + ' %</em>';
@@ -4489,7 +4563,7 @@ function endMission(ok) {
   if (a.mk) scene.remove(a.mk);
   if (a.coins) a.coins.forEach(c => scene.remove(c));
   if (a.client) { scene.remove(a.client.o); const i = mixers.indexOf(a.client.mixer); if (i >= 0) mixers.splice(i, 1); }
-  if (ok) { M.money += a.reward; M.done++; banner('Mission réussie ! +' + a.reward + ' $'); }
+  if (ok) { moneyTag('Mission'); M.money += a.reward; M.done++; banner('Mission réussie ! +' + a.reward + ' $'); }
   else banner('Mission échouée');
   phoneNotify('🎯 Mission', ok ? 'Réussie : +' + a.reward + ' $' : 'Échouée');
   const g = a.giver; setTimeout(() => { g.mk.visible = true; }, 4000);
@@ -4895,7 +4969,7 @@ function deliveryPrompt() {
 function resMissionAction() {
   const m = L.resM; if (!m || !m.load || !player.inCar || player.pos.distanceTo(destPos(m)) > 9) return false;
   const r = ECO.resUnload(m, Math.floor(gameNow()));
-  if (r.done) { L.resM = null; delivMarker(null); L.gps = null; if (r.ok) { L.bank += r.pay; updateMissionHud(); banner('✅ Mission terminée : +' + r.pay + ' $ (banque)', 2400); phoneNotify('📋 Comptoir général', 'Mission livrée : +' + r.pay + ' $'); } else banner('⌛ Mission livrée hors délai : pas de paiement', 2200); }
+  if (r.done) { L.resM = null; delivMarker(null); L.gps = null; if (r.ok) { moneyTag('Mission livraison'); L.bank += r.pay; updateMissionHud(); banner('✅ Mission terminée : +' + r.pay + ' $ (banque)', 2400); phoneNotify('📋 Comptoir général', 'Mission livrée : +' + r.pay + ' $'); } else banner('⌛ Mission livrée hors délai : pas de paiement', 2200); }
   else { const c = WH.comptoir.s.pos; delivMarker(c); L.gps = c.clone(); L.gpsLabel = 'Comptoir général'; banner('📦 ' + r.n + ' déchargés · reste ' + r.left + ' : retourne au comptoir', 2400); }
   return true;
 }
@@ -5165,7 +5239,7 @@ function tableUI(seat) {
       const plus = document.createElement('button'); plus.textContent = '+'; plus.onclick = () => { q[id] = n + 1; draw(); };
       row.append(minus, qty, plus); list.append(row); }
     const go = document.createElement('button'); go.className = 'mc'; go.textContent = tot ? '🍴 Commander et manger — ' + tot + ' $' : 'Choisis des plats';
-    go.disabled = !tot; go.onclick = () => { if (!payMoney(tot)) return; for (const [id, n] of Object.entries(q)) for (let k = 0; k < n; k++) consume(id); banner('😋 Bon appétit ! (−' + tot + ' $)', 1600); closeMenu(); };
+    go.disabled = !tot; go.onclick = () => { if (!payMoney(tot)) return; for (const [id, n] of Object.entries(q)) for (let k = 0; k < n; k++) consume(id); banner('😋 Bon appétit ! (−' + tot + ' $)', 1600); toast('Commande validée : ' + Object.entries(q).filter(e => e[1]).map(([id, n]) => n + '× ' + ITEMS[id].n).join(', ') + ' · −' + tot + ' $', 'ok', 3200); closeMenu(); };
     const cl = document.createElement('button'); cl.className = 'mc'; cl.textContent = 'Se lever'; cl.onclick = () => { closeMenu(); L.sitting = null; };
     m.append(go, cl);
   };
@@ -5178,7 +5252,7 @@ function consume(id) {
 function restoCounterMenu() {
   openMenu('🍕 Comptoir du restaurant', [
     { sep: 'À emporter (dans ton inventaire)' },
-    ...['plat', 'pates_bolo', 'sandwich', 'dessert', 'smoothie'].filter(id => ITEMS[id]).map(id => ({ t: ITEMS[id].n + ' — ' + ITEMS[id].p + ' $', fn: () => { if (payMoney(ITEMS[id].p)) { give(id); banner('À emporter : ' + ITEMS[id].n, 900); } } })),
+    ...['plat', 'pates_bolo', 'sandwich', 'dessert', 'smoothie'].filter(id => ITEMS[id]).map(id => ({ t: ITEMS[id].n + ' — ' + ITEMS[id].p + ' $', fn: () => { if (payMoney(ITEMS[id].p)) { give(id); banner('À emporter : ' + ITEMS[id].n + ' (dans ton inventaire)', 1200); } } })),
     { sep: 'Travail' },
     { t: J.task && J.task.food ? '🛵 Tournée en cours…' : '🛵 Devenir livreur : livrer 3 repas à domicile', dis: !!(J.task && J.task.food), fn: () => { closeMenu(); startFoodRun(); }, keep: false },
   ]);
@@ -5619,10 +5693,10 @@ function updateProps(dt) {
   for (const p of L.props.slice()) {
     const u = doors[p.uid]; if (!u) continue;
     if (!p.own) {
-      p.due -= dt; if (p.due <= 0) { const r = unitRent(u, p.furnished); if (payBill(r)) { p.due = RENT_PERIOD; banner('🔑 Loyer payé (' + r + ' $)', 1500); } else { banner('Expulsé de l’appartement ' + u.label + ' : loyer impayé', 2500); release(p, false); } }
+      p.due -= dt; if (p.due <= 0) { const r = unitRent(u, p.furnished); moneyTag('Loyer payé'); if (payBill(r)) { p.due = RENT_PERIOD; banner('🔑 Loyer payé (' + r + ' $)', 1500); } else { banner('Expulsé de l’appartement ' + u.label + ' : loyer impayé', 2500); release(p, false); } }
     } else if (p.mode === 'invest') {
       if (p.tenant > 0) { p.tenant -= dt; if (p.tenant <= 0) phoneNotify('🏠 Immobilier', 'Un locataire s’installe dans l’appartement ' + u.label); continue; }
-      p.due -= dt; if (p.due <= 0) { p.due = RENT_PERIOD; const r = unitRent(u, p.furnished); L.bank += r; phoneNotify('🏠 Immobilier', 'Loyer reçu : +' + r + ' $ (appartement ' + u.label + ')'); }
+      p.due -= dt; if (p.due <= 0) { p.due = RENT_PERIOD; const r = unitRent(u, p.furnished); moneyTag('Loyer ' + u.label); L.bank += r; phoneNotify('🏠 Immobilier', 'Loyer reçu : +' + r + ' $ (appartement ' + u.label + ')'); }
     }
   }
   syncHome();
@@ -6946,6 +7020,26 @@ function start() {
             const P = { chambre1: [2.5, 3.2], chambre2: [2.8, 9.0], cuisine: [8.0, 1.6], sdb: [15.0, 2.6], bureau: [14.5, 9.5], salon: [9.5, 8.5], tv: [11.0, 11.3], canape: [7.4, 10.2], toilette: [13.3, 1.5] };
             res.push(Object.fromEntries(Object.entries(P).map(([n, [x, z]]) => [n, reach(x, z)]))); exitInterior(true); }
           console.log('FLATBFS ' + JSON.stringify(res)); })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'uiaudit') { // clicks every button of every menu and reports the ones that do nothing or throw
+        game.on = true; const rep = []; let errs = [];
+        window.addEventListener('error', e => errs.push(String(e.message)));
+        const fp = () => { let s = ''; try { s = JSON.stringify([L.gps && L.gps.x, M.money, L.bank, L.inv, J.inv, L.needs, J.job, J.task && J.task.type, L.hotel, L.props && L.props.length, L.owned && L.owned.length, L.wh, L.fin, L.gymUntil, L.interim]); } catch (e) { s = 'x'; } return s + '|' + (document.getElementById('banner') || {}).textContent + '|' + document.getElementById('menu').innerText.slice(0, 400) + '|' + UI.open + '|' + !!inside + '|' + !!document.getElementById('inv'); };
+        const audit = async (name, open) => { closeMenu(); try { open(); } catch (e) { rep.push({ name, openErr: e.message }); return; } const n = document.querySelectorAll('#menu button').length; const dead = [], err = [];
+          for (let i = 0; i < n; i++) { M.money = 5000; L.bank = 5000; closeMenu(); if (inside) exitInterior(true); try { open(); } catch (e) {} const b = [...document.querySelectorAll('#menu button')][i]; if (!b || b.disabled) continue; const lab = b.textContent.slice(0, 50); if (/Fermer|Se lever/.test(lab)) continue; const f0 = fp(); errs = []; document.getElementById('banner').textContent = '';
+            try { b.click(); } catch (e) { err.push(lab + ': ' + e.message); } await new Promise(r => setTimeout(r, 30)); if (errs.length) err.push(lab + ': ' + errs[0]); if (fp() === f0) dead.push(lab); }
+          rep.push({ name, buttons: n, dead, err }); };
+        window.PENDING = (async () => {
+          for (const k of Object.keys(SERVICES)) { const d = doors.find(d => d.service === k); if (d) await audit('svc:' + k, () => serviceMenu(d)); }
+          await audit('restoCounter', restoCounterMenu); await audit('hospital', hospitalMenu); await audit('finance', financeMenu);
+          const hd = doors.find(d => d.service === 'hotel'); if (hd) await audit('hotel', () => hotelMenu(hd));
+          if (WH.list && WH.list[0]) await audit('warehouse', () => warehouseMenu(WH.list[0]));
+          if (depots[0]) await audit('depot', () => depotMenu(depots[0])); if (airfields[0]) await audit('flight', () => flightMenu(airfields[0]));
+          for (const r of rep) console.log('UIA ' + r.name + ' n=' + r.buttons + ' dead=' + (r.dead || []).map(s => s.replace(/\s+/g, ' ')).join(' | ') + ' err=' + (r.err || []).join(' | ').replace(/\s+/g, ' ') + (r.openErr ? ' OPENERR ' + r.openErr : ''));
+        })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'uishot') { game.on = true; M.money = 120; L.bank = 1340;
+        window.PENDING = (async () => { const d = doors.find(d => d.service === (Q.get('k') || 'supermarche')); serviceMenu(d); const b = [...document.querySelectorAll('#menu button.mrow')].find(b => !b.disabled); if (b && !Q.get('noclick')) b.click(); L.bank += 60; moneyTag('Loyer A3'); for (let i = 0; i < 3; i++) step(); })();
+      } else if (auto === 'intcheck') { game.on = true;
+        window.PENDING = (async () => { const o = []; for (const k of ['banque', 'pharmacie', 'hotel', 'supermarche']) { const d = doors.find(d => d.service === k); await enterDoor(d); for (let i = 0; i < 30; i++) step(); const b = new THREE.Box3().setFromObject(inside.room.group); o.push(k + ' y=' + player.pos.y.toFixed(2) + ' room ' + b.min.y.toFixed(1) + '..' + b.max.y.toFixed(1)); exitInterior(true); } console.log('INTC ' + o.join(' | ')); })();
       } else if (auto === 'svc2') {
         game.on = true; const out = {};
         window.PENDING = (async () => {
