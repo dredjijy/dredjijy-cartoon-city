@@ -1339,7 +1339,8 @@ function highway(pts, gaps = []) { // dual carriageway from the pack only: Road_
     for (let k = 0; k < n; k++) { const s = st * (k + 0.5), x = ax + ux * s, z = az + uz * s, nearT = TOLL_AT.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 30);
       put(nearT && proto.Road_A_2L_1_2 ? 'Road_A_2L_1_2' : 'Road_A_2L_1_1', x, TILE_Y + 0.12, z, rot, 1, 1); }
     put._sz = 0;
-    for (let s = 2; s < L - 2; s += 4) { const x = ax + ux * s, z = az + uz * s; if (TOLL_AT.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 9)) continue; put('RoadMid_1_A', x, TILE_Y + 0.02, z, rot); }
+    for (let s = 2; s < L - 2; s += 4) { const x = ax + ux * s, z = az + uz * s; if (TOLL_AT.some(([tx, tz]) => { const al = Math.abs((tx - x) * ux + (tz - z) * uz); return Math.hypot(tx - x, tz - z) < 9 && al > 1.6 && al < 6.4; })) continue; // only the two toll booths stand in the median: the strip stays closed everywhere else
+      put('RoadMid_1_A', x, TILE_Y + 0.02, z, rot); const hx = Math.abs(ux) * 2 + Math.abs(uz) * 1.5, hz = Math.abs(uz) * 2 + Math.abs(ux) * 1.5; propCols.push([x - hx, z - hz, x + hx, z + hz]); }
     for (let s = 3; s < L - 3; s += 6) for (const sd of [-1, 1]) { const x = ax + ux * s + uz * HW.rail * sd, z = az + uz * s - ux * HW.rail * sd; if (gaps.some(([gx, gz]) => Math.hypot(gx - x, gz - z) < 9)) continue; if (TOLL_AT.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 13)) continue; put('RoadBarier_2_A_1', x, 0, z, rot); propCols.push([x - 0.3, z - 0.3, x + 0.3, z + 0.3]); } }
   put._raw = 0;
 }
@@ -1848,7 +1849,8 @@ function spawnCars(n) {
   for (let k = 0; k < n; k++) {
     const a = [Math.floor(rr(0, N + 1)), Math.floor(rr(0, N + 1))];
     const nb = neighbors(...a); const b = pick(nb);
-    const name = k % 9 === 0 ? pick(['Taxi_1', 'Taxi_2', 'Taxi_3']) : pick(CARS);
+    const CITYV = CARS.filter(n => !/^Truck|Semi|Lorry/i.test(n)); // heavy trucks stay out of the town centres (they run on the motorways / outer roads)
+    const name = k % 9 === 0 ? pick(['Taxi_1', 'Taxi_2', 'Taxi_3']) : pick(CITYV);
     const obj = makeObject(name); scene.add(obj);
     const car = { obj, a, b, seg: laneEnds(a, b), t: rnd(), mode: 'lane', speed: rr(7, 11), v: 0, curve: null }; cars.push(car); if (/^Van_\d+|^PostCar/.test(name)) NPC_VANS.push(obj); // delivery vans of NPC companies (logo added once the logos are ready)
     if (isTwo(obj)) addRider(car);
@@ -1856,6 +1858,45 @@ function spawnCars(n) {
 }
 const _v = new THREE.Vector3();
 const obstacles = [];
+
+// ================================================================ ROUTE TRAFFIC: trucks + cars on the motorways and outer roads, cars in the 4 towns
+// each vehicle follows one lane of one road (right-hand traffic), keeps its distance, stops at the toll arm of its lane (the arm opens for it, closes behind it)
+const RVEH = [], RROUTES = [];
+function routeLane(pts, off) { // polyline shifted to the right of the travel direction by `off`, with cumulative lengths
+  const out = []; for (let i = 0; i < pts.length; i++) { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L; out.push([pts[i][0] - uz * off, pts[i][1] + ux * off]); }
+  const cum = [0]; for (let i = 1; i < out.length; i++) cum.push(cum[i - 1] + Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1])); return { p: out, cum, len: cum[cum.length - 1] }; }
+function routeAt(r, s) { let i = 1; while (i < r.cum.length - 1 && r.cum[i] < s) i++; const a = r.p[i - 1], b = r.p[i], seg = r.cum[i] - r.cum[i - 1] || 1, t = Math.max(0, Math.min(1, (s - r.cum[i - 1]) / seg)); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, Math.atan2(b[0] - a[0], b[1] - a[1])]; }
+async function initRouteTraffic() {
+  const MOBQ = MOBILE ? 0.5 : 1, Y_OUT = RT + 0.12 + 0.24, Y_TOWN = RT + 0.24;
+  const add = (pts, off, kind, y, n) => { for (const dir of [1, -1]) { const P2 = dir > 0 ? pts : pts.slice().reverse(); const r = routeLane(P2, off); r.kind = kind; r.y = y; r.n = Math.max(1, Math.round(n * MOBQ)); r.gates = []; RROUTES.push(r); } };
+  for (const W2 of WORLD_ROADS) { if (W2.rail) continue; const L = W2.pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - W2.pts[i - 1][0], p[1] - W2.pts[i - 1][1]) : 0, 0);
+    if (W2.hw) for (const lane of HW.lanes) add(W2.pts, lane, 'hw', Y_OUT, L / 380); else if (L > 60) add(W2.pts, LANE, 'road', Y_OUT, L / 550); }
+  const nT = WORLD.townN; for (const T of TOWNS) for (let i = 0; i <= nT; i++) { const c = T.x - T.h + i * P, c2 = T.z - T.h + i * P; add([[c, T.z - T.h + 4], [c, T.z + T.h - 4]], LANE, 'town', Y_TOWN, 1.2); add([[T.x - T.h + 4, c2], [T.x + T.h - 4, c2]], LANE, 'town', Y_TOWN, 1.2); }
+  // toll arms crossed by each motorway lane
+  for (const r of RROUTES) if (r.kind === 'hw') for (const gt of gates) { if (!gt.lot.toll) continue; const sg = gateSeg(gt), mx = (sg[0] + sg[2]) / 2, mz = (sg[1] + sg[3]) / 2; let best = 1e9, bs = 0; for (let s2 = 0; s2 < r.len; s2 += 2) { const [x, z] = routeAt(r, s2), d = Math.hypot(x - mx, z - mz); if (d < best) { best = d; bs = s2; } } if (best < 1.6) r.gates.push({ s: bs, gt }); }
+  const CITYV = CARS.filter(n => !/^Truck|Semi|Lorry|Police|Ambul|SMAT|Post|Ice/i.test(n)), TR = ['Truck_A', 'ConcrateTruck'].filter(n => proto[n]);
+  try { const info = await (await fetch(BASE + 'vmp/info.json')).json(); const tk = shuffleS(info.filter(i => i.cat === 'truck').map(i => i.n), keyHash('trucks')).slice(0, MOBQ < 1 ? 4 : 8); await Promise.all(tk.map(n => loadVeh(n).then(() => TR.push('V_' + n)).catch(() => {}))); } catch (e) {}
+  for (const r of RROUTES) for (let k = 0; k < r.n; k++) { const truck = r.kind !== 'town' && TR.length && rnd() < (r.kind === 'hw' ? 0.45 : 0.35), name = truck ? pick(TR) : pick(CITYV); const o = makeObject(name); scene.add(o);
+    RVEH.push({ o, r, s: (k + rnd() * 0.6) * r.len / r.n, v: 0, cruise: r.kind === 'hw' ? (truck ? rr(19, 23) : rr(25, 31)) : r.kind === 'road' ? rr(13, 17) : rr(8, 11), truck, uid: RVEH.length + 1 }); }
+  console.log('ROUTE traffic routes=' + RROUTES.length + ' vehicles=' + RVEH.length + ' trucks=' + RVEH.filter(v => v.truck).length + ' tollLanes=' + RROUTES.filter(r => r.gates.length).length);
+}
+function updateRouteTraffic(dt) {
+  if (!RVEH.length) return; const pc = player.inCar && player.inCar.obj, PX = player.pos.x, PZ = player.pos.z;
+  const byR = new Map(); for (const v of RVEH) { let l = byR.get(v.r); if (!l) byR.set(v.r, l = []); l.push(v); }
+  for (const [r, l] of byR) { l.sort((a, b) => a.s - b.s); for (let i = 0; i < l.length; i++) l[i].lead = l[i + 1] || null; }
+  for (const v of RVEH) { const r = v.r; let target = v.cruise;
+    if (v.lead) { const gap = v.lead.s - v.s; if (gap < 40) target = Math.min(target, Math.max(0, (gap - (v.truck ? 12 : 8)) * 0.9)); } // safety distance, progressive
+    for (const g of r.gates) { const d = g.s - v.s; if (g.gt.npcBy === v && (d < -5 || d > 40)) g.gt.npcBy = null; // through (or gone): the arm comes down behind it
+      if (d > -6 && d < 30) { if (d > 0 && !g.gt.npcBy && !g.gt.paid) { if (d < 5.5) { v.wait = (v.wait || 0) + dt; target = 0; if (v.wait > 1.5) { g.gt.npcBy = v; v.wait = 0; } } else target = Math.min(target, Math.max(0, (d - 5) * 0.8)); } else if (g.gt.npcBy && g.gt.npcBy !== v && d > 0) target = Math.min(target, Math.max(0, (d - 5.5) * 0.8)); if (g.gt.npcBy === v && d < -5) g.gt.npcBy = null; } }
+    const [x, z, h] = routeAt(r, v.s);
+    if (pc) { const rx = pc.position.x - x, rz = pc.position.z - z, fx = Math.sin(h), fz = Math.cos(h), al = rx * fx + rz * fz, lat = Math.abs(rx * fz - rz * fx); if (al > 0 && al < 18 && lat < 2.4) target = Math.min(target, Math.max(0, (al - 7) * 1.1)); } // the player's car
+    if (r.kind === 'town') for (const o of RVEH) { if (o === v || o.r === r || o.r.kind !== 'town') continue; const ox = o.o.position.x - x, oz = o.o.position.z - z; if (ox * ox + oz * oz > 260) continue; const fx = Math.sin(h), fz = Math.cos(h), al = ox * fx + oz * fz, lat = Math.abs(ox * fz - oz * fx); if (al > 0 && al < 14 && lat < 2.4 && !(v.uid < o.uid && al > 2.5)) target = Math.min(target, Math.max(0, (al - 6) * 1.1)); } // crossing streets: priority to the older car
+    v.v += (target - v.v) * Math.min(1, dt * (target < v.v ? 3 : 0.8)); v.s += v.v * dt;
+    if (v.s > r.len - 2) { for (const g of r.gates) if (g.gt.npcBy === v) g.gt.npcBy = null; v.s = 0; v.r = r; if (v.lead && v.lead.s < 20) v.s = -10; } // end of the road (town grid / site): the vehicle comes back from the other end
+    const [x2, z2, h2] = routeAt(v.r, Math.max(0, v.s)); v.o.position.set(x2, r.y, z2); v.o.rotation.y = h2 + Math.PI; v.o.visible = Math.abs(x2 - PX) < 700 && Math.abs(z2 - PZ) < 700 && v.s >= 0;
+  }
+}
+const INTLOCK = new Map();
 function updateCars(dt) {
   // emergency vehicle with siren (player on duty, or a called tow truck / ambulance): traffic ahead of it pulls over to the right and stops
   const em = []; try { if (sirenOn()) em.push(player.inCar.obj); for (const k of (typeof callouts !== 'undefined' ? callouts : [])) if (k.o && k.o.parent) em.push(k.o); } catch (e) {} if (window.EMTEST) em.push(window.EMTEST);
@@ -1873,7 +1914,7 @@ function updateCars(dt) {
     if (c.mode === 'lane') {
       for (const o of nb) if (o !== c && o.mode === 'lane' && o.a[0] === c.a[0] && o.a[1] === c.a[1] && o.b[0] === c.b[0] && o.b[1] === c.b[1]) {
         const gap = (o.t - c.t) * c.seg.s.distanceTo(c.seg.e);
-        if (gap > 0 && gap < 8) target = Math.min(target, Math.max(0, (gap - 4.5) * 2));
+        if (gap > 0 && gap < 16) target = Math.min(target, Math.max(0, (gap - 5.5) * 1.1)); // keeps ~5.5 m, slows down progressively from 16 m
       }
     }
     if (c.mode === 'lane') {
@@ -1894,19 +1935,24 @@ function updateCars(dt) {
     }
     // any other moving vehicle in front (turning cars, buses, cross traffic): brake instead of driving through it
     { const ry = c.obj.rotation.y, fx = -Math.sin(ry), fz = -Math.cos(ry), px = c.obj.position.x, pz = c.obj.position.z;
-      if (!(c.stuck > 4)) for (const o of nb) { if (o === c) continue; const rx = o.obj.position.x - px, rz = o.obj.position.z - pz; if (rx * rx + rz * rz > 300) continue;
-        const along = rx * fx + rz * fz, lat = Math.abs(rx * fz - rz * fx); if (along > 0 && along < 16 && lat < 2.2) target = Math.min(target, Math.max(0, (along - 6.5) * 1.2)); }
-      c.stuck = target < 0.2 && c.speed > 0.5 ? (c.stuck || 0) + dtc : 0; if (c.stuck > 6) c.stuck = 0; // 4 s stuck → ignore other cars for 2 s (no deadlock at crossings)
+      c.uid = c.uid || (updateCars.uid = (updateCars.uid || 0) + 1);
+      const pc = player.inCar && player.inCar.obj, others = pc ? nb.concat([{ obj: pc, uid: -1, player: true }]) : nb; // the player's car is an obstacle too
+      for (const o of others) { if (o === c || (o.waitLock && c.mode === 'turn')) continue; const rx = o.obj.position.x - px, rz = o.obj.position.z - pz; if (rx * rx + rz * rz > 300) continue;
+        const along = rx * fx + rz * fz, lat = Math.abs(rx * fz - rz * fx); if (!(along > 0 && along < 16 && lat < 2.2)) continue;
+        if (!o.player) { const oy = o.obj.rotation.y, ofx = -Math.sin(oy), ofz = -Math.cos(oy), a2 = -rx * ofx - rz * ofz, l2 = Math.abs(-rx * ofz + rz * ofx);
+          if (a2 > 0 && a2 < 16 && l2 < 2.2 && c.uid < o.uid && along > 2.5) continue; } // two cars waiting for each other (crossing / turning): the older one has priority, the other waits — nobody drives through anybody
+        target = Math.min(target, Math.max(0, (along - 6) * 1.1)); }
       let pull = 0;
       for (const e of em) { const rx = px - e.position.x, rz = pz - e.position.z, d2 = rx * rx + rz * rz; if (d2 > 900 || d2 < 1) continue; const er = e.rotation.y, efx = -Math.sin(er), efz = -Math.cos(er);
         if (rx * efx + rz * efz > 0 && fx * efx + fz * efz > 0.5) pull = 1; else if (Math.sqrt(d2) < 14 && fx * efx + fz * efz < -0.5) target = Math.min(target, 1.5); }
       c.pull = (c.pull || 0) + (pull - (c.pull || 0)) * Math.min(1, dtc * 1.5); if (pull) target = Math.min(target, 0.3); }
     if (c.route) target = busTarget(c, target, dtc);
-    c.v += (target - c.v) * Math.min(1, dtc * 2);
+    c.v += (target - c.v) * Math.min(1, dtc * (target < c.v ? 3.5 : 1.2)); // brakes firmly, speeds up gently
     if (c.mode === 'lane') {
       const len = c.seg.s.distanceTo(c.seg.e);
       c.t += c.v * dtc / len;
-      if (c.t >= 1) {
+      if (c.t >= 1) { const lkKey = c.b[0] + ',' + c.b[1], lk = INTLOCK.get(lkKey); // one car at a time through a crossing: the others wait at their stop line
+        if (lk && lk !== c && lk.mode === 'turn' && lk.lockKey === lkKey) { c.t = 0.9999; c.v = 0; c.waitLock = true; } else { c.waitLock = false; INTLOCK.set(lkKey, c); c.lockKey = lkKey;
         const nbs = neighbors(...c.b).filter(n => !(n[0] === c.a[0] && n[1] === c.a[1]));
         const nxt = c.route ? c.route[(c.ri + 2) % c.route.length] : pick(nbs.length ? nbs : [c.a]);
         const nseg = laneEnds(c.b, nxt);
@@ -1915,7 +1961,7 @@ function updateCars(dt) {
         if (c.seg.d[0] === nseg.d[0] && c.seg.d[1] === nseg.d[1]) ctrl.lerpVectors(p0, p2, 0.5);
         c.curve = new THREE.QuadraticBezierCurve3(p0, ctrl, p2); c.ct = 0; c.mode = 'turn';
         c.a = c.b; c.b = nxt; c.seg = nseg; c.t = 0;
-        if (c.route) { c.ri = (c.ri + 1) % c.route.length; c.served = false; }
+        if (c.route) { c.ri = (c.ri + 1) % c.route.length; c.served = false; } }
       } else {
         _v.lerpVectors(c.seg.s, c.seg.e, c.t); c.obj.position.copy(_v);
         c.obj.rotation.y = Math.atan2(c.seg.d[0], c.seg.d[1]) + Math.PI;
@@ -1925,7 +1971,7 @@ function updateCars(dt) {
     if (c.mode === 'turn') {
       const len = c.curve.getLength();
       c.ct += c.v * dtc / len;
-      if (c.ct >= 1) { c.mode = 'lane'; c.t = 0; }
+      if (c.ct >= 1) { c.mode = 'lane'; c.t = 0; if (INTLOCK.get(c.lockKey) === c) INTLOCK.delete(c.lockKey); }
       else { const p = c.curve.getPoint(c.ct), tg = c.curve.getTangent(c.ct); c.obj.position.copy(p); c.obj.rotation.y = Math.atan2(tg.x, tg.z) + Math.PI; }
     }
   }
@@ -2171,7 +2217,7 @@ async function main() {
   buildColliders(); initSignals(); initDoorMarks(); prof('colliders');
   initSmoke(); initFlyers();
   spawnCars(+(Q.get('cars') || 320));
-  spawnBuses(); prof('cars');
+  spawnBuses(); prof('cars'); initRouteTraffic().catch(e => console.log('ROUTE err ' + e.message));
   if (Q.get('hour')) GT.min = +Q.get('hour') * 60;
   spawnPeds(+(Q.get('peds') || (MOBILE ? 1 : 2)));
   say('');
@@ -2672,7 +2718,7 @@ const JB = {
 };
 const jobSpots = [];
 const pumpSpots = [], repairSpots = [], stationVisitors = [];
-function stopRing(color) { const m = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.9, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, toneMapped: false, transparent: true, opacity: 0.95, depthWrite: false })); m.position.y = SW + 0.05; scene.add(m); return m; } // { kind, pos, label, sprite, mk, building }
+function stopRing(color) { const m = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.9, 40).rotateX(-Math.PI / 2).translate(0, 0.22, 0), new THREE.MeshBasicMaterial({ color, toneMapped: false, transparent: true, opacity: 0.95, depthWrite: false })); m.position.y = SW; scene.add(m); return m; } // drawn 14 cm above its anchor: above the block paving (top SW + 0.1) even when callers set y = SW // { kind, pos, label, sprite, mk, building }
 const J = { job: null, task: null, inv: {}, cooldown: 0, spray: 0, fires: [] };
 const INV_MAX = 40;
 const PRICES = { sable: 3, argile: 3, pierre: 4, bois: 5, cuivre: 10, fer: 12, argent: 18, or: 30, gemme: 50, legumes: 8 };
@@ -3300,7 +3346,7 @@ let harvesting = null;
 function updateVisitors(dt) {
   for (const v of stationVisitors) {
     if (!v.path) { const { cx, cz, pump } = v; const Y = (x, z) => groundY(x, z) + 0.24;
-      const pts = [[cx - 44, cz + 30], [cx - 12, cz + 30], [cx - 12, cz + 20], [cx - 12, cz + 12], [pump.x, pump.z, 'stop'], [cx + 12, cz + 12], [cx + 12, cz + 20], [cx + 12, cz + 30], [cx + 44, cz + 30]];
+      const sg = Math.sign(pump.x - cx) || 1, pts = [[cx + sg * 44, cz + 30], [pump.x, cz + 30], [pump.x, cz + 16], [pump.x, pump.z, 'stop'], [pump.x, cz + 0.5], [cx, cz + 0.5], [cx, cz + 30], [cx - sg * 44, cz + 30]]; // in along its pump lane, out by the free corridor between the islands
       v.path = pts.map(([x, z, f]) => ({ p: new THREE.Vector3(x, Y(x, z), z), stop: !!f })); v.i = 0; v.wait = v.t; }
     if (v.wait > 0) { v.wait -= dt; if (v.car && v.i === 0) v.car.visible = false; continue; }
     if (!v.car) { v.car = makeObject(pick(CARS)); scene.add(v.car); }
@@ -3312,7 +3358,7 @@ function updateVisitors(dt) {
   }
 }
 function updateJobs(dt) {
-  updateVisitors(dt);
+  updateVisitors(dt); if ((updateJobs.rt = (updateJobs.rt || 0) - dt) < 0) { updateJobs.rt = 2; fixRings(); }
   for (const s of jobSpots) s.mk.rotation.y += dt;
   for (const sh of sheep) { sh.t -= dt; if (sh.t < 0) { sh.a += rr(-1.5, 1.5); sh.t = rr(2, 5); } sh.o.position.x += Math.sin(sh.a) * dt * 0.5; sh.o.position.z += Math.cos(sh.a) * dt * 0.5; if (sh.box) { const [a0, b0, a1, b1] = sh.box, p = sh.o.position; if (p.x < a0 || p.x > a1 || p.z < b0 || p.z > b1) { p.x = Math.max(a0, Math.min(a1, p.x)); p.z = Math.max(b0, Math.min(b1, p.z)); sh.a += Math.PI; } } sh.o.rotation.y = sh.a; } // sheep stay in their pasture
   for (const pl of plots) if (pl.state === 'pousse') { pl.t -= dt; if (pl.t <= 0) { pl.state = 'mur'; setPlot(pl); } }
@@ -5014,12 +5060,15 @@ function updateSignals(dt) {
 const M = { money: 20, active: null, givers: [], done: 0 };
 const markerGeo = new THREE.CylinderGeometry(1.6, 1.6, 40, 24, 1, true);
 const ringGeo = new THREE.RingGeometry(1.2, 1.8, 32); ringGeo.rotateX(-Math.PI / 2);
+const MARKERS = [];
+// the ring sits just above the real surface (block paving top = SW + 0.1, road tiles, ground): it was drawn under the raised paving
+function fixRings() { for (const g of MARKERS) { if (!g.parent) continue; const surf = Math.max(groundY(g.position.x, g.position.z) + (groundY(g.position.x, g.position.z) >= SW - 0.01 ? 0.1 : 0.02), 0.02); g.userData.ring.position.y = Math.max(0.06, surf + 0.05 - g.position.y); } }
 function makeMarker(color, h = 40) {
   const g = new THREE.Group();
   const beam = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
   beam.position.y = h / 2; beam.scale.y = h / 40;
   const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, toneMapped: false, depthWrite: false }));
-  ring.position.y = 0.06;
+  ring.position.y = 0.06; g.userData.ring = ring; MARKERS.push(g);
   g.add(beam, ring); scene.add(g); return g;
 }
 // random point on a sidewalk
@@ -6825,7 +6874,7 @@ function updateGates(dt) {
   for (const gt of gates) {
     if (gt.lot.toll) { // one arm per lane: up only for the car that paid in that lane, down again as soon as it is through (or gone)
       if (gt.paid) { const c = player.inCar, d = c ? distSeg(c.obj.position.x, c.obj.position.z, gateSeg(gt)) : 99; if (d < 2.5) gt.near = 1; if (d > 7 || (gt.near && d > 4)) { gt.paid = false; gt.near = 0; } }
-      gt.open = gt.paid ? 1 : 0;
+      gt.open = gt.paid || gt.npcBy ? 1 : 0;
     } else
     gt.open = Math.max(0, gt.open - dt);
     gt.lift += ((gt.open > 0 ? 1 : 0) - gt.lift) * Math.min(1, dt * 3);
@@ -7375,7 +7424,7 @@ function frame() {
   updateGame(dt);
   if (game.on) updatePhone(dt);
   if (!game.on || game.freeCam) controls.update();
-  updateCars(dt); updatePeds(dt); updateSmoke(dt); updateFlyers(dt, t);
+  updateCars(dt); updateRouteTraffic(dt); updatePeds(dt); updateSmoke(dt); updateFlyers(dt, t);
   animLOD(dt); cullCity(dt); updateTerrainLOD(dt); updateGrass(dt);
   if (!SHOT) { shFrame++; renderer.shadowMap.autoUpdate = false; if (shFrame % QS.shEvery === 0) renderer.shadowMap.needsUpdate = true; adaptQuality(dt); }
   updateRiders(); updateWheels(dt); updateActors(dt); if (game.on) updatePedLife(dt);
@@ -7390,7 +7439,7 @@ function start() {
   if (!SHOT) setTimeout(() => { const idle = window.requestIdleCallback || (f => setTimeout(f, 50)); idle(() => loadInteriorPack(true).then(() => { ipackDone = true; setTimeout(() => idle(() => loadFbxSet('food')), 20000); })); }, 1500);
   if (SHOT) {
     // advance simulation a little so cars/people are spread, then render once
-    const step = () => { updateSignals(0.05); updateDayNight(0.05); updateGame(0.05); updatePhone(0.05); updateCars(0.05); updatePeds(0.05); updateSmoke(0.05); updateFlyers(0.05, 0); for (const m of mixers) m.update(0.05); try { updateRiders(); } catch (e) {} };
+    const step = () => { updateSignals(0.05); updateDayNight(0.05); updateGame(0.05); updatePhone(0.05); updateCars(0.05); updateRouteTraffic(0.05); updatePeds(0.05); updateSmoke(0.05); updateFlyers(0.05, 0); for (const m of mixers) m.update(0.05); try { updateRiders(); } catch (e) {} };
     for (let i = 0; i < 40; i++) step();
     if (SHOT === 'play') {
       window.startGame(false);
@@ -7654,6 +7703,15 @@ function start() {
         const reg = {}; for (const c of cars) { const k = cityKeyAt(c.obj.position.x, c.obj.position.z); reg[k] = (reg[k] || 0) + 1; } console.log('CONF traffic ' + JSON.stringify(reg) + ' buses=' + (window.buses ? buses.length : '?'));
         const roads = WORLD_ROADS.filter(r => !r.rail); for (const st of [[WORLD.cities.nord[0] + 28, -3230 + 16], [-3230 + 16, WORLD.cities.ouest[1] + 28], [3230 - 16, WORLD.cities.est[1] - 28], [WORLD.cities.port[0] + 28, 3420 - 16]]) { let best = 1e9; for (const r of roads) for (let k = 0; k + 1 < r.pts.length; k++) best = Math.min(best, distSeg(st[0], st[1], [r.pts[k][0], r.pts[k][1], r.pts[k + 1][0], r.pts[k + 1][1]])); const TH2 = WORLD.townN * P / 2; const tb = Object.values(WORLD.cities).map(([x, z]) => Math.max(0, Math.max(Math.abs(st[0] - x), Math.abs(st[1] - z)) - TH2)); console.log('CONF station ' + st.map(Math.round) + ' nearestRoad=' + Math.round(best) + 'm nearestTownGrid=' + Math.round(Math.min(...tb)) + 'm'); }
       } else if (auto === 'svcshot') { const d = doors.filter(d => d.service === (Q.get('k') || 'concession'))[+(Q.get('i') || 0)]; game.on = true; player.pos.set(d.x, SW, d.z + 3); for (let i = 0; i < 6; i++) step(); setFreeCam(true); camera.position.set(d.x + 26, 26, d.z + 30); controls.target.set(d.x, 0, d.z - 6); controls.update(); for (let i = 0; i < 4; i++) step(); console.log('SVCSHOT ' + d.service + ' ' + Math.round(d.x) + ',' + Math.round(d.z) + ' prompt=' + lifePrompt());
+      } else if (auto === 'rtraffic') { window.PENDING = (async () => { for (let k = 0; k < 200 && !RVEH.length; k++) await new Promise(r => setTimeout(r, 100)); const T = WORLD.tolls[0]; let opened = 0, maxGap = 0; const col = { n: 0 };
+          for (let i = 0; i < 1200; i++) { updateRouteTraffic(0.1); updateGates(0.1); if (gates.some(g => g.lot === T && g.npcBy)) opened++; }
+          for (const r of RROUTES) { const l = RVEH.filter(v => v.r === r).sort((a, b) => a.s - b.s); for (let i = 1; i < l.length; i++) if (l[i].s - l[i - 1].s < 3 && l[i].s > 0) col.n++; }
+          const stopped = {}; for (const v of RVEH) if (v.v < 0.3) stopped[v.r.kind] = (stopped[v.r.kind] || 0) + 1; const ovk = {}; for (const r of RROUTES) { const l = RVEH.filter(v => v.r === r).sort((a, b) => a.s - b.s); for (let i = 1; i < l.length; i++) if (l[i].s - l[i - 1].s < 3) ovk[r.kind + (l[i].s < 0 || l[i-1].s < 0 ? '-spawn' : '')] = (ovk[r.kind] || 0) + 1; } console.log('RTK ' + JSON.stringify(ovk)); console.log('RTS ' + RVEH.filter(v => v.v < 0.3 && v.r.kind === 'hw').slice(0, 12).map(v => Math.round(v.s) + '/' + Math.round(v.r.len) + ' g' + v.r.gates.map(g => Math.round(g.s) + (g.gt.npcBy ? '*' : '')).join(',') + (v.lead ? ' L' + Math.round(v.lead.s - v.s) : '')).join(' | ')); console.log('RT ' + JSON.stringify({ veh: RVEH.length, trucks: RVEH.filter(v => v.truck).length, town: RVEH.filter(v => v.r.kind === 'town').length, hw: RVEH.filter(v => v.r.kind === 'hw').length, tollOpenFrames: opened, overlaps: col.n, stopped, trucksInTown: RVEH.filter(v => v.truck && v.r.kind === 'town').length }));
+          const v = RVEH.find(v => v.r.kind === 'hw' && v.truck) || RVEH[0]; game.on = true; player.pos.set(v.o.position.x + 8, 0, v.o.position.z); for (let i = 0; i < 4; i++) step(); setFreeCam(true); camera.position.set(v.o.position.x + 25, 18, v.o.position.z + 25); controls.target.copy(v.o.position); controls.update(); step(); })();
+      } else if (auto === 'gasshot') { const L2 = doors.filter(d => d.service === 'station'); console.log('GASN ' + L2.map(d => cityKeyAt(d.x, d.z)).join(',')); const d = L2[+(Q.get('i') || 0)]; game.on = true; player.pos.set(d.x, SW, d.z + 6); for (let i = 0; i < 30; i++) step(); setFreeCam(true); camera.position.set(d.x + 26, 24, d.z + 40); controls.target.set(d.x, 0, d.z + 10); controls.update(); for (let i = 0; i < 3; i++) step(); console.log('GASAT ' + cityKeyAt(d.x, d.z));
+      } else if (auto === 'ctraffic') { let maxOv = 0, ovF = 0, still = 0; for (let i = 0; i < 1500; i++) { updateSignals(0.05); updateCars(0.05); if (i % 50 === 0) { let ov = 0; for (let a = 0; a < cars.length; a++) for (let b = a + 1; b < cars.length; b++) if (cars[a].obj.position.distanceTo(cars[b].obj.position) < 2.6) ov++; maxOv = Math.max(maxOv, ov); ovF += ov; } }
+        const kinds = {}; for (let a = 0; a < cars.length; a++) for (let b = a + 1; b < cars.length; b++) { const A = cars[a], B = cars[b]; if (A.obj.position.distanceTo(B.obj.position) < 2.6) { const dh = Math.abs(Math.atan2(Math.sin(A.obj.rotation.y - B.obj.rotation.y), Math.cos(A.obj.rotation.y - B.obj.rotation.y))); const k = A.mode + '/' + B.mode + ':' + (dh < 0.5 ? 'same' : dh > 2.6 ? 'opp' : 'cross') + (A.route || B.route ? ':bus' : ''); kinds[k] = (kinds[k] || 0) + 1; } } console.log('CTK ' + JSON.stringify(kinds));
+        still = cars.filter(c => c.v < 0.2).length; console.log('CT ' + JSON.stringify({ cars: cars.length, overlapSamples: ovF, maxOverlap: maxOv, stoppedEnd: still }));
       } else if (auto === 'gate') {
         const lot = gates.find(g => !g.lot.toll && !g.lot.priv).lot; const c = parkedPlayerCars.find(c => !c.obj.userData.fire) || parkedPlayerCars[0];
         c.obj.position.set(lot.x - 30, SW + 0.24, lot.z - 10); c.obj.rotation.y = -Math.PI / 2; player.pos.copy(c.obj.position); player.pos.z += 2; step(); toggleCar(); M.money = 50;
