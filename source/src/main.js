@@ -2027,8 +2027,11 @@ async function downloadAll() {
   const box = document.getElementById('dlBox'), go = document.getElementById('dlGo'), bar = document.getElementById('dlBar'), fill = document.getElementById('dlFill'), txt = document.getElementById('dlTxt');
   go.disabled = true; bar.style.display = 'block'; try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
   let list = []; try { list = await (await fetch(BASE + 'assets.json?' + ASSET_V)).json(); } catch (e) { txt.textContent = '⚠️ Liste des fichiers introuvable (connexion ?)'; go.disabled = false; return; }
-  let done = 0, bytes = 0, fails = 0; const t0 = performance.now();
-  const one = async (u) => { try { let r; if (u.endsWith('?V')) { r = await cachedFetch(BASE + u.replace('?V', '?' + ASSET_V)); } else r = await fetch(BASE + u); const b = await r.arrayBuffer(); bytes += b.byteLength; } catch (e) { fails++; } done++; fill.style.width = (done / list.length * 100).toFixed(1) + '%'; txt.textContent = '⬇️ ' + done + ' / ' + list.length + ' fichiers · ' + (bytes / 1e6).toFixed(0) + ' Mo'; const tg = document.getElementById('titleGo'); if (tg) tg.textContent = 'Téléchargement ' + Math.round(done / list.length * 100) + ' %'; };
+  list = list.map(e => Array.isArray(e) ? e : [e, 0]); const total = list.reduce((s, e) => s + e[1], 0) || 1; let done = 0, bytes = 0, fails = 0; const t0 = performance.now();
+  const show = () => { const p = Math.min(100, Math.floor(bytes / total * 100)); fill.style.width = p + '%'; txt.textContent = (bytes / 1e6).toFixed(0) + ' / ' + (total / 1e6).toFixed(0) + ' Mo'; const tg = document.getElementById('titleGo'); if (tg) tg.textContent = 'Téléchargement ' + p + ' %'; };
+  // progress counted in bytes as they arrive (a few big packs are most of the size: counting files stayed at 2 % for minutes)
+  const one = async ([u, size]) => { let got = 0; try { const url = BASE + (u.endsWith('?V') ? u.replace('?V', '?' + ASSET_V) : u), packed = u.endsWith('?V'); let r = null; if (packed) { try { const c = await caches.open(ASSET_V); if (await c.match(url)) { got = size; bytes += size; done++; show(); return; } } catch (e) {} } r = await fetch(url); if (!r.ok) throw new Error(r.status); const parts = [];
+      const rd = r.body.getReader(); for (;;) { const { done: d, value } = await rd.read(); if (d) break; if (packed) parts.push(value); got += value.length; bytes += value.length; if (size) { const over = got - size; if (over > 0) { bytes -= Math.min(over, value.length); got = size; } } show(); } if (packed) { try { const c = await caches.open(ASSET_V); await c.put(url, new Response(new Blob(parts), { headers: { 'Content-Type': 'application/octet-stream' } })); } catch (e) {} } if (size && got < size) bytes += size - got; } catch (e) { fails++; bytes -= got; } done++; show(); };
   const q = list.slice(); await Promise.all(Array.from({ length: 4 }, async () => { while (q.length) await one(q.shift()); }));
   if (fails) { txt.textContent = 'Téléchargement incomplet : appuie de nouveau'; return; }
   try { localStorage.setItem(DL_KEY, '1'); } catch (e) {} txt.textContent = ''; bar.style.display = 'none';
@@ -4008,9 +4011,9 @@ function setHome(x, rent) {
   L.gps = new THREE.Vector3(u.x, 0, u.z); L.gpsLabel = 'Maison'; banner(rent ? '🔑 Appartement ' + u.label + ' loué !' : '🏠 Appartement ' + u.label + ' acheté !', 1800);
 }
 // timed work (offices, factories, warehouses)
-function work(sec, payN, label) {
+function work(sec, payN, label, bank) {
   const f = document.getElementById('fade'); f.style.display = 'flex'; f.textContent = '⏳ ' + label + '…';
-  L.working = { t: sec, payN, label };
+  L.working = { t: sec, payN, label, bank };
 }
 // ---- possessions
 function openPossessions() {
@@ -4124,7 +4127,7 @@ function lifeAction() {
     if (inside.room.counter && near(inside.room.counter, 1.6)) { counterMenu(inside.door); return true; }
     if (inside.room.desks) { const i = inside.room.desks.findIndex(s => near(s, 1.0)); if (i >= 0) { deskAction(i); return true; } }
     if (inside.room.seats) { const s = inside.room.seats.find(s => near(s, 1.3)); if (s) { tableUI(s); return true; } }
-    if (L.itask && inside.door.id === L.itask.door && inside.room.counter && near(inside.room.counter, 3)) { const o = L.itask; L.itask = null; o.done = true; L.gps = null; closeMenu(); work(o.sec, o.pay, o.label); return true; }
+    if (L.itask && inside.door.id === L.itask.door && inside.room.counter && near(inside.room.counter, 3)) { const o = L.itask; L.itask = null; o.done = true; L.gps = null; closeMenu(); work(o.sec, o.pay, o.label, true); return true; }
     if (near(roomSpot('bed'), 2.2)) { if (!home) { banner('Ce n’est pas chez toi', 1200); return true; } sleepNow(100); return true; }
     if (near(roomSpot('bath'), 2.0)) { if (!home) { banner('Ce n’est pas chez toi', 1200); return true; } if (utilMigrate(), !L.eau) { banner('🚱 Pas d’eau : souscris un contrat d’eau (téléphone → Internet)', 1800); return true; } L.needs.hygiene = 100; if (L.sick && Math.random() < 0.3) L.sick = false; banner('🛁 Tu t’es lavé', 1200); return true; }
     if (near(roomSpot('chest'), 1.8) && home) { openChest(); return true; }
@@ -4173,7 +4176,7 @@ function updateLife(dt) {
   // placement ghost
 
   if (L.sitting) { player.pos.x = L.sitting.x; player.pos.z = L.sitting.z; player.ch.o.position.y = player.pos.y - 0.35; n.sommeil = Math.min(100, n.sommeil + dt * 0.6); }
-  if (L.working) { const w = L.working; w.t -= dt; n.sommeil -= dt * 0.4; n.faim -= dt * 0.2; if (w.t <= 0) { L.working = null; document.getElementById('fade').style.display = 'none'; pay(w.payN, '💼 ' + w.label); } }
+  if (L.working) { const w = L.working; w.t -= dt; n.sommeil -= dt * 0.4; n.faim -= dt * 0.2; if (w.t <= 0) { L.working = null; document.getElementById('fade').style.display = 'none'; if (w.bank) { moneyTag('Intérim'); L.bank += w.payN; L.earned = (L.earned || 0) + w.payN; banner('Mission terminée +' + w.payN + ' $ (banque)', 2200); phoneNotify('👔 Intérim', w.label + ' : +' + w.payN + ' $ versés sur ton compte'); } else pay(w.payN, '💼 ' + w.label); } }
   // needs decay on the game clock (1 real hour = 24 game hours, gm = game minutes elapsed this frame):
   // a full bar empties in 16 game h (hunger), 12 h (thirst), 24 h (hygiene), 20 h (sleep) = 40 / 30 / 60 / 50 real minutes; running costs 50 % more
   const run = keys.has('ShiftLeft') && !car, gm = dt * 1440 / DAY_SEC, rk = run ? 1.5 : 1;
@@ -4958,7 +4961,7 @@ function endMission(ok) {
   if (a.mk) scene.remove(a.mk);
   if (a.coins) a.coins.forEach(c => scene.remove(c));
   if (a.client) { scene.remove(a.client.o); const i = mixers.indexOf(a.client.mixer); if (i >= 0) mixers.splice(i, 1); }
-  if (ok) { moneyTag('Mission'); M.money += a.reward; M.done++; banner('Mission réussie ! +' + a.reward + ' $'); }
+  if (ok) { moneyTag('Mission'); L.bank += a.reward; M.done++; banner('Mission réussie ! +' + a.reward + ' $ (banque)'); } // every mission is paid on the bank account
   else banner('Mission échouée');
   phoneNotify('🎯 Mission', ok ? 'Réussie : +' + a.reward + ' $' : 'Échouée');
   const g = a.giver; setTimeout(() => { g.mk.visible = true; }, 4000);
@@ -4998,7 +5001,7 @@ function updateMissions(dt) {
     for (let i = a.coins.length - 1; i >= 0; i--) {
       const c = a.coins[i]; c.rotation.y += dt * 3;
       if (Math.hypot(player.pos.x - c.position.x, player.pos.z - c.position.z) < 1.6 && Math.abs(player.pos.y + 1 - c.position.y) < 2.5) {
-        scene.remove(c); a.coins.splice(i, 1); M.money += 10;
+        scene.remove(c); a.coins.splice(i, 1);
       }
     }
     a.goal = 'Ramasse les pièces : ' + (a.n - a.coins.length) + ' / ' + a.n;
@@ -5630,10 +5633,10 @@ function repairPrice(base) { const c = L.ins ? INSURANCE[L.ins].c : 0; return Ma
 function hpMax() { return L.boostUntil && gameNow() < L.boostUntil ? 120 : 100; }
 
 // ---- temp agency offers
-const OFFERS = [['bureaux', '💼 Saisie de dossiers', 15, 55], ['banque', '🏦 Classement d’archives', 12, 45], ['supermarche', '🛒 Mise en rayon', 15, 50], ['mairie', '🏛️ Accueil du public', 12, 45], ['meubles', '🪑 Montage de meubles', 18, 65], ['pharmacie', '💊 Inventaire', 12, 40]];
+const OFFERS = [['bureaux', 'Saisie de dossiers', 15, 55], ['bureaux', 'Standard téléphonique', 12, 42], ['banque', 'Classement d’archives', 12, 45], ['banque', 'Comptage de caisse', 14, 60], ['supermarche', 'Mise en rayon', 15, 50], ['supermarche', 'Inventaire des stocks', 18, 62], ['mairie', 'Accueil du public', 12, 45], ['mairie', 'Tri du courrier', 10, 35], ['meubles', 'Montage de meubles', 18, 65], ['meubles', 'Déchargement de livraison', 16, 58], ['pharmacie', 'Inventaire', 12, 40], ['pharmacie', 'Préparation de commandes', 14, 48], ['hotel', 'Ménage des chambres', 16, 52], ['hotel', 'Réception de nuit', 20, 70], ['police', 'Saisie de rapports', 14, 50], ['cafe', 'Service en salle', 15, 46]];
 function newOffer() {
   L.offers = (L.offers || []).filter(o => !o.done).slice(-3);
-  const [svc, label, sec, payN] = pick(OFFERS);
+  const [svc, label, sec0, pay0] = pick(OFFERS), k = rr(0.7, 1.4), sec = Math.round(sec0 * k), payN = Math.round(pay0 * k * rr(0.9, 1.15)); // length and pay vary from one offer to the next
   const d = doors.filter(x => x.service === svc).sort((a, b) => Math.hypot(a.x - player.pos.x, a.z - player.pos.z) - Math.hypot(b.x - player.pos.x, b.z - player.pos.z))[0]; if (!d) return;
   const o = { id: Date.now() % 100000, svc, label, sec, pay: payN, door: d.id };
   L.offers.push(o); phoneNotify('👔 Intérim', label + ' — ' + payN + ' $ (appli Missions)');
@@ -7742,6 +7745,7 @@ function start() {
           const U = [...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(location.origin)).map(u => u.slice(location.origin.length + 1)).filter(u => u && !/^(index\.html|city\.js|sw\.js)|\?shot|^$/.test(u.split('?')[0])))]; console.log('ASSETN ' + U.length); for (const u of U) console.log('ASSETU ' + u); })();
       } else if (auto === 'dltest') { window.PENDING = (async () => { document.getElementById('dlBox').style.display = 'block'; await downloadAll(); console.log('DLTEST ' + document.getElementById('dlTxt').textContent); })();
       } else if (auto === 'mtest') { game.on = true; const out = []; for (const id of ['race', 'taxi', 'coins', 'colis']) for (let k = 0; k < 3; k++) { const g = M.givers.find(x => x.t.id === id); startMission(g); const A = M.active; out.push(id + ':' + A.reward + '$/' + A.limit + 's' + (A.n ? '/n' + A.n : '')); if (id === 'colis') { player.pos.copy(A.stops[0]); updateMissions(0.1); out.push('afterStop=' + (M.active ? M.active.stops.length : 'done')); } endMission(false); g.mk.visible = true; } console.log('MTEST ' + out.join(' ')); console.log('MTYPES ' + M.givers.map(g => g.t.id).join(','));
+      } else if (auto === 'resaudit') { const o = {}; const m = ECO.newResMission(1000); o.mission = m.total + ' ' + m.res + ' -> ' + m.dest + ' ' + m.pay + '$ deadline+' + (m.deadline - 1000) + 'min'; const trips = []; let guard = 0; while (guard++ < 30) { const l = ECO.resLoad(m, 40); if (!l.ok) break; const u = ECO.resUnload(m, 1100); trips.push(l.n || m.delivered); if (u.done) { o.done = u; break; } } o.trips = trips.length; o.delivered = m.delivered; const m2 = ECO.newResMission(1000); ECO.resLoad(m2, 10000); o.late = ECO.resUnload(m2, m2.deadline + 5); const v = new Set(); for (let i = 0; i < 40; i++) { const x = ECO.newResMission(1000); v.add(x.res + '/' + x.dest); } o.variety = v.size; const offers = []; for (let i = 0; i < 6; i++) { const [svc, label, sec0, pay0] = pick(OFFERS), k = rr(0.7, 1.4); offers.push(label + ' ' + Math.round(sec0 * k) + 's ' + Math.round(pay0 * k) + '$'); } o.interim = offers; console.log('RESAUDIT ' + JSON.stringify(o));
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
