@@ -4701,7 +4701,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) {
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0 })) })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, truck: L.truck, truckDay: L.truckDay, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0 })) })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, truck: L.truck, truckDay: L.truckDay, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush(!!quiet === false);
 }
 function loadGame() {
@@ -5584,7 +5584,7 @@ function addCounterRing(room) {
 }
 const weekly = (key) => { const d = L[key + 'Day'] ?? GT.day; if (GT.day - d >= 7) { L[key + 'Day'] = GT.day; return true; } if (L[key + 'Day'] == null) L[key + 'Day'] = GT.day; return false; };
 function updateContracts(dt) {
-  packTick();
+  packTick(); loanTick();
   if (L.fac && L.fac.mode === 'rent' && GT.day - (L.fac.day ?? GT.day) >= ECO.MONTH_DAYS) { L.fac.day = GT.day; const co = myCompany(), r = co ? FAC_RENT(ECO.FACTORY_PRICE[co.factory]) : 0; if (payBill(r)) phoneNotify('🏭 Usine', 'Loyer mensuel : −' + r + ' $'); else { L.fac = null; phoneNotify('🏭 Usine', 'Location résiliée (loyer impayé)'); } }
   for (const [id, b] of Object.entries(L.biz || {})) if (b.mode === 'office' && GT.day - (b.day ?? GT.day) >= ECO.MONTH_DAYS) { b.day = GT.day; if (payBill(OFFICE_RENT)) phoneNotify('🏢 Bureau', 'Loyer mensuel : −' + OFFICE_RENT + ' $'); else { delete L.biz[id]; phoneNotify('🏢 Bureau', 'Location résiliée (loyer impayé)'); } }
   if (L.truck === 'rent' && GT.day - (L.truckDay ?? GT.day) >= ECO.MONTH_DAYS) { L.truckDay = GT.day; if (payBill(TRUCK_RENT)) phoneNotify('🚚 Camion', 'Location : −' + TRUCK_RENT + ' $'); else { dropTruck(); phoneNotify('🚚 Camion', 'Location résiliée (impayé)'); } }
@@ -5951,11 +5951,11 @@ function checkRepLoss(co) { if (!co || !ECO.repLost(co)) return false; ECO.loseC
 // ---- factory management (GDD §17.6 / §17.8): no interior, the factory door opens this screen. Tabs: Production, Stocks, Livraisons, Ventes, Commandes, Employés
 const FAC = { open: false, tab: 'production', qty: 1, pick: null };
 function openFactory() { FAC.open = true; UI.open = true; keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); let el = document.getElementById('usine'); if (!el) { el = document.createElement('div'); el.id = 'usine'; document.body.append(el); } el.style.display = 'flex'; facRender(); }
-function closeFactory() { FAC.mairie = false; FAC.open = false; UI.open = false; const el = document.getElementById('usine'); if (el) el.style.display = 'none'; }
+function closeFactory() { FAC.bank = false; FAC.mairie = false; FAC.open = false; UI.open = false; const el = document.getElementById('usine'); if (el) el.style.display = 'none'; }
 const fmtMin = (m) => m < 60 ? Math.ceil(m) + ' min' : m < 1440 ? (m / 60).toFixed(1) + ' h' : (m / 1440).toFixed(1) + ' j';
 const REG_FEE = 300; // registration at the town hall (provisional)
 function facRender() {
-  const el = document.getElementById('usine'); if (!el) return; const E = ecoState(), co = myCompany();
+  const el = document.getElementById('usine'); if (!el) return; if (FAC.bank) return loanRender(el); const E = ecoState(), co = myCompany();
   const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let h = '<div class="uh"><b>🏭 ' + (co ? esc(co.name) + ' · ' + ECO.FACTORIES[co.factory].n : 'Créer mon entreprise') + '</b><button data-x="close">✕</button></div>';
   if (!co && !FAC.mairie) { el.innerHTML = h + '<p class="ux">Tu n’as pas encore d’entreprise : elle se crée à la mairie.</p></div>'; bindFac(el); return; }
@@ -6081,7 +6081,7 @@ function bindFac(el) {
       if (myCompany()) return banner('Une seule entreprise par joueur', 1500);
       const A = pack ? packAlloc(k) : null; if (pack && !A.ok) return banner('Pack indisponible : plus de bâtiment libre', 1600);
       if (!payMoney(pay)) return; try { ECO.createCompany(ecoState().companies, playerId(), n, k); } catch (e) { M.money += pay; return banner(e.message, 1500); }
-      L.facMig = true; L.truck = null; FAC.mairie = false; const c2 = myCompany(); c2.logo = defaultLogo(c2); applyLogo(c2);
+      L.facMig = true; L.truck = null; FAC.mairie = false; const c2 = myCompany(); c2.day0 = GT.day; c2.logo = defaultLogo(c2); applyLogo(c2);
       if (pack) { L.pack = { k, rent, months: packMonths(k), start: GT.day, due: GT.day + ECO.MONTH_DAYS, paid: 1, missed: 0, arrears: 0, pen: 0, fac: A.fac, wh: A.wh, whSize: A.whSize, office: A.office, state: 'actif' }; packGrant(L.pack); companyTruck(); }
       FAC.cs = null; FAC.tab = pack ? 'production' : 'nofac'; updateMissionHud(); phoneNotify('🏭 Entreprise', n + ' créée' + (pack ? ' · Pack Entrepreneur signé' : '')); banner('🏭 Entreprise créée : ' + n + ' (−' + pay.toLocaleString('fr-FR') + ' $)', 1800); }
     facRender(); });
@@ -6338,8 +6338,7 @@ function counterMenu(door) {
     const r = [{ sep: '🏦 Solde : ' + L.bank + ' $ · 💵 Liquide : ' + M.money + ' $' + (L.loan ? ' · Prêt restant : ' + L.loan + ' $' : '') }];
     for (const v of [20, 100, 500]) r.push({ t: 'Déposer ' + v + ' $', dis: M.money < v, fn: () => { M.money -= v; L.bank += v; updateMissionHud(); } });
     for (const v of [20, 100, 500]) r.push({ t: 'Retirer ' + v + ' $', dis: L.bank < v, fn: () => { L.bank -= v; M.money += v; updateMissionHud(); } });
-    const cap = Math.min(5000, Math.round((L.earned || 0) * 2)); r.push({ sep: J.job || L.interim || (L.earned || 0) > 0 ? '💳 Prêt possible jusqu’à ' + cap + ' $ (2× tes revenus gagnés)' : '💳 Prêt refusé : il faut travailler (métier ou intérim)' });
-    for (const v of [500, 2000]) r.push({ t: '💳 Demander un prêt de ' + v + ' $ (rembourse ' + Math.round(v * 1.1) + ' $ en 10 semaines)', dis: L.loan > 0 || v > cap, fn: () => { L.bank += v; L.loan = L.loanBase = Math.round(v * 1.1); L.loanDay = GT.day; phoneNotify('🏦 Banque', 'Prêt accordé : +' + v + ' $'); } });
+    r.push({ sep: '💳 Prêts' + (myLoans().some(l => !l.done) ? ' · en cours : ' + myLoans().filter(l => !l.done).length : '') }, { t: '💳 Prêts : mes dettes et prêts disponibles', fn: () => { closeMenu(); openLoans(); }, keep: false });
     if (L.loan) r.push({ t: 'Rembourser le prêt maintenant (' + L.loan + ' $)', fn: () => { if (payMoney(L.loan)) { L.loan = 0; phoneNotify('🏦 Banque', 'Prêt soldé'); } } });
     return openMenu('🏦 Banque — guichet', r);
   }
@@ -6883,6 +6882,55 @@ function applyQuality(q, auto) {
   const sel = document.getElementById('qualSel'); if (sel && !auto) sel.value = q;
 }
 // ================================================================ CITY SERVICES 2: hotel, map picking, tow truck / ambulance on call, sirens, prison, public services, debt
+// ---- bank loans (validated Dec 2026, provisional values): personal debts of the player, never of the company; they survive any loss of factory, contract or company
+const LOANS = { demarrage: { n: 'Prêt de démarrage', min: 1000, max: 20000, step: 1000, months: 6, rate: 0, once: true, why: 'Prêt exceptionnel pour lancer ton activité, sans intérêts, une seule fois par joueur.' },
+  perso: { n: 'Prêt personnel', min: 1000, max: 10000, step: 1000, months: 3, rate: 0.03, why: 'Il faut avoir déjà gagné de l’argent (métier ou intérim).' },
+  equip: { n: 'Prêt équipement', min: 5000, max: 50000, step: 5000, months: 6, rate: 0.02, why: 'Réservé aux joueurs qui ont une entreprise.' },
+  invest: { n: 'Prêt investissement', min: 50000, max: 150000, step: 10000, months: 12, rate: 0.015, why: 'Entreprise créée depuis au moins 1 mois, avec un chiffre d’affaires.' } };
+const LOAN_DEBT_RATIO = 0.4, LOAN_PEN = 0.05;
+const loanMonthly = (A, r, n) => r ? Math.ceil(A * r / (1 - Math.pow(1 + r, -n))) : Math.ceil(A / n);
+const myLoans = () => (L.loans = L.loans || []);
+const instSum = (l, from, n) => { let t = 0; for (let i = from; i < from + n; i++) t += i === l.months - 1 && !l.rate ? l.amount - l.monthly * (l.months - 1) : l.monthly; return t; }; // 0 % loan: the last instalment is adjusted so the total is exactly the amount borrowed
+const loanLeft = (l) => instSum(l, l.paidN, l.months - l.paidN) + (l.pen || 0); // what is still owed (arrears are months not counted as paid)
+function loanCapital(l) { if (!l.rate) return instSum(l, l.paidN, l.months - l.paidN); let c = l.amount; for (let i = 0; i < l.paidN; i++) c = c * (1 + l.rate) - l.monthly; return Math.max(0, Math.ceil(c)); } // remaining principal (early repayment: no future interest)
+function monthlyIncome() { const co = myCompany(), m = Math.max(1, GT.day / ECO.MONTH_DAYS); return ((L.earned || 0) + (co ? co.revenue || 0 : 0)) / m; }
+function loanCheck(k) { const D = LOANS[k], ls = myLoans().filter(l => !l.done), co = myCompany();
+  if (ls.some(l => l.missed)) return { ok: false, why: 'Refusé : tu as une mensualité impayée à régulariser.' };
+  if (ls.some(l => l.k === k)) return { ok: false, why: 'Tu as déjà un ' + D.n.toLowerCase() + ' en cours.' };
+  if (k === 'demarrage') return L.startLoanUsed ? { ok: false, why: 'Déjà utilisé (une seule fois par joueur).' } : { ok: true, max: D.max };
+  if (k === 'perso' && !((L.earned || 0) > 0)) return { ok: false, why: 'Refusé : il faut avoir gagné de l’argent (métier ou intérim).' };
+  if (k === 'equip' && !co) return { ok: false, why: 'Refusé : il faut une entreprise (mairie).' };
+  if (k === 'invest' && (!co || !(co.revenue > 0) || GT.day - (co.day0 ?? 0) < ECO.MONTH_DAYS)) return { ok: false, why: 'Refusé : entreprise d’au moins 1 mois avec un chiffre d’affaires.' };
+  const room = monthlyIncome() * LOAN_DEBT_RATIO - ls.filter(l => l.k !== 'demarrage').reduce((a, l) => a + l.monthly, 0);
+  let max = D.max; while (max >= D.min && loanMonthly(max, D.rate, D.months) > room) max -= D.step;
+  return max >= D.min ? { ok: true, max } : { ok: false, why: 'Refusé : mensualités trop élevées pour tes revenus (plafond ' + Math.round(LOAN_DEBT_RATIO * 100) + ' % de ' + Math.round(monthlyIncome()).toLocaleString('fr-FR') + ' $ / mois).' }; }
+function loanTake(k, A) { const D = LOANS[k], c = loanCheck(k); if (!c.ok || A < D.min || A > c.max) return false;
+  const l = { id: 'L' + Date.now().toString(36), k, amount: A, rate: D.rate, months: D.months, monthly: loanMonthly(A, D.rate, D.months), start: GT.day, due: GT.day + ECO.MONTH_DAYS, paidN: 0, paidAmt: 0, missed: 0, pen: 0, hist: [] };
+  myLoans().push(l); if (k === 'demarrage') L.startLoanUsed = true; L.bank += A; phoneNotify('🏦 Banque', D.n + ' accordé : +' + A.toLocaleString('fr-FR') + ' $ · ' + l.monthly.toLocaleString('fr-FR') + ' $ / mois pendant ' + l.months + ' mois'); return l; }
+function loanTick() { for (const l of myLoans()) { if (l.done || GT.day < l.due) continue; l.due += ECO.MONTH_DAYS; // one due date handled once (the next one moves 30 days on): no double debit, missed months caught up one by one
+    const n = Math.max(1, Math.min(l.missed + 1, l.months - l.paidN)), amt = instSum(l, l.paidN, n) + l.pen;
+    if (payBill(amt)) { l.paidN += n; l.paidAmt += amt; l.hist.push([GT.day, amt, 1]); l.missed = 0; l.pen = 0; phoneNotify('🏦 ' + LOANS[l.k].n, 'Mensualité : −' + amt.toLocaleString('fr-FR') + ' $ (' + l.paidN + ' / ' + l.months + ')'); if (l.paidN >= l.months) { l.done = true; phoneNotify('🏦 ' + LOANS[l.k].n, 'Prêt entièrement remboursé'); } }
+    else { l.missed = Math.min(l.missed + 1, l.months - l.paidN); l.pen += Math.ceil(l.monthly * LOAN_PEN); l.hist.push([GT.day, amt, 0]); phoneNotify('🏦 ' + LOANS[l.k].n, 'Mensualité impayée : reportée avec une pénalité de ' + Math.ceil(l.monthly * LOAN_PEN) + ' $. La dette reste due. Nouveaux prêts bloqués.'); } } }
+function loanRepayNow(l) { const amt = loanCapital(l) + l.pen; if (!payMoney(amt)) return; l.paidAmt += amt; l.hist.push([GT.day, amt, 1]); l.paidN = l.months; l.missed = 0; l.pen = 0; l.done = true; phoneNotify('🏦 ' + LOANS[l.k].n, 'Prêt soldé par anticipation : −' + amt.toLocaleString('fr-FR') + ' $'); }
+function openLoans() { FAC.bank = true; FAC.loan = FAC.loan || {}; openFactory(); }
+function loanRender(el) { const $ = (n) => Math.round(n).toLocaleString('fr-FR') + ' $', S = FAC.loan; let h = '<div class="uh"><b>🏦 Banque · prêts</b><button data-x="close">✕</button></div><div class="ub" style="overflow:auto">';
+  if (!S.k) { const ls = myLoans(); h += '<p class="ux"><b>Mes prêts</b> — dettes personnelles : elles restent dues même si tu perds ton usine ou ton entreprise.</p>';
+    if (L.loan > 0) h += '<p class="ux">Ancien prêt : reste ' + $(L.loan) + ' (remboursement chaque semaine, règles d’origine).</p>';
+    if (!ls.length) h += '<p class="ux">Aucun prêt.</p>';
+    for (const l of [...ls].reverse()) { const D = LOANS[l.k]; h += '<div class="ua"><b>' + D.n + (l.done ? ' · remboursé ✅' : '') + '</b><small>Emprunté ' + $(l.amount) + ' · ' + (l.rate ? (l.rate * 100).toLocaleString('fr-FR') + ' % / mois' : 'sans intérêts') + ' · mensualité ' + $(l.monthly) + '<br>Payé : ' + l.paidN + ' / ' + l.months + ' mensualités (' + $(l.paidAmt) + ')' + (l.done ? '' : ' · reste à payer ' + $(loanLeft(l)) + ' · prochaine échéance jour ' + l.due) + (l.missed ? '<br>⚠️ ' + l.missed + ' impayé(s) · pénalités ' + $(l.pen) : '') + '<br>Historique : ' + (l.hist.length ? l.hist.slice(-6).map(([d, a, ok]) => 'j' + d + ' ' + (ok ? '✔ ' : '✘ ') + $(a)).join(' · ') : '—') + '</small>' + (l.done ? '' : '<button data-lrepay="' + l.id + '">Rembourser maintenant (' + $(loanCapital(l) + l.pen) + ')</button>') + '</div>'; }
+    h += '<p class="ux"><b>Prêts disponibles</b></p><div class="ug">'; for (const [k, D] of Object.entries(LOANS)) { const c = loanCheck(k); h += '<button class="uc" data-lk="' + k + '" ' + (c.ok ? '' : 'disabled') + '><b>' + D.n + '</b><small>' + $(D.min) + ' – ' + $(D.max) + ' · ' + D.months + ' mois · ' + (D.rate ? (D.rate * 100).toLocaleString('fr-FR') + ' % / mois' : 'sans intérêts') + '<br>' + (c.ok ? 'Accessible jusqu’à ' + $(c.max) : c.why) + '</small></button>'; } h += '</div>'; }
+  else { const D = LOANS[S.k], c = loanCheck(S.k), A = Math.max(D.min, Math.min(S.a || D.min, c.max || D.min)), m = loanMonthly(A, D.rate, D.months), tot = D.rate ? m * D.months : A;
+    h += '<p class="ux"><b>' + D.n + '</b> — ' + D.why + '</p><p class="ux">Montant : <b>' + $(A) + '</b></p><input type="range" id="lamt" min="' + D.min + '" max="' + (c.max || D.min) + '" step="' + D.step + '" value="' + A + '" style="width:100%">';
+    h += '<table class="ux" border="1" cellpadding="6" style="border-collapse:collapse;text-align:left"><tr><td>Durée</td><td>' + D.months + ' mois (1 mois = ' + ECO.MONTH_DAYS + ' jours de jeu)</td></tr><tr><td>Taux</td><td>' + (D.rate ? (D.rate * 100).toLocaleString('fr-FR') + ' % par mois' : 'sans intérêts') + '</td></tr><tr><td>Mensualité</td><td><b>' + $(m) + '</b></td></tr><tr><td>Total à rembourser</td><td><b>' + $(tot) + '</b></td></tr><tr><td>Coût des intérêts</td><td>' + $(tot - A) + '</td></tr></table>';
+    h += '<p class="ux">Conditions : prélèvement automatique sur ton compte tous les ' + ECO.MONTH_DAYS + ' jours. Mensualité impayée : reportée avec une pénalité de ' + LOAN_PEN * 100 + ' % et nouveaux prêts bloqués jusqu’à régularisation. C’est une dette personnelle : elle reste due même si tu perds ton usine ou ton entreprise. Remboursement anticipé possible (capital restant, sans intérêts futurs).</p><label class="ux" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lread" style="width:22px;height:22px;flex:none"' + (S.read ? ' checked' : '') + '> J’ai lu les conditions de ce prêt.</label><div class="ug"><button class="uc" data-lback>← Retour</button><button class="uc" data-ltake ' + (S.read && c.ok ? '' : 'disabled') + '><b>Emprunter ' + $(A) + '</b></button></div>'; S.amt = A; }
+  el.innerHTML = h + '</div>';
+  el.querySelector('[data-x]').onclick = closeFactory;
+  el.querySelectorAll('[data-lk]').forEach(b => b.onclick = () => { FAC.loan = { k: b.dataset.lk }; facRender(); });
+  el.querySelectorAll('[data-lrepay]').forEach(b => b.onclick = () => { loanRepayNow(myLoans().find(l => l.id === b.dataset.lrepay)); facRender(); });
+  const r = el.querySelector('#lamt'); if (r) r.oninput = () => { S.a = +r.value; facRender(); };
+  const cb = el.querySelector('#lread'); if (cb) cb.onchange = () => { S.read = cb.checked; facRender(); };
+  const bk = el.querySelector('[data-lback]'); if (bk) bk.onclick = () => { FAC.loan = {}; facRender(); };
+  const tk = el.querySelector('[data-ltake]'); if (tk) tk.onclick = () => { if (loanTake(S.k, S.amt)) { FAC.loan = {}; banner('🏦 Prêt accordé', 1500); } facRender(); }; }
 const DEBT_LIMIT = 500;       // the bank account may go down to -500 $ for automatic bills
 const ARREST_LIMIT = 300;     // unpaid fines above this -> arrested
 const PRISON_MIN = 30;        // game minutes behind bars
@@ -7525,7 +7573,7 @@ const APP = {
     for (const id of RESTO_MENU) if (ITEMS[id]) s.append(prow(ITEMS[id].n + ' — ' + (ITEMS[id].p + 4) + ' $', () => { if (payMoney(ITEMS[id].p + 4)) { PH.order = { id, t: 25 }; PH.resto = null; phoneNotify('🛵 Livraison', ITEMS[id].n + ' commandé, livraison dans 25 s'); } }));
   },
   banque(s) {
-    s.append(pel('p', 'pt', '💵 Liquide : ' + M.money + ' $\n🏦 Compte : ' + L.bank + ' $\n🚓 Amendes : ' + L.fines + ' $' + (L.loan ? '\n💳 Prêt restant : ' + L.loan + ' $' : '') + (L.ins ? '\n🛡️ ' + INSURANCE[L.ins].n : '') + ((L.eau ? '\n💧 Eau active' : '') + (L.elec ? '\n⚡ Électricité active' : ''))));
+    s.append(pel('p', 'pt', '💵 Liquide : ' + M.money + ' $\n🏦 Compte : ' + L.bank + ' $\n🚓 Amendes : ' + L.fines + ' $' + (L.loan ? '\n💳 Ancien prêt restant : ' + L.loan + ' $' : '') + myLoans().filter(l => !l.done).map(l => '\n💳 ' + LOANS[l.k].n + ' : reste ' + loanLeft(l).toLocaleString('fr-FR') + ' $ (' + l.paidN + '/' + l.months + ')' + (l.missed ? ' ⚠️ impayé' : '')).join('') + (L.ins ? '\n🛡️ ' + INSURANCE[L.ins].n : '') + ((L.eau ? '\n💧 Eau active' : '') + (L.elec ? '\n⚡ Électricité active' : ''))));
     for (const n of [20, 100]) { s.append(prow('Déposer ' + n + ' $', () => { if (M.money >= n) { M.money -= n; L.bank += n; } }, M.money < n)); s.append(prow('Retirer ' + n + ' $', () => { if (L.bank >= n) { L.bank -= n; M.money += n; } }, L.bank < n)); }
     s.append(pel('p', 'pt dim', 'Amendes et impôts : appli Services publics (paiement sur place).'));
   },
@@ -8017,6 +8065,24 @@ function start() {
           o.indep = { paid: b1 - L.bank, fac: L.fac, truck: L.truck, truckNull: companyTruck() === null, checklist: (document.getElementById('usine').textContent.match(/⬜/g) || []).length };
           for (const [kk, vv] of Object.entries(o)) console.log('PK ' + kk + ' ' + JSON.stringify(vv)); closeFactory(); })();
       } else if (auto === 'packshot') { game.on = true; window.PENDING = (async () => { const md = doors.find(d => d.service === 'mairie'); player.pos.set(md.x, SW, md.z); L.bank = 50000; FAC.mairie = true; FAC.cs = { step: +(Q.get('st') || 5), k: Q.get('k') || 'metal', mode: 'pack' }; openFactory(); })();
+      } else if (auto === 'loans') { game.on = true; window.PENDING = (async () => { const o = {}, $c = () => L.bank + M.money; L.bank = 1000; M.money = 0; L.earned = 0; L.loans = []; L.startLoanUsed = false; delete ecoState().companies[playerId()];
+          o.refusePerso = loanCheck('perso').why; o.refuseEquip = loanCheck('equip').why;
+          // UI: start loan through the panel
+          openLoans(); document.querySelector('#usine [data-lk="demarrage"]').click(); const r = document.querySelector('#lamt'); r.value = 20000; r.oninput(); o.takeLocked = document.querySelector('#usine [data-ltake]').disabled; const cb = document.querySelector('#lread'); cb.checked = true; cb.onchange(); const b0 = L.bank; document.querySelector('#usine [data-ltake]').click(); const l = myLoans()[0];
+          o.start = { got: L.bank - b0, monthly: l.monthly, again: loanCheck('demarrage').why };
+          const b1 = $c(); loanTick(); o.sameDayNoDebit = $c() === b1; GT.day = l.due; loanTick(); loanTick(); o.oneDebit = b1 - $c(); 
+          // company lost: debt stays
+          ECO.createCompany(ecoState().companies, playerId(), 'T', 'agro'); L.fac = { i: 0, mode: 'rent', day: GT.day }; delete ecoState().companies[playerId()]; L.fac = null; o.afterLoss = { loans: myLoans().length, left: loanLeft(l) };
+          // unpaid then regularised
+          L.bank = 0; M.money = 0; GT.day = l.due; loanTick(); o.unpaid = { missed: l.missed, pen: l.pen, blocked: loanCheck('perso').why }; L.bank = 100000; const b2 = $c(); GT.day = l.due; loanTick(); o.regul = { paid: b2 - $c(), expect: 2 * l.monthly + 167, paidN: l.paidN, missed: l.missed };
+          // long absence: 3 dues late, one per tick, never double
+          GT.day = l.due + 2 * ECO.MONTH_DAYS; const b3 = $c(); for (let i = 0; i < 10; i++) loanTick(); o.catchUp = { paid: b3 - $c(), paidN: l.paidN, done: l.done };
+          // interest loan with company + income
+          ECO.createCompany(ecoState().companies, playerId(), 'T2', 'metal'); const co = myCompany(); co.revenue = 400000; co.day0 = GT.day - 40; L.earned = 5000; const c = loanCheck('equip'); o.equip = c; const l2 = loanTake('equip', 50000); o.equipLoan = { monthly: l2.monthly, total: l2.monthly * 6 };
+          GT.day = l2.due; loanTick(); o.capAfter1 = loanCapital(l2); const b4 = $c(); loanRepayNow(l2); o.early = { paid: b4 - $c(), done: l2.done };
+          o.invest = loanCheck('invest'); o.saved = (() => { saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); return sv.x2.loans.length + ' loans, startUsed=' + sv.x2.startLoanUsed; })();
+          for (const [k, v] of Object.entries(o)) console.log('LN ' + k + ' ' + JSON.stringify(v)); closeFactory(); })();
+      } else if (auto === 'loanshot') { game.on = true; window.PENDING = (async () => { L.bank = 5000; L.loans = []; L.startLoanUsed = false; loanTake('demarrage', 15000); GT.day += 31; loanTick(); openLoans(); if (Q.get('k')) { document.querySelector('#usine [data-lk="' + Q.get('k') + '"]').click(); } })();
       } else if (auto === 'gasprice') { game.on = true; const hw = pumpSpots.filter(p => p.hw), city = pumpSpots.find(p => !p.hw); const o = makeObject('Car_1_A'); scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 50, hp: 100, name: 'T' }; parkedPlayerCars.push(car); player.inCar = car; const at = (p) => { o.position.set(p.x, SW + 0.24, p.z); car.speed = 0; return lifePrompt(); };
         const r = { hwPumps: hw.map(p => p.hw), cityPrompt: at(city), hwPrompt: hw[0] && at(hw[0]) }; const S = wevState(); S.calm = 0; wevStart('penurie'); at(hw[0]); const m0 = M.money = 500; car.fuel = 50; lifeAction(); r.shortageHw = { paid: m0 - M.money, fuel: car.fuel }; at(city); M.money = 500; car.fuel = 50; lifeAction(); r.shortageCity = { paid: 500 - M.money, fuel: car.fuel }; console.log('GASPRICE ' + JSON.stringify(r));
       } else if (auto === 'gasshot') { const L2 = doors.filter(d => d.service === 'station'); console.log('GASN ' + L2.map(d => cityKeyAt(d.x, d.z)).join(',')); const d = L2[+(Q.get('i') || 0)]; game.on = true; player.pos.set(d.x, SW, d.z + 6); for (let i = 0; i < 30; i++) step(); setFreeCam(true); camera.position.set(d.x + 26, 24, d.z + 40); controls.target.set(d.x, 0, d.z + 10); controls.update(); for (let i = 0; i < 3; i++) step(); console.log('GASAT ' + cityKeyAt(d.x, d.z));
