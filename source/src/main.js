@@ -1385,12 +1385,13 @@ function flushRoads() { // every junction of the outer network gets its pack pie
     const atEnd = !q.closed && (pr.s < 6 || pr.s > Lq - 6); if (atEnd) { const e = pr.s < 6 ? 0 : 1, ep = e ? QP[QP.length - 1] : QP[0], nb = e ? QP[QP.length - 2] : QP[1]; addJ(j.x, j.z, Math.atan2(nb[0] - ep[0], nb[1] - ep[1]), { r: q, e }); }
     else { j.x = pr.x; j.z = pr.z; addJ(j.x, j.z, pr.ang); addJ(j.x, j.z, pr.ang + Math.PI); (q.thru || (q.thru = [])).push(pr.s); } }
   // 4. tiles: every road minus its junction squares (8 m), arm ends brought to the edge of the piece
+  for (const j of J) { const coll = j.angs.length === 2 && Math.abs(Math.cos(j.angs[0] - j.angs[1]) + 1) < 0.02; if (coll) { j.skip = true; j.cuts.length = 0; } } // two roads simply continuing each other
   for (const j of J) for (const c of j.cuts) { const P2 = c.r.pts, nb = c.e ? P2[P2.length - 2] : P2[1], a = Math.atan2(nb[0] - j.x, nb[1] - j.z), np = [j.x + Math.sin(a) * 4, j.z + Math.cos(a) * 4]; if (c.e) P2[P2.length - 1] = np; else P2[0] = np; }
   for (const r of RDEFER) { let P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; const L = polyLen(P2), cuts = (r.thru || []).slice().sort((a, b) => a - b);
     if (!cuts.length) { tileRun(r.pts, r.closed, 'Road_A_2'); continue; }
     const keep = []; if (r.closed) { for (let i = 0; i < cuts.length; i++) { const a = cuts[i] + 4, b = (i + 1 < cuts.length ? cuts[i + 1] : cuts[0] + L) - 4; if (b > a + 1) keep.push([a, b]); } const P3 = P2.concat(P2.slice(1)); for (const [a, b] of keep) tileRun(polySlice(P3, a, b), false, 'Road_A_2'); }
     else { let a = 0; for (const c of cuts) { if (c - 4 > a + 1) keep.push([a, c - 4]); a = c + 4; } if (L > a + 1) keep.push([a, L]); for (const [a2, b] of keep) tileRun(polySlice(P2, a2, b), false, 'Road_A_2'); } }
-  for (const j of J) junctionPiece(j.x, j.z, j.angs);
+  for (const j of J) if (!j.skip) junctionPiece(j.x, j.z, j.angs);
   // 5. motorways: tapers at both ends (4 lanes → the 2-lane road), T pieces at the exits, straight tiles in between
   for (const h of HWS) layHighway(h);
   // 6. town / city edge nodes where a road or a motorway taper arrives: the node piece (corner / T) is replaced by the piece with one more arm
@@ -1715,13 +1716,13 @@ function buildWorld() {
     const sh = new THREE.Mesh(new THREE.CircleGeometry(r + 6, 48), new THREE.MeshStandardMaterial({ color: 0xe9d9a8, roughness: 1 })); sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.1, z); sh.material.polygonOffset = true; sh.material.polygonOffsetFactor = -2; sh.material.polygonOffsetUnits = -2; sh.scale.set(1, 0.75, 1); scene.add(sh); }
   W.river = curve([[-988, -1660], [-1250, -1000], [-1220, -200], [-1400, 520], [-1600, 900], [-1500, 1290], [-1456, 1820], [-858, 2548], [-442, W.seaZ + 40]], 10); ribbon(W.river, 16, water, 0.05);
   // main roads: ring around the central city with 4 exits (roundabouts) and 4 axes to the cities, outer road through the villages
-  const R0 = W.ringR, ring = []; for (let i = 0; i < 96; i++) { const a = i / 96 * Math.PI * 2; ring.push([Math.cos(a) * R0, Math.sin(a) * R0]); } road(ring, true);
+  const R0 = W.ringR; // (no ring road any more: each city avenue runs straight into its motorway)
   const ax = lineX(8); // city avenue continuing outside
-  road([[ax, -HALF], [ax, -R0]]); road([[ax, HALF], [ax, R0]]); road([[-HALF, ax], [-R0, ax]]); road([[HALF, ax], [R0, ax]]);
+  road([[ax, -HALF], [ax, -R0 - 4]]); road([[ax, HALF], [ax, R0 + 4]]); road([[-HALF, ax], [-R0 - 4, ax]]); road([[HALF, ax], [R0 + 4, ax]]); // avenue → narrow end of the motorway taper
   // motorways (dual carriageway) from the ring to the 4 cities: straight, no junction on the way except the motorway exits added with the villages
   const C = W.cities, TH = W.townN * P / 2 + 4, EX = W.villages.map(v => v.road[0]).concat([W.farm.road[0]]); // motorway exits = start of the village / farm roads
   // §14: one service area per motorway (rest area beside the carriageway, fuel dearer than in town); the guard rail opens in front of it
-  W.aires = [[ax + 25, -1300, 'Aire du Nord'], [ax + 25, 1500, 'Aire du Sud'], [-1350, ax - 25, 'Aire de l’Ouest'], [1350, ax - 25, 'Aire de l’Est']].map(([x, z, n]) => ({ x, z, n, ns: Math.abs(x - ax) < 40 }));
+  W.aires = []; // the 4 identical rest-area car parks were removed (asked by the user)
   for (const A of W.aires) for (const k of [-16, -6, 6, 16]) EX.push(A.ns ? [ax + HW.rail, A.z + k] : [A.x + k, ax - HW.rail]);
   const TOLLS = [[ax, -R0 - 60, 0, -1], [ax, R0 + 60, 0, 1], [-R0 - 60, ax, -1, 0], [R0 + 60, ax, 1, 0]]; TOLL_AT = TOLLS.map(t => [t[0], t[1]]);
   highway([[ax, -R0 - 6], [ax, C.nord[1] + TH]], EX); highway([[ax, R0 + 6], [ax, C.port[1] - TH]], EX);
@@ -6855,7 +6856,7 @@ function openBigMap(mode) { // full-screen map of the whole world (5 towns, moto
     for (const p of L.props) { const u = doors[p.uid]; if (u) dot(u.x, u.z, '#ffd54f', 7, '🏠'); }
     dot(player.pos.x, player.pos.z, '#e53935', 7, 'Moi'); };
   const zoom = (f, px = CW / 2, pz = CH / 2) => { const [wx, wz] = s2w(px, pz); V.s = Math.max(minS(), Math.min(3, V.s * f)); V.x = wx - (px - CW / 2) / V.s; V.z = wz - (pz - CH / 2) / V.s; draw(); };
-  fit(); V.s = Math.max(minS(), 0.6); draw();
+  fit(); V.s = Q.get('world') ? minS() : Math.max(minS(), 0.6); if (Q.get('world')) { V.x = 0; V.z = 0; } draw();
   const onResize = () => { fit(); V.s = Math.max(minS(), V.s); draw(); }; addEventListener('resize', onResize);
   const close = () => { removeEventListener('resize', onResize); ov.remove(); UI.open = false; };
   ov.querySelector('.bmx').onclick = close; ov.querySelectorAll('.bmz button').forEach(b => b.onclick = () => zoom(+b.dataset.z));
