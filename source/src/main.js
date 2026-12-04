@@ -5419,10 +5419,37 @@ function destPos(o) {
 }
 const tripMinutes = (o) => Math.max(10, Math.round(destPos(o).distanceTo(factoryPos()) / 25)); // trajet aller en minutes de jeu (camion ~10 m/s)
 let coTruck = null, delivMk = null;
+// ---- company logo: drawn from a shape, two colours, initials and one icon of the user's icon pack; shown on the company truck and on city billboards
+const LOGO_COL = ['#1d2740', '#ffffff', '#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#16a085', '#2980b9', '#8e44ad', '#e84393', '#111111', '#7f8c8d'];
+const LOGO_ICONS = ['Star', 'Heart', 'Leaf', 'Lighting', 'Hammer', 'Box', 'Planet', 'Pizza', 'Burger', 'Cart', 'Blue_House', 'Cloud'];
+const LOGO_IMG = {};
+function defaultLogo(co) { const w = String(co.name || 'E').split(/\s+/).filter(Boolean); return { shape: 'cercle', bg: '#2980b9', fg: '#ffffff', txt: (w[0] || 'E')[0].toUpperCase() + ((w[1] || '')[0] || '').toUpperCase(), icon: '' }; }
+function logoCanvas(lg, S = 256) { const cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d'), c = S / 2, r = S * 0.46; g.fillStyle = lg.bg; g.strokeStyle = lg.fg; g.lineWidth = S * 0.04; g.beginPath();
+  if (lg.shape === 'carre') g.roundRect(S * 0.05, S * 0.05, S * 0.9, S * 0.9, S * 0.12); else if (lg.shape === 'losange') { g.moveTo(c, c - r); g.lineTo(c + r, c); g.lineTo(c, c + r); g.lineTo(c - r, c); g.closePath(); }
+  else if (lg.shape === 'hexagone') { for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; g[k ? 'lineTo' : 'moveTo'](c + Math.cos(a) * r, c + Math.sin(a) * r); } g.closePath(); }
+  else if (lg.shape === 'blason') { g.moveTo(S * 0.1, S * 0.08); g.lineTo(S * 0.9, S * 0.08); g.lineTo(S * 0.9, S * 0.5); g.quadraticCurveTo(S * 0.9, S * 0.85, c, S * 0.95); g.quadraticCurveTo(S * 0.1, S * 0.85, S * 0.1, S * 0.5); g.closePath(); }
+  else g.arc(c, c, r, 0, Math.PI * 2);
+  g.fill(); g.stroke();
+  const im = lg.icon && LOGO_IMG[lg.icon]; if (im && im.complete && im.naturalWidth) { const s = S * (lg.txt ? 0.36 : 0.56); g.drawImage(im, c - s / 2, lg.txt ? S * 0.16 : c - s / 2, s, s); }
+  else if (lg.icon && !LOGO_IMG[lg.icon]) { const i2 = new Image(); i2.src = BASE + 'ui/' + lg.icon + '.png'; LOGO_IMG[lg.icon] = i2; i2.onload = () => { const co = myCompany(); if (co && co.logo === lg) applyLogo(co); if (FAC.open && FAC.tab === 'logo') facRender(); }; }
+  if (lg.txt) { g.fillStyle = lg.fg; g.font = '900 ' + Math.round(S * (lg.txt.length > 2 ? 0.26 : 0.34) * (lg.icon ? 0.8 : 1)) + 'px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(lg.txt, c, lg.icon ? S * 0.7 : c + S * 0.02); }
+  return cv; }
+let LOGO_TEX = null; const LOGO_MESHES = [];
+function logoMat() { return new THREE.MeshBasicMaterial({ map: LOGO_TEX, transparent: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }); }
+function applyLogo(co) { if (!co || !co.logo) return; const cv = logoCanvas(co.logo); if (!LOGO_TEX) { LOGO_TEX = new THREE.CanvasTexture(cv); LOGO_TEX.colorSpace = THREE.SRGBColorSpace; } else { LOGO_TEX.image = cv; LOGO_TEX.needsUpdate = true; }
+  if (!LOGO_MESHES.length) placeLogoBoards(); if (coTruck && coTruck.obj.children.length) truckLogo(coTruck.obj); }
+function truckLogo(o) { if (o.userData.logo || !LOGO_TEX) return; o.updateMatrixWorld(true); const inv = o.matrixWorld.clone().invert(), b = new THREE.Box3().setFromObject(o).applyMatrix4(inv); const w = b.max.x - b.min.x, d = b.max.z - b.min.z, hgt = b.max.y - b.min.y, s = Math.min(d, hgt) * 0.42; const along = d > w;
+  for (const sd of [-1, 1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), logoMat()); if (along) { m.position.set(sd > 0 ? b.max.x + 0.02 : b.min.x - 0.02, b.min.y + hgt * 0.58, (b.min.z + b.max.z) / 2 + d * 0.2 * (o.userData.logoSign || 1)); m.rotation.y = sd * Math.PI / 2; } else { m.position.set((b.min.x + b.max.x) / 2 - w * 0.12, b.min.y + hgt * 0.58, sd > 0 ? b.max.z + 0.02 : b.min.z - 0.02); m.rotation.y = sd > 0 ? 0 : Math.PI; } o.add(m); }
+  o.userData.logo = true; }
+function placeLogoBoards() { // the logo on the 10 nearest street billboards (both faces)
+  const P = PUTLOG.filter(p => /^Bilboard_2_/.test(p[0])).map(p => ({ p, d: Math.hypot(p[1] - player.pos.x, p[3] - player.pos.z) })).sort((a, b) => a.d - b.d).slice(0, 10);
+  for (const { p } of P) { const bb = proto[p[0]] && proto[p[0]].bb; if (!bb) continue; const sx = bb.max.x - bb.min.x, sz = bb.max.z - bb.min.z, h = bb.max.y - bb.min.y, wide = Math.max(sx, sz), s = Math.min(wide * 0.5, h * 0.45);
+    const g = new THREE.Group(); g.position.set(p[1], p[2], p[3]); g.rotation.y = p[4]; for (const sd of [-1, 1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), logoMat()); m.position.set(sx > sz ? (bb.min.x + bb.max.x) / 2 : (sd > 0 ? bb.max.x + 0.04 : bb.min.x - 0.04), bb.min.y + h * 0.66, sx > sz ? (sd > 0 ? bb.max.z + 0.04 : bb.min.z - 0.04) : (bb.min.z + bb.max.z) / 2); m.rotation.y = sx > sz ? (sd > 0 ? 0 : Math.PI) : sd * Math.PI / 2; g.add(m); }
+    g.userData.keepIn = false; scene.add(g); LOGO_MESHES.push(g); } }
 function companyTruck() {
   if (coTruck && coTruck.obj.parent) return coTruck;
   const f = factoryPos(), o = new THREE.Group(); o.position.set(f.x + 4, SW + 0.24, f.z + 2); scene.add(o);
-  loadVeh('Truck_030').then(() => { if (proto.V_Truck_030) { const t = makeObject('V_Truck_030'); o.add(t); } }); // box truck of the vehicle pack
+  loadVeh('Truck_030').then(() => { if (proto.V_Truck_030) { const t = makeObject('V_Truck_030'); o.add(t); const co = myCompany(); if (co) { if (!co.logo) co.logo = defaultLogo(co); applyLogo(co); truckLogo(o); } } }); // box truck of the vehicle pack
   coTruck = { obj: o, speed: 0, fuel: 100, hp: 100, name: 'Camion de l’entreprise', company: true }; parkedPlayerCars.push(coTruck); return coTruck;
 }
 function delivMarker(p) { if (!delivMk) { delivMk = makeMarker(0x16a34a, 30); } delivMk.visible = !!p; if (p) delivMk.position.set(p.x, SW, p.z); }
@@ -5463,9 +5490,21 @@ function facRender() {
     for (const [k, f] of Object.entries(ECO.FACTORIES)) h += '<button class="uc" data-create="' + k + '" ' + (L.bank >= ECO.FACTORY_PRICE[k] ? '' : 'disabled') + '><b>' + f.n + ' — ' + ECO.FACTORY_PRICE[k].toLocaleString('fr-FR') + ' $</b><small>' + f.products.map(p => p[1]).join(' · ') + '</small></button>';
     el.innerHTML = h + '</div>'; bindFac(el); return;
   }
-  const tabs = [['production', 'Production'], ['stocks', 'Stocks'], ['livraisons', 'Livraisons'], ['ventes', 'Ventes'], ['prix', 'Prix'], ['commandes', 'Commandes'], ['machines', 'Machines'], ['employes', 'Employés']];
+  const tabs = [['production', 'Production'], ['stocks', 'Stocks'], ['livraisons', 'Livraisons'], ['ventes', 'Ventes'], ['prix', 'Prix'], ['commandes', 'Commandes'], ['machines', 'Machines'], ['employes', 'Employés'], ['logo', 'Logo']];
   h += '<div class="ut">' + tabs.map(([k, n]) => '<button data-tab="' + k + '" class="' + (FAC.tab === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div><div class="ub">';
   const p = co.production;
+  if (FAC.tab === 'logo') { const lg = co.logo || (co.logo = defaultLogo(co));
+    const sw = (k, arr) => arr.map(c => '<button data-lg="' + k + '" data-v="' + c + '" style="width:30px;height:30px;border-radius:8px;border:' + (lg[k] === c ? '3px solid #ffc107' : '1px solid #556') + ';background:' + c + '"></button>').join('');
+    h += '<div style="display:flex;gap:16px;flex-wrap:wrap"><img id="lgPrev" src="' + logoCanvas(lg).toDataURL() + '" style="width:150px;height:150px;border-radius:14px;background:#eee"><div style="flex:1;min-width:220px">'
+      + '<b>Forme</b><div>' + ['cercle', 'carre', 'blason', 'hexagone', 'losange'].map(s => '<button data-lg="shape" data-v="' + s + '" class="' + (lg.shape === s ? 'on' : '') + '" style="margin:2px">' + s + '</button>').join('') + '</div>'
+      + '<b>Fond</b><div>' + sw('bg', LOGO_COL) + '</div><b>Texte / icône</b><div>' + sw('fg', LOGO_COL) + '</div>'
+      + '<b>Initiales</b><div><input id="lgTxt" maxlength="3" value="' + esc(lg.txt) + '" style="width:80px"></div>'
+      + '<b>Icône</b><div>' + ['', ...LOGO_ICONS].map(i => '<button data-lg="icon" data-v="' + i + '" style="margin:2px;width:38px;height:38px;border-radius:8px;border:' + (lg.icon === i ? '3px solid #ffc107' : '1px solid #556') + '">' + (i ? '<img src="ui/' + i + '.png" style="width:26px">' : 'Aa') + '</button>').join('') + '</div>'
+      + '<small>Le logo apparaît sur le camion de l’entreprise et sur les panneaux publicitaires de la ville.</small></div></div>';
+    el.innerHTML = h + '</div>'; bindFac(el);
+    el.querySelectorAll('[data-lg]').forEach(b => b.onclick = () => { lg[b.dataset.lg] = b.dataset.v; applyLogo(co); facRender(); });
+    const ti = el.querySelector('#lgTxt'); ti.oninput = () => { lg.txt = ti.value.toUpperCase(); document.getElementById('lgPrev').src = logoCanvas(lg).toDataURL(); }; ti.onchange = () => applyLogo(co); ti.onkeydown = e => e.stopPropagation();
+    return; }
   if (FAC.tab === 'production') {
     h += p ? '<div class="up"><b>En cours : ' + p.n + ' × ' + ECO.itemName(p.pid) + (p.auto ? ' (automatique)' : '') + '</b><div class="bar"><i style="width:' + Math.round((1 - p.left / p.total) * 100) + '%"></i></div><small>Reste ' + fmtMin(p.left) + ' de jeu</small></div>' : '<div class="up"><b>Aucune fabrication en cours</b></div>';
     const sel = FAC.pick || ECO.companyProducts(co)[0]; FAC.pick = sel;
@@ -5531,7 +5570,7 @@ const NPC_NAMES = ['Paul', 'Léa', 'Karim', 'Sofia', 'Hugo', 'Inès', 'Malik', '
 function bindFac(el) {
   const co = myCompany(), say2 = (r) => { if (r && !r.ok) banner(r.why, 1500); facRender(); };
   el.querySelectorAll('[data-x]').forEach(b => b.onclick = closeFactory);
-  el.querySelectorAll('[data-create]').forEach(b => b.onclick = () => { const n = (document.getElementById('ucoName').value || '').trim() || 'Mon entreprise', fee = ECO.FACTORY_PRICE[b.dataset.create]; if (L.bank < fee) return banner('Il faut ' + fee + ' $ en banque', 1500); try { ECO.createCompany(ecoState().companies, playerId(), n, b.dataset.create); L.bank -= fee; updateMissionHud(); banner('🏭 Entreprise créée : ' + n + ' (−' + fee + ' $)', 1800); } catch (e) { banner(e.message, 1500); } facRender(); });
+  el.querySelectorAll('[data-create]').forEach(b => b.onclick = () => { const n = (document.getElementById('ucoName').value || '').trim() || 'Mon entreprise', fee = ECO.FACTORY_PRICE[b.dataset.create]; if (L.bank < fee) return banner('Il faut ' + fee + ' $ en banque', 1500); try { ECO.createCompany(ecoState().companies, playerId(), n, b.dataset.create); L.bank -= fee; { const c2 = myCompany(); c2.logo = defaultLogo(c2); applyLogo(c2); FAC.tab = 'logo'; } updateMissionHud(); banner('🏭 Entreprise créée : ' + n + ' (−' + fee + ' $)', 1800); } catch (e) { banner(e.message, 1500); } facRender(); });
   el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { FAC.tab = b.dataset.tab; facRender(); });
   el.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { FAC.pick = b.dataset.pick; facRender(); });
   el.querySelectorAll('[data-qty]').forEach(b => b.onclick = () => { FAC.qty = +b.dataset.qty; facRender(); });
@@ -7747,6 +7786,7 @@ function start() {
       } else if (auto === 'dltest') { window.PENDING = (async () => { document.getElementById('dlBox').style.display = 'block'; await downloadAll(); console.log('DLTEST ' + document.getElementById('dlTxt').textContent); })();
       } else if (auto === 'mtest') { game.on = true; const out = []; for (const id of ['race', 'taxi', 'coins', 'colis']) for (let k = 0; k < 3; k++) { const g = M.givers.find(x => x.t.id === id); startMission(g); const A = M.active; out.push(id + ':' + A.reward + '$/' + A.limit + 's' + (A.n ? '/n' + A.n : '')); if (id === 'colis') { player.pos.copy(A.stops[0]); updateMissions(0.1); out.push('afterStop=' + (M.active ? M.active.stops.length : 'done')); } endMission(false); g.mk.visible = true; } console.log('MTEST ' + out.join(' ')); console.log('MTYPES ' + M.givers.map(g => g.t.id).join(','));
       } else if (auto === 'resaudit') { const o = {}; const m = ECO.newResMission(1000); o.mission = m.total + ' ' + m.res + ' -> ' + m.dest + ' ' + m.pay + '$ deadline+' + (m.deadline - 1000) + 'min'; const trips = []; let guard = 0; while (guard++ < 30) { const l = ECO.resLoad(m, 40); if (!l.ok) break; const u = ECO.resUnload(m, 1100); trips.push(l.n || m.delivered); if (u.done) { o.done = u; break; } } o.trips = trips.length; o.delivered = m.delivered; const m2 = ECO.newResMission(1000); ECO.resLoad(m2, 10000); o.late = ECO.resUnload(m2, m2.deadline + 5); const v = new Set(); for (let i = 0; i < 40; i++) { const x = ECO.newResMission(1000); v.add(x.res + '/' + x.dest); } o.variety = v.size; const offers = []; for (let i = 0; i < 6; i++) { const [svc, label, sec0, pay0] = pick(OFFERS), k = rr(0.7, 1.4); offers.push(label + ' ' + Math.round(sec0 * k) + 's ' + Math.round(pay0 * k) + '$'); } o.interim = offers; console.log('RESAUDIT ' + JSON.stringify(o));
+      } else if (auto === 'logo') { game.on = true; window.PENDING = (async () => { let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Rapido Transports', 'scierie'); co = myCompany(); } co.logo = { shape: Q.get('s') || 'blason', bg: '#c0392b', fg: '#ffffff', txt: 'RT', icon: 'Star' }; logoCanvas(co.logo); await new Promise(r => setTimeout(r, 800)); applyLogo(co); const tr = companyTruck(); await loadVeh('Truck_030'); await new Promise(r => setTimeout(r, 1500)); const p = tr.obj.position; player.pos.set(p.x + 6, 0, p.z + 6); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); camera.position.set(p.x + +(Q.get('cx') || 12), 5, p.z + +(Q.get('cz') || 0)); controls.target.set(p.x, 1.6, p.z); controls.update(); console.log('LOGO boards=' + LOGO_MESHES.length + ' truck=' + !!tr.obj.userData.logo); })();
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
