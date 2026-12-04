@@ -355,11 +355,11 @@ function benchSeat(name, x, z, rot) {
   return { x: x + wx * 0.02, z: z + wz * 0.02, y: s.y, rot: Math.atan2(wx, wz) };
 }
 // ---- one reserved model per building type (the player recognises the building by its look)
-const DESIG = { pub: 'Building_17_2', mairie: 'Building_14', police: 'Building_26', hospital: 'Building_23', banque: 'Building_27', finance: 'Building_17_3', assurance: 'Building_7_1', emploi: 'Building_9_1', immobilier: 'Building_6', bureaux: 'Building_11_5', supermarche: 'Building_16_1', epicerie: 'Building_16_1', pharmacie: 'Building_3_3', meubles: 'Building_22_1', cafe: 'Building_19_2', resto: 'Building_19_1', hotel: 'Building_15', jouets: 'Building_10', concession: 'Building_3_3', taxi: 'Building_24', fire: 'Building_Factory_2', warehouse: 'Building_Factory_1', delivery: 'Building_Factory_3', usine: 'Building_Factory_4' };
+const DESIG = { pub: 'Building_17_2', mairie: 'Building_14', police: 'Building_26', hospital: 'Building_23', banque: 'Building_27', finance: 'Building_17_3', assurance: 'Building_7_1', emploi: 'Building_9_1', immobilier: 'Building_6', bureaux: 'Building_11_5', supermarche: 'Building_16_1', epicerie: 'Building_16_1', pharmacie: 'Building_12', meubles: 'Building_22_1', cafe: 'Building_19_3', resto: 'Building_13', hotel: 'Building_15', jouets: 'Building_10', concession: 'Building_16_2', taxi: 'Building_24', fire: 'Building_Factory_2', warehouse: 'Building_Factory_1', delivery: 'Building_Factory_3', usine: 'Building_Factory_4', fleuriste: 'Building_19_1' };
 const modelBase = (n) => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]{1,2}$/, '');
 const DESIG_SET = new Set(Object.values(DESIG));
 // the reserved model, always in the same colour (first variant), never recoloured by variantOf
-const DESIG_ALT = { meubles: ['Building_22_3', 'Building_4', 'Building_25_4', 'Building_3_3', 'Building_19_1'], supermarche: ['Building_25_10', 'Building_4', 'Building_25_4', 'Building_3_3'], epicerie: ['Building_25_4', 'Building_3_3'], assurance: ['Building_7_3', 'Building_17_3', 'Building_27'], resto: ['Building_19_2'], cafe: ['Building_19_3'], pharmacie: ['Building_3_2'] }; // storefront models of the user's pack used when the main one is too big for the lot
+const DESIG_ALT = { }; // storefront models of the user's pack used when the main one is too big for the lot
 function desigModel(kind) { const b = DESIG[kind]; if (!b) return null; if (proto[b + '_A']) return b + '_A'; if (proto[b]) return b; return Object.keys(proto).sort().find(n => modelBase(n) === b) || null; }
 const PUTREC = [], NOGREEN = [];
 // street furniture registry (main city, ground level): nothing is ever placed inside another object
@@ -992,6 +992,19 @@ function blockBasket(cx, cz, bi, bj) {
   for (let i = 0; i < 6; i++) players.push({ x: ox + rr(-3, 3), z: oz + rr(-6, 6), ox, oz });
 }
 
+// a whole block for a service whose reserved model is too big for a street lot: the reserved model at the back, its own car park in front (exhibited cars / customers), door on the street
+function blockService(cx, cz, bi, bj, kind) {
+  const nm = desigModel(kind); if (!nm) { console.log('SVC missing model ' + kind); return; }
+  blockBase(cx, cz, { interior: 'StreetTile_1_A_1' }); jobLots.push({ cx, cz });
+  const excl = busExcl(bi, bj); excl.S = (excl.S || []).concat([[-4.2, 4.2]]); driveway(cx, cz, 'S', 0, 8); sidewalkProps(cx, cz, bi, bj, { excl, noBays: true });
+  let rot = faceRot(nm, 0), f = footprint(nm, rot); const w = f.maxx - f.minx, d = f.maxz - f.minz, x0 = cx - w / 2, z0 = cz - 20;
+  put._raw = true; putAt(nm, x0, z0, SW, rot); put._raw = false; placed.push({ nm, x0, z0, x1: x0 + w, z1: z0 + d, svc: kind });
+  const id = doors.length; doors.push({ id, x: cx, z: z0 + d + 0.6, out: [0, 1], type: (SERVICES[kind] && SERVICES[kind].interior) || 'service', service: kind, built: null, block: true });
+  const front = z0 + d + 2.5, rows = []; for (let z = front + 2.5; z < cz + 17; z += 6) rows.push(z);
+  const show = kind === 'concession', PRIV = CARS.filter(n => !/Police|Ambul|Taxi|SWAT|SMAT|S_M_A_T|Fire|Truck|Post|Van|Bus|Tow|Garbage|Army|Tractor|Ice|Food|Mail/i.test(n)), POOL = PRIV.length ? PRIV : CARS; // private cars only (no service vehicles) on show and in the customer car park
+  for (const z of rows) for (let x = -17; x <= 17.01; x += 3.2) { if (Math.abs(x) < 4.5) continue; if (show || chance(0.55)) parkCar(pick(POOL), cx + x, z, Math.PI); }
+  console.log('SVC ' + kind + ' ' + nm + ' ' + w.toFixed(1) + 'x' + d.toFixed(1) + ' rows=' + rows.length);
+}
 function blockParking(cx, cz, bi, bj) {
   blockBase(cx, cz, { interior: 'none' });
   const excl = busExcl(bi, bj);
@@ -1155,17 +1168,27 @@ function buildRailway() {
     if (proto.RW_electric_pole_01) for (let s = 30; s < L - 10; s += 70) { const ux = (bx - ax) / L, uz = (bz - az) / L; put('RW_electric_pole_01', ax + ux * s - uz * 4.5, 0.05, az + uz * s + ux * 4.5, rot + Math.PI / 2, RWS); } }
   RAIL.total = acc; 
 }
+const PARK_ENDS = []; // road ends that open onto a car park (allowed dead ends)
 function railStation(c, x, z, rot) { // freight station of an industrial zone: station building, platform, signal, cargo depot (same depot as the other depots) on the town side
   const s = Math.sin(rot), co = Math.cos(rot), at = (a, w) => [x + co * a + s * w, z - s * a + co * w]; // a along the track, w toward the town
   { const [px, pz] = at(0, 16); if (proto.RW_railway_station_01) { put._raw = 1; put('RW_railway_station_01', px, 0.05, pz + 0, rot, 1.4); put._raw = 0; propCollider('RW_railway_station_01', px, pz, rot, 1.4); } }
   if (proto.RW_platform) for (let a = -24; a <= 24; a += 5) { const [px, pz] = at(a, 5); put._raw = 1; put('RW_platform', px, 0.05, pz, rot, RWS); put._raw = 0; }
   if (proto.RW_railway_traffic_light_01) for (const a of [-34, 34]) { const [px, pz] = at(a, -6); put('RW_railway_traffic_light_01', px, 0.05, pz, rot, RWS); }
   { const [px, pz] = at(32, 24); airCargo(c, px, pz, rot, 'rail'); }
-  { // every station has its car dealership: sales kiosk (pack model), counter marker, cars delivered beside it; same catalogue rules as the town's dealerships
-    const DM = proto.Building_3_3_A ? 'Building_3_3_A' : null, [kx, kz] = at(-14, 36); if (DM) { const r = faceRot(DM, rot + Math.PI), f = footprint(DM, r); putC(DM, kx, kz, 0, r); extraCols.push([kx - (f.maxx - f.minx) / 2, kz - (f.maxz - f.minz) / 2, kx + (f.maxx - f.minx) / 2, kz + (f.maxz - f.minz) / 2]); } // same building model as every town dealership
-    const [mx, mz] = at(-14, 27); const pos = new THREE.Vector3(mx, SW, mz), mk = makeMarker(0xc62828, 4); mk.position.copy(pos); jobSpots.push({ kind: 'dealer', def: { label: '🚗 Concession de la gare · ' + c }, pos, mk, door: (() => { const [dx2, dz2] = at(-14, 20); return { x: dx2, z: dz2, out: [-s, -co], service: 'concession' }; })() });
-    const [gx, gz] = at(-14, 24); groundSign('🚗 Concession de la gare', '#c62828', gx, gz, rot, 0.09); }
-  { const [px, pz] = at(-30, 28); groundSign('🚆 Gare de marchandises · ' + c, '#4e342e', px, pz, rot, 0.09); }
+  // station forecourt: car park in front of the station, a service road along the track joined to the town grid, the town's reserved dealership model with its own car park
+  const T0 = Object.values(WORLD.cities).reduce((b, q) => Math.hypot(q[0] - x, q[1] - z) < Math.hypot(b[0] - x, b[1] - z) ? q : b), TH0 = WORLD.townN * P / 2;
+  let wEdge = 40; while (wEdge < 200) { const [qx, qz] = at(0, wEdge); if (Math.abs(qx - T0[0]) < TH0 && Math.abs(qz - T0[1]) < TH0) break; wEdge += 1; }
+  const pave = (a0, a1, w0, w1) => { put._raw = 1; for (let a = a0 + 1; a < a1; a += 2) for (let w = w0 + 1; w < w1; w += 2) { const [px, pz] = at(a, w); put('StreetTile_1_A_1', px, 0.02, pz, rot); } put._raw = 0;
+    const P4 = [at(a0, w0), at(a1, w1)]; NOGREEN.push([Math.min(P4[0][0], P4[1][0]) - 2, Math.min(P4[0][1], P4[1][1]) - 2, Math.max(P4[0][0], P4[1][0]) + 2, Math.max(P4[0][1], P4[1][1]) + 2]); };
+  const PRIV = CARS.filter(n => !/Police|Ambul|Taxi|SWAT|SMAT|S_M_A_T|Fire|Truck|Post|Van|Bus|Tow|Garbage|Army|Tractor|Ice|Food|Mail/i.test(n)), POOL = PRIV.length ? PRIV : CARS;
+  pave(-14, 14, 26, 37); for (const w of [28.5, 34.5]) for (let a = -12; a <= 12.01; a += 3.2) if (chance(0.6)) { const [px, pz] = at(a, w); parkCar(pick(POOL), px, pz, rot + (w < 30 ? Math.PI : 0)); } // station car park
+  road([at(-58, 41), at(0, 41)]); PARK_ENDS.push(at(-58, 41)); road([at(0, 41), at(0, wEdge + 3)]); // service road + access from the town
+  { const DM = desigModel('concession'); if (DM) { const r = faceRot(DM, rot), [bx, bz] = at(-40, 29.4); putC(DM, bx, bz, 0, r); const f = footprint(DM, r), hw = (f.maxx - f.minx) / 2, hd = (f.maxz - f.minz) / 2; placed.push({ nm: DM, x0: bx - hw, z0: bz - hd, x1: bx + hw, z1: bz + hd }); extraCols.push([bx - hw, bz - hd, bx + hw, bz + hd]); }
+    pave(-90, -57, 20, 39); for (const w of [23, 29, 35]) for (let a = -88; a <= -59; a += 3.2) { const [px, pz] = at(a, w); parkCar(pick(POOL), px, pz, rot); } // cars on show
+    const [mx, mz] = at(-40, 40.2), pos = new THREE.Vector3(mx, SW, mz), mk = makeMarker(0xc62828, 4); mk.position.copy(pos);
+    const [dx2, dz2] = at(-73, 37); jobSpots.push({ kind: 'dealer', def: { label: '🚗 Concession de la gare · ' + c }, pos, mk, door: { x: dx2, z: dz2, out: [-s, -co], service: 'concession' } });
+    const [gx, gz] = at(-22, 42.5); groundSign('🚗 Concession de la gare', '#c62828', gx, gz, rot, 0.09); }
+  { const [px, pz] = at(16, 42.5); groundSign('🚆 Gare de marchandises · ' + c, '#4e342e', px, pz, rot, 0.09); }
 }
 function buildRailStations() { const H = WORLD.townN * P / 2, C = WORLD.cities;
   railStation('Ville Nord', C.nord[0] + 28, -3230, 0); railStation('Ville Ouest', -3230, C.ouest[1] + 28, Math.PI / 2); railStation('Ville Est', 3230, C.est[1] - 28, -Math.PI / 2); railStation('Ville Portuaire', C.port[0] + 28, 3420, Math.PI);
@@ -1338,17 +1361,18 @@ function buildTown(key, name, ox, oz, indSide) {
   // plan in local coordinates (row 0 = industrial edge, away from the motorway): same equipment as the main city, the factory and the look change from town to town
   const ST = TOWN_STYLE[key] || {}, PLAN = [
     ['F', 'WP', 'WG', 'WP', 'DL', 'GA'],
-    ['HO', 'C', 'FI', 'C', 'GS', 'R'],
+    ['HO', 'SC', 'FI', 'C', 'GS', 'R'],
     ['R', 'PK', 'C', 'C', ST.t ? 'T' : 'C', 'R'],
-    ['C', 'C', ST.bk || 'BK', 'C', 'R', 'PG'],
-    ['R', 'C', 'C', 'ST', 'C', 'TX'],
-    ['C', 'R', ST.t ? 'T' : 'C', 'C', 'R', 'C']];
+    ['SS', 'C', ST.bk || 'BK', 'C', 'R', 'PG'],
+    ['R', 'SM', 'C', 'ST', 'C', 'TX'],
+    ['C', 'R', ST.t ? 'T' : 'C', 'SA', 'R', 'C']];
   const at = (li, lj) => indSide === 'N' ? [li, lj] : indSide === 'S' ? [li, n - 1 - lj] : indSide === 'W' ? [lj, li] : [n - 1 - lj, li];
   const all = BUILD.row.filter(nm => proto[nm] && (!ST.maxH || proto[nm].bb.max.y <= ST.maxH) && (!ST.minH || proto[nm].bb.max.y >= ST.minH));
   const pool = shuffleS((all.length > 40 ? all : BUILD.row).slice(), keyHash('town' + key)), T = { name, key, x: ox, z: oz, h };
   const solo = shuffleS(BUILD.solo.slice(), keyHash('solo' + key));
   for (let lj = 0; lj < n; lj++) for (let li = 0; li < n; li++) { const [i, j] = at(li, lj), cx = lx(i) + P / 2, cz = lz(j) + P / 2, bi = 100 + i + 10 * TOWNS.length, bj = 100 + j, k2 = PLAN[lj][li];
-    if (k2 === 'F') blockFactory(cx, cz, bi, bj, true); // the unique general factory of each town: owned by the NPC group, never for sale
+    if ({ SC: 1, SS: 1, SM: 1, SA: 1 }[k2]) blockService(cx, cz, bi, bj, { SC: 'concession', SS: 'supermarche', SM: 'meubles', SA: 'assurance' }[k2]);
+    else if (k2 === 'F') blockFactory(cx, cz, bi, bj, true); // the unique general factory of each town: owned by the NPC group, never for sale
     else if (k2 === 'WP' || k2 === 'WG') blockWarehouse(cx, cz, bi, bj, k2 === 'WG' ? 'grand' : 'petit');
     else if (k2 === 'HO') blockJob(cx, cz, bi, bj, 'hospital'); else if (k2 === 'FI') blockJob(cx, cz, bi, bj, 'fire'); else if (k2 === 'GS') blockJob(cx, cz, bi, bj, 'gas');
     else if (k2 === 'GA') blockJob(cx, cz, bi, bj, 'garage'); else if (k2 === 'DL') blockJob(cx, cz, bi, bj, 'delivery'); else if (k2 === 'TX') blockJob(cx, cz, bi, bj, 'taxi');
@@ -2089,6 +2113,7 @@ async function main() {
   T(0, 0, 'factory'); T(1, 0, 'factory'); T(0, 1, 'factory'); T(12, 12, 'factory'); T(2, 0, 'wh:petit'); T(1, 1, 'wh:petit'); T(0, 2, 'wh:grand');
   T(4, 9, 'park'); T(9, 4, 'park'); T(10, 10, 'park'); T(2, 5, 'park'); T(8, 7, 'statue');
   T(5, 8, 'basket'); T(9, 9, 'basket'); T(7, 5, 'parking'); T(3, 10, 'parking');
+  T(3, 3, 'svc:concession'); T(11, 11, 'svc:concession'); T(3, 7, 'svc:supermarche'); T(11, 7, 'svc:supermarche'); T(7, 3, 'svc:supermarche'); T(7, 11, 'svc:meubles'); T(2, 12, 'svc:meubles'); T(12, 2, 'svc:assurance'); T(5, 5, 'svc:assurance'); // reserved models too big for a street lot
   T(0, 8, 'construction'); T(11, 2, 'construction');
   T(14, 3, 'job:fire'); T(14, 7, 'job:hospital'); T(7, 14, 'job:taxi'); T(10, 14, 'job:delivery'); T(4, 14, 'job:warehouse'); T(14, 11, 'job:garage'); T(14, 5, 'job:gas'); T(12, 14, 'job:gas'); T(0, 14, 'job:gas'); T(2, 0, 'job:gas'); T(1, 14, 'job:garage'); T(14, 14, 'factory');
   // blocks for buildings, ordered from the centre outwards
@@ -2124,6 +2149,7 @@ async function main() {
     else if (t === 'factory') blockFactory(cx, cz, i, j, false);
     else if (t === 'construction') blockConstruction(cx, cz, i, j);
     else if (t && t.startsWith('job:')) blockJob(cx, cz, i, j, t.slice(4));
+    else if (t && t.startsWith('svc:')) blockService(cx, cz, i, j, t.slice(4));
     else if (t && t.startsWith('wh:')) blockWarehouse(cx, cz, i, j, t.slice(3));
   }
   prof('cityblocks'); await tick(89, 'Construction des villes'); buildTowns(); prof('towns'); buildZones(); prof('zones'); await tick(90, 'Commerces et services');
@@ -3966,7 +3992,7 @@ function assignServices() {
   for (const d of doors) d.bld = doorBuilding(d);
   const fit = (d, want) => { const h = d.bld.h; return want === 'low' ? (h < 14 ? 0 : h < 22 ? 1 : 3) : want === 'tall' ? (h >= 24 ? 0 : h >= 16 ? 1 : 3) : want === 'mid' ? (h >= 12 && h < 32 ? 0 : 2) : 0; };
   const regions = [{ main: true, in: (d) => Math.abs(d.x) < HALF + 6 && Math.abs(d.z) < HALF + 6 }].concat(TOWNS.map(T => ({ in: (d) => Math.abs(d.x - T.x) < T.h + 6 && Math.abs(d.z - T.z) < T.h + 6 })));
-  for (const RG of regions) for (const [kind, s] of Object.entries(SERVICES)) for (let c = 0; c < (RG.main ? s.n : Math.min(1, s.n)); c++) {
+  for (const RG of regions) for (const [kind, s] of Object.entries(SERVICES)) for (let c = doors.filter(d => d.service === kind && RG.in(d)).length; c < (RG.main ? s.n : Math.min(1, s.n)); c++) {
     const want = SERVICE_FIT[kind] || 'any';
     const M = desigModel(kind), fm = M && footprint(M, 0), mw = fm ? Math.min(fm.maxx - fm.minx, fm.maxz - fm.minz) : 0;
     let best = null, bs = 1e9; for (const d of doors) { if (d.service || d.type === 'lobby' || d.unit || d.village || !RG.in(d)) continue; const P = d.bld.p; const room = !M || lotRoom(d, M).ok || (DESIG_ALT[kind] || []).some(b => { const M2 = proto[b + '_A'] ? b + '_A' : proto[b] ? b : null; return M2 && lotRoom(d, M2).ok; }) ? 0 : 1; const sc = room * 1000 + ((d.id * 7919 + c * 31 + kind.length * 13) % 97); if (sc < bs) { bs = sc; best = d; } }
@@ -7609,7 +7635,7 @@ function start() {
         roads.forEach((r, i) => { if (r.closed) return; for (const [ex, ez] of [r.pts[0], r.pts[r.pts.length - 1]]) { ends++;
           const inBox = boxes.some(b => ex >= b[0] && ex <= b[2] && ez >= b[1] && ez <= b[3]);
           const meets = roads.some((o, j) => j !== i && segs(o).some(sg => distSeg(ex, ez, sg) < o.w / 2 + 7));
-          const site = [...(W2.airports || []).map(A => (A.road || [A.gate, ...A.via]).slice(-1)[0]), ...(W2.quarries || []).map(q => q.road[q.road.length - 1]), W2.farm && W2.farm.road[W2.farm.road.length - 1], ...(W2.villages || []).map(v => v.road[v.road.length - 1])].filter(Boolean).some(p => Math.hypot(p[0] - ex, p[1] - ez) < 2);
+          const site = [...(W2.airports || []).map(A => (A.road || [A.gate, ...A.via]).slice(-1)[0]), ...(W2.quarries || []).map(q => q.road[q.road.length - 1]), W2.farm && W2.farm.road[W2.farm.road.length - 1], ...PARK_ENDS, ...(W2.villages || []).map(v => v.road[v.road.length - 1])].filter(Boolean).some(p => Math.hypot(p[0] - ex, p[1] - ez) < 2);
           if (!inBox && !meets && site) ends--, dead.siteN = (dead.siteN || 0) + 1; else if (!inBox && !meets) dead.push({ road: i, hw: !!r.hw, end: [Math.round(ex), Math.round(ez)], site }); } });
         console.log('ROADNET roads=' + roads.length + ' ends=' + ends + ' dead=' + dead.length + ' siteEnds=' + (dead.siteN || 0)); for (const d of dead) { const r = roads[d.road]; console.log('DEAD ' + d.road + ' n=' + r.pts.length + ' w=' + r.w + ' end=' + d.end + ' site=' + d.site + ' first=' + r.pts[0].map(Math.round) + ' last=' + r.pts[r.pts.length - 1].map(Math.round)); }
       } else if (auto === 'rules') { const big = jobSpots.filter(s => s.kind === 'factory' && s.big); const bank = doors.find(d => bizKey(d) === 'banque'); const st = { bigFac: big.length, bigPos: big.map(s => [Math.round(s.pos.x), Math.round(s.pos.z)]), forSale: facSpots().length, bankRows: bank ? bizRows(bank).length : 'nobank' };
@@ -7622,6 +7648,12 @@ function start() {
         window.PENDING = (async () => { const R = await (await fetch(BASE + 'vmp/info.json')).json(); VCAT = R.map(i => ({ n: i.n, cat: i.cat, ...vehSpecs(i.n, i.cat) })); const v = VCAT.find(v => v.cat === 'car' && soldHere(v.n, sp.pos.x, sp.pos.z)); await buyVeh(sp.door, v); for (let i = 0; i < 6; i++) step(); setFreeCam(true); camera.position.set(sp.pos.x + 18, 16, sp.pos.z + 18); controls.target.set(sp.pos.x, 0, sp.pos.z); controls.update(); for (let i = 0; i < 4; i++) step(); console.log('GD bought ' + v.n); })();
       } else if (auto === 'models') { for (const k of ['concession', 'entrepot', 'fleuriste']) console.log('MODELS ' + k + ' ' + doors.filter(d => d.service === k).map(d => d.bld && d.bld.p ? modelBase(d.bld.p.nm) : '?').join(','));
         console.log('MODELS depots ' + depots.length + ' rail ' + railDepots.length + ' air ' + airDepots.length + ' gareDealers ' + jobSpots.filter(s => s.kind === 'dealer').length);
+      } else if (auto === 'conform') { const REF = { mairie: 'Building_14', police: 'Building_26', hospital: 'Building_23', banque: 'Building_27', finance: 'Building_17_3', assurance: 'Building_7_1', emploi: 'Building_9_1', immobilier: 'Building_6', bureaux: 'Building_11_5', supermarche: 'Building_16_1', epicerie: 'Building_16_1', pharmacie: 'Building_12', meubles: 'Building_22_1', cafe: 'Building_19_3', resto: 'Building_13', hotel: 'Building_15', jouets: 'Building_10', concession: 'Building_16_2', taxi: 'Building_24' };
+        const by = {}; for (const d of doors) { const k = d.service; if (!k) continue; const m = d.bld && d.bld.p ? modelBase(d.bld.p.nm) : '?'; const c = by[k] || (by[k] = {}); c[cityKeyAt(d.x, d.z) + ':' + m] = (c[cityKeyAt(d.x, d.z) + ':' + m] || 0) + 1; }
+        for (const [k, c] of Object.entries(by)) console.log('CONF ' + k + ' ref=' + (REF[k] || '-') + ' now=' + DESIG[k] + ' ' + JSON.stringify(c));
+        const reg = {}; for (const c of cars) { const k = cityKeyAt(c.obj.position.x, c.obj.position.z); reg[k] = (reg[k] || 0) + 1; } console.log('CONF traffic ' + JSON.stringify(reg) + ' buses=' + (window.buses ? buses.length : '?'));
+        const roads = WORLD_ROADS.filter(r => !r.rail); for (const st of [[WORLD.cities.nord[0] + 28, -3230 + 16], [-3230 + 16, WORLD.cities.ouest[1] + 28], [3230 - 16, WORLD.cities.est[1] - 28], [WORLD.cities.port[0] + 28, 3420 - 16]]) { let best = 1e9; for (const r of roads) for (let k = 0; k + 1 < r.pts.length; k++) best = Math.min(best, distSeg(st[0], st[1], [r.pts[k][0], r.pts[k][1], r.pts[k + 1][0], r.pts[k + 1][1]])); const TH2 = WORLD.townN * P / 2; const tb = Object.values(WORLD.cities).map(([x, z]) => Math.max(0, Math.max(Math.abs(st[0] - x), Math.abs(st[1] - z)) - TH2)); console.log('CONF station ' + st.map(Math.round) + ' nearestRoad=' + Math.round(best) + 'm nearestTownGrid=' + Math.round(Math.min(...tb)) + 'm'); }
+      } else if (auto === 'svcshot') { const d = doors.filter(d => d.service === (Q.get('k') || 'concession'))[+(Q.get('i') || 0)]; game.on = true; player.pos.set(d.x, SW, d.z + 3); for (let i = 0; i < 6; i++) step(); setFreeCam(true); camera.position.set(d.x + 26, 26, d.z + 30); controls.target.set(d.x, 0, d.z - 6); controls.update(); for (let i = 0; i < 4; i++) step(); console.log('SVCSHOT ' + d.service + ' ' + Math.round(d.x) + ',' + Math.round(d.z) + ' prompt=' + lifePrompt());
       } else if (auto === 'gate') {
         const lot = gates.find(g => !g.lot.toll && !g.lot.priv).lot; const c = parkedPlayerCars.find(c => !c.obj.userData.fire) || parkedPlayerCars[0];
         c.obj.position.set(lot.x - 30, SW + 0.24, lot.z - 10); c.obj.rotation.y = -Math.PI / 2; player.pos.copy(c.obj.position); player.pos.z += 2; step(); toggleCar(); M.money = 50;
@@ -7969,7 +8001,7 @@ function start() {
       } else if (auto === 'bsize') { const out = []; for (const n of Object.keys(proto).filter(n => /^Building_\d+(_\d+)?_A$/.test(n)).sort()) { const f = footprint(n, 0); out.push(n + ':' + (f.maxx - f.minx).toFixed(0) + 'x' + (f.maxz - f.minz).toFixed(0) + 'h' + proto[n].bb.max.y.toFixed(0)); } for (let i = 0; i < out.length; i += 8) console.log('BSZ ' + out.slice(i, i + 8).join(' '));
       } else if (auto === 'names') { const re = new RegExp(Q.get('re') || 'Pallet', 'i'); const L = Object.keys(proto).filter(n => re.test(n)); for (let i = 0; i < L.length; i += 12) console.log('NAMES ' + L.slice(i, i + 12).map(n => n + ':' + proto[n].bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(1)).join('x')).join(' '));
       } else if (auto === 'doorshot') { const k = Q.get('k') || 'resto', i = +(Q.get('i') || 0); const L = doors.filter(d => (d.service === k || (!d.service && d.type === k)) && !d.unit && Math.abs(d.x) < HALF && Math.abs(d.z) < HALF); const d = L[i % Math.max(1, L.length)]; console.log('DSHOT ' + k + ' n=' + L.length + ' at ' + (d ? d.x.toFixed(0) + ',' + d.z.toFixed(0) + ' out ' + d.out + ' ' + (d.bld && d.bld.nm) : '-') + ' outs ' + L.map(q => q.out.join('/')).join(' ')); if (d) { game.on = true; player.pos.set(d.x + d.out[0] * 5, 0, d.z + d.out[1] * 5); cam.yaw = Math.atan2(d.out[0], d.out[1]) + +(Q.get('yaw') || 0); cam.pitch = 0.15 + +(Q.get('pitch') || 0); cam.dist = 13; for (let i = 0; i < 12; i++) step(); }
-      } else if (auto === 'tiles') { const ms = (Q.get('m') || '').split(','); game.on = true; const bx = 4000, bz = 4000; let x = bx; for (const m of ms) { if (!proto[m]) { console.log('NO ' + m); continue; } const o = makeObject(m); o.position.set(x, 30, bz); scene.add(o); x += 22; } setFreeCam(true); camera.position.set(bx + (x - bx) / 2 - 11, 30 + +(Q.get('h') || 60), bz + 1); controls.target.set(bx + (x - bx) / 2 - 11, 30, bz); controls.update(); for (let i = 0; i < 4; i++) step(); console.log('DONE');
+      } else if (auto === 'tiles') { const ms = (Q.get('m') || '').split(','); game.on = true; const bx = 4000, bz = 4000; let x = bx; for (const m of ms) { if (!proto[m]) { console.log('NO ' + m); continue; } const o = makeObject(m); o.position.set(x, 30, bz); scene.add(o); x += 22; } setFreeCam(true); camera.position.set(bx + (x - bx) / 2 - 11, 30 + +(Q.get('h') || 60), bz + +(Q.get('cz') || 1)); controls.target.set(bx + (x - bx) / 2 - 11, 30, bz); controls.update(); for (let i = 0; i < 4; i++) step(); console.log('DONE');
       } else if (auto === 'tile') { const tx = +(Q.get('x') || 0), tz = +(Q.get('z') || 0); game.on = true; player.pos.set(tx, 0, tz); for (let i = 0; i < 6; i++) step(); setFreeCam(true); const ch = +(Q.get('h') || 70), cd = +(Q.get('d') || 75); camera.position.set(tx, ch, tz + cd); controls.target.set(tx, 0, tz - 5); controls.update(); for (let i = 0; i < 4; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); }
       } else if (auto === 'doorfit') { const bad = []; let n = 0; for (const d of doors) { if (d.unit || d.village || Math.abs(d.x) > HALF || Math.abs(d.z) > HALF) continue; const P = d.bld && d.bld.p; if (!P) { bad.push(['nobld', d.service || d.type, d.x.toFixed(0), d.z.toFixed(0)]); continue; } n++;
           const ins = d.x > P.x0 && d.x < P.x1 && d.z > P.z0 && d.z < P.z1; const dx = Math.max(P.x0 - d.x, 0, d.x - P.x1), dz = Math.max(P.z0 - d.z, 0, d.z - P.z1), gap = Math.hypot(dx, dz);
