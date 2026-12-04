@@ -1713,7 +1713,7 @@ function environment() {
 let skyReady = false;
 
 // ---------------------------------------------------------------- dynamic: traffic
-const CARS = [];
+const CARS = [], NPC_VANS = [];
 const cars = [];
 function initCarsList() {
   for (const n of Object.keys(proto)) if (/^(C_(Femintine|Mascuilo|car3)|SportCar_\d+|PickUp_\d+|PostCar_\d+|Van_\d+|Ambulance|IceCreamTruck_\d|PoliceCar|SMAT|Taxi|Car_\d+_[A-Z]+|Taxi_\d|Car_Police_\d_A_1|Ambulance_2_A|PostCar_1_A|IceTruck_1_A|Truck_A|RVCar_A|Car_3_1_A|Car_4_1_A)$/.test(n)) CARS.push(n);
@@ -1797,7 +1797,7 @@ function spawnCars(n) {
     const nb = neighbors(...a); const b = pick(nb);
     const name = k % 9 === 0 ? pick(['Taxi_1', 'Taxi_2', 'Taxi_3']) : pick(CARS);
     const obj = makeObject(name); scene.add(obj);
-    const car = { obj, a, b, seg: laneEnds(a, b), t: rnd(), mode: 'lane', speed: rr(7, 11), v: 0, curve: null }; cars.push(car);
+    const car = { obj, a, b, seg: laneEnds(a, b), t: rnd(), mode: 'lane', speed: rr(7, 11), v: 0, curve: null }; cars.push(car); if (/^Van_\d+|^PostCar/.test(name)) NPC_VANS.push(obj); // delivery vans of NPC companies (logo added once the logos are ready)
     if (isTwo(obj)) addRider(car);
   }
 }
@@ -2972,7 +2972,7 @@ async function preloadAll() { const st = (p, t) => { try { loadProgress(p, t); }
   st(93, 'Chargement des aéroports'); await loadLateAirport().catch(() => {});
   st(96, 'Préparation de la ville'); { const p = player.pos; let n = 0; for (const L of LAZY) { if (L.me) continue; const d = Math.hypot(L.sph.center.x - p.x, L.sph.center.z - p.z) - L.sph.radius; if (d > (MOBILE ? 60 : (QS.view || 400) + 40)) continue; /* phones: only what is around the spawn (memory) */ const g = mergeStatic(L.items); const me = new THREE.Mesh(g, L.mat); for (const it of L.items) if (it.hk && HIDDEN.has(it.hk)) zeroRange(me, it.vo, it.vc); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; if (++n % 12 === 0) await new Promise(r => setTimeout(r, 0)); } lazyAt = [p.x, p.z]; }
   st(99, 'Préparation des effets'); try { await (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve(renderer.compile(scene, camera))); } catch (e) {} }
-function onWorldReady() { setTimeout(() => { try { placeAdBoards(); } catch (e) { console.warn('ads', e); } }, 2500); setTimeout(() => { const co = myCompany(); if (co && co.logo) applyLogo(co); }, 2000); // saved logo back on the billboards after a reload
+function onWorldReady() { setTimeout(() => { try { placeAdBoards(); placeWallAds(); logoNpcVans(); } catch (e) { console.warn('ads', e); } }, 2500); setTimeout(() => { const co = myCompany(); if (co && co.logo) applyLogo(co); }, 2000); // saved logo back on the billboards after a reload
   prof('ready'); if (REC) { const all = Object.keys(INDEX || {}); const used = all.filter(n => REC.has(n) || /^(Character_|Characters_1_Animations|PoliceMan)/.test(n)); console.log('RECN ' + used.length + ' / ' + all.length); for (let i = 0; i < used.length; i += 80) console.log('RECL ' + used.slice(i, i + 80).join(' ')); window.RECLIST = used; } WORLD_READY = true; loadProgress(100, 'Ville prête'); const ld = document.getElementById('ld'); if (ld) setTimeout(() => ld.classList.add('done'), 800);
   if (CHAR && CHAR.model) setPlayerModel(skinned[CHAR.model] ? CHAR.model : (Object.keys(skinned).find(n => n.startsWith(CHAR.model.split('_').slice(0, 3).join('_') + '_')) || CHAR.model), CHAR.colors); // saved style not here yet: same body/outfit family until the second pack arrives
   READY_ALL = SHOT && !Q.get('preload') ? Promise.resolve() : preloadAll(); prof('preload-start'); READY_ALL.then(() => { prof('preload-done'); console.log('PRELOADMEM ' + (lazyMem / 1e6).toFixed(2) + 'M verts ~' + (lazyMem * 32 / 1e6).toFixed(0) + 'MB'); console.log('PRELOAD built=' + LAZY.filter(L => L.me).length + '/' + LAZY.length + ' skinned=' + Object.keys(skinned).length + ' ap=' + AP_STATE); }); READY_ALL.then(() => { READY_ALL.done = true; });
@@ -3449,7 +3449,7 @@ function hourStr() { const m = Math.floor(GT.min) % 1440; return String(Math.flo
 function phase(h) { return h < 5 ? 'Nuit' : h < 7.5 ? 'Aube' : h < 18.5 ? 'Jour' : h < 21 ? 'Coucher de soleil' : 'Nuit'; }
 let lampT = 0;
 function updateDayNight(dt) {
-  GT.min += dt * 1440 / DAY_SEC; if (GT.min >= 1440) { GT.min -= 1440; GT.day++; }
+  GT.min += dt * 1440 / DAY_SEC; if (GT.min >= 1440) { GT.min -= 1440; GT.day++; } if (game.on) bizDaily();
   const h = GT.min / 60, k = lerpKey(h);
   const indoor = !!inside;
   // sun path: rises at 6:00 in the east, sets at 20:00 in the west
@@ -3961,6 +3961,13 @@ const SHOP_NAMES = { resto: ['Chez Marcel', 'Pizza Bella', 'Le Bistrot du Coin',
   emploi: ['Job Direct', 'Intérim Plus', 'Travail Express'], meubles: ['Maison & Déco', 'Bois Joli', 'MeubleCity'], concession: ['Auto Prestige', 'Garage Moderne', 'CityCars'], hotel: ['Hôtel du Centre', 'Grand Hôtel Lumière', 'Hôtel Bellevue'],
   bureaux: ['Tour Horizon', 'Centre d’Affaires Delta', 'Espace Pro'], police: ['Commissariat central', 'Commissariat de quartier'], mairie: ['Hôtel de ville'], pub: ['Affichage Plus', 'PubCity'], jouets: ['FitZone', 'Gym Club', 'Sport Énergie'], station: ['Station Rapido', 'Carbu’Express'] };
 function shopName(d) { const k = d.service || d.type, L2 = SHOP_NAMES[k]; if (!L2) return null; if (!d.sname) { const same = doors.filter(x => (x.service || x.type) === k && !x.unit); d.sname = L2[same.indexOf(d) % L2.length] + (same.indexOf(d) >= L2.length ? ' ' + (Math.floor(same.indexOf(d) / L2.length) + 1) : ''); } return d.sname; }
+const NPC_SECTORS = { agro: ['NutriVal', 'Saveurs d’Ici', 'AgroLéa'], scierie: ['Bois Royal', 'ScieNord', 'ForêtPro'], mobilier: ['Bois Joli', 'Atelier Moderne', 'DécoMaison'], metal: ['MétalPro', 'Acier Franc', 'FerUni'],
+  construction: ['BétonMax', 'BâtiSud', 'Pierre & Ciment'], chimie: ['ChimiA', 'Labo Vert', 'PolyCité'], electronique: ['Électra', 'NovaTech', 'CircuitPlus'], automobile: ['Autoria', 'Moteurs Cartoon', 'VéloceMotors'],
+  ferme: ['Ferme du Vallon', 'Les Champs Dorés', 'Verdure & Co'], general: ['Groupe Cartoon Industries'] };
+const SECTOR_ICON = { agro: 'Burger', scierie: 'Leaf', mobilier: 'Blue_House', metal: 'Hammer', construction: 'Box', chimie: 'Lighting', electronique: 'Lighting', automobile: 'Star', ferme: 'Leaf', general: 'Planet' };
+const SECTOR_SLOGAN = { agro: 'Le goût de chez nous', scierie: 'Du bois de qualité', mobilier: 'Des meubles qui durent', metal: 'L’acier qui tient parole', construction: 'On bâtit votre ville', chimie: 'La chimie utile', electronique: 'L’énergie de demain', automobile: 'Votre route, notre passion', ferme: 'Le frais, tout simplement', general: 'Partout dans la ville' };
+const BIG_COMPANIES = []; function bigCompanies() { if (BIG_COMPANIES.length) return BIG_COMPANIES; { const shapes = ['cercle', 'carre', 'blason', 'hexagone', 'losange']; let k = 0; for (const [sec, names] of Object.entries(NPC_SECTORS)) names.forEach((n, i) => { const c1 = LOGO_COL_ALL[(k * 5 + 2) % LOGO_COL_ALL.length], c2 = ['#ffffff', '#f1c40f', '#1d2740'][i];
+  BIG_COMPANIES.push({ name: n, sector: sec, slogan: SECTOR_SLOGAN[sec], logo: { shape: shapes[k % 5], bg: c1, fg: c2 === c1 ? '#ffffff' : c2, txt: n.split(/[\s&’-]+/).filter(w => w.length > 1).map(w => w[0]).join('').slice(0, 2).toUpperCase(), icon: i === 1 ? SECTOR_ICON[sec] : '', parts: i === 2 ? [{ t: 'anneau', x: 0.5, y: 0.5, s: 0.82, c: c2 }] : [] } }); k++; }); } return BIG_COMPANIES; }
 const NPC_COMPANIES = [
   { name: 'Rapido Transports', slogan: 'Livré avant même d’avoir commandé', logo: { shape: 'cercle', bg: '#c0392b', fg: '#ffffff', txt: 'RT', icon: '', parts: [{ t: 'barre', x: 0.5, y: 0.72, s: 0.5, c: '#ffffff' }] } },
   { name: 'Verdure & Co', slogan: 'Le frais, tout simplement', logo: { shape: 'hexagone', bg: '#27ae60', fg: '#ffffff', txt: 'V&C', icon: 'Leaf', parts: [] } },
@@ -3981,13 +3988,26 @@ function factoryRows(i) { const s = facSpots()[i], mine = myFactory() && L.fac.i
   if (mine) return [{ sep: 'Ton usine (' + (L.fac.mode === 'buy' ? 'propriétaire' : 'locataire') + ')' }];
   if (myFactory()) return [{ sep: 'Usine à vendre · tu en as déjà une' }];
   return [{ sep: 'Usine à vendre ou à louer' + (co ? '' : ' · crée d’abord ton entreprise à la mairie') }, { t: 'Acheter — ' + price.toLocaleString('fr-FR') + ' $', dis: !co, fn: () => factoryDeal(i, 'buy') }, { t: 'Louer — ' + FAC_RENT(price) + ' $ / mois', dis: !co, fn: () => factoryDeal(i, 'rent') }]; }
+const BIZ_TYPES = { resto: [90000, 900], epicerie: [70000, 700], jouets: [80000, 800], cafe: [85000, 850], pharmacie: [95000, 950], supermarche: [140000, 1400], meubles: [120000, 1200], bureaux: [180000, 1800], banque: [250000, 2500], assurance: [150000, 1500], immobilier: [150000, 1500], emploi: [130000, 1300], concession: [200000, 2000], hotel: [300000, 3000], pub: [160000, 1600] }; // [buy $, rent $ / day] provisional
+const bizKey = (d) => d.service || d.type;
+function bizPrice(d) { const b = BIZ_TYPES[bizKey(d)]; return b ? { buy: b[0], rent: b[1] } : null; }
+function bizRows(d) { const p = bizPrice(d), own = (L.biz || {})[d.id], nm = shopName(d) || bizKey(d);
+  if (!p || d.service === 'mairie' || d.service === 'police') return [];
+  if (own) return [{ sep: '🏢 ' + nm + ' : ' + (own.mode === 'buy' ? 'à toi · loyer commercial reçu ' + p.rent + ' $ / jour' : 'loué ' + p.rent + ' $ / jour') }, { t: own.mode === 'buy' ? 'Revendre (' + Math.round(p.buy * 0.8).toLocaleString('fr-FR') + ' $)' : 'Résilier la location', fn: () => { if (own.mode === 'buy') L.bank += Math.round(p.buy * 0.8); delete L.biz[d.id]; banner('Bien libéré', 1400); }, keep: false }];
+  return [{ t: '🏷️ Acheter ' + nm + ' — ' + p.buy.toLocaleString('fr-FR') + ' $ (loyer reçu ' + p.rent + ' $ / jour)', dis: L.bank + M.money < p.buy, fn: () => { if (!payMoney(p.buy)) return; (L.biz = L.biz || {})[d.id] = { mode: 'buy', day: GT.day }; phoneNotify('🏢 Immobilier', nm + ' acheté'); }, keep: false },
+    { t: '🔑 Louer ' + nm + ' — ' + p.rent + ' $ / jour', fn: () => { if (!payMoney(p.rent)) return; (L.biz = L.biz || {})[d.id] = { mode: 'rent', day: GT.day }; phoneNotify('🏢 Immobilier', nm + ' loué'); }, keep: false }]; }
+// once a game day: commercial rents received / paid, factory rent paid
+function bizDaily() { if (L.bizDay === GT.day) return; const first = L.bizDay == null; L.bizDay = GT.day; if (first) return; let inc = 0, out = 0;
+  for (const [id, b] of Object.entries(L.biz || {})) { const d = doors[id], p = d && bizPrice(d); if (!p) continue; if (b.mode === 'buy') inc += p.rent; else out += p.rent; }
+  const f = myFactory(); if (f && f.mode === 'rent') { const co = myCompany(); if (co) out += Math.round(FAC_RENT(ECO.FACTORY_PRICE[co.factory]) / 30); }
+  if (inc) { moneyTag('Loyers commerciaux'); L.bank += inc; } if (out) { moneyTag('Loyers à payer'); L.bank -= out; } if (inc || out) phoneNotify('🏢 Immobilier', (inc ? '+' + inc + ' $ de loyers reçus ' : '') + (out ? '−' + out + ' $ de loyers payés' : '')); }
 function serviceMenu(d) {
   const kind = d.service;
   const enterRow = !inside ? [{ t: '🚪 Entrer dans le bâtiment', fn: () => { closeMenu(); enterDoor(d); }, keep: false }] : [];
   const openMenu = (T, rows, sub) => window._openMenu(T, [...rows], sub);
   const buy = (ids) => ids.map(id => ({ img: id, t: ITEMS[id].n + ' — ' + ITEMS[id].p + ' $', fn: () => { if (payMoney(ITEMS[id].p)) { give(id); banner('Acheté : ' + ITEMS[id].n, 900); } } }));
   menu(() => {
-    const T = SERVICES[kind].label + (shopName(d) ? ' · ' + shopName(d) : '');
+    const T = SERVICES[kind].label + (shopName(d) ? ' · ' + shopName(d) : '') + ((L.biz || {})[d.id] ? ' · ' + ((L.biz[d.id].mode === 'buy') ? 'ton bien' : 'loué par toi') : '');
     if (kind === 'banque') {
       const r = [{ sep: 'Compte : ' + L.bank + ' $ · Liquide : ' + M.money + ' $' }];
       for (const v of [20, 100, 500]) r.push({ t: 'Déposer ' + v + ' $', dis: M.money < v, fn: () => { M.money -= v; L.bank += v; updateMissionHud(); } });
@@ -4012,13 +4032,16 @@ function serviceMenu(d) {
       for (let m = 0; m < 4; m++) r.push({ t: 'Modèle ' + (m + 1) + ' · ' + AD_MODELS[m], fn: () => { L.adPick = m; menu(() => serviceMenu(d)); } });
       if (L.adPick != null) for (const [days, price] of AD_PRICES) r.push({ t: '📣 Modèle ' + (L.adPick + 1) + ' pendant ' + days + ' jour' + (days > 1 ? 's' : '') + ' — ' + price + ' $', fn: () => { if (!payMoney(price)) return; L.ads = (L.ads || []).filter(a => a.until > now); L.ads.push({ model: L.adPick, until: now + days * 1440 }); L.adPick = null; adsRefresh(true); banner('📣 Publicité en ligne sur les panneaux', 1800); phoneNotify('📣 Publicité', days + ' j de campagne : +' + price + ' $ payés'); }, keep: false });
       return openMenu(T, r, 'Les panneaux font défiler les publicités des entreprises de la ville et la tienne.'); }
+    const here = inside && inside.door ? { x: inside.door.x, z: inside.door.z } : player.pos; // distances from the agency itself, not from the interior
     if (kind === 'immobilier') {
-      const blds = doors.filter(x => x.type === 'appart' && !x.unit && !x.service).map(x => ({ x, d: Math.hypot(x.x - player.pos.x, x.z - player.pos.z) })).sort((a, b) => a.d - b.d).slice(0, 6);
+      const blds = doors.filter(x => x.type === 'appart' && !x.unit && !x.service).map(x => ({ x, d: Math.hypot(x.x - here.x, x.z - here.z) })).sort((a, b) => a.d - b.d).slice(0, 6);
       const r = [{ sep: '📂 Mes biens : ' + (L.props.length ? L.props.map(p => doors[p.uid].label + ' (' + MODE_LABEL[p.mode] + ')').join(', ') : 'aucun') }];
       for (const { x, d } of blds) { const free = unitsOf(x).filter(u => !u.npc && !propOf(u.id)); const min = free.length ? Math.min(...free.map(u => unitPrice(u, false))) : 0;
         r.push({ t: '🏢 Immeuble à ' + Math.round(d) + ' m — ' + free.length + ' appartement(s) libre(s)' + (free.length ? ' · dès ' + min + ' $' : '') + ' — GPS', fn: () => { L.gps = new THREE.Vector3(x.x, 0, x.z); L.gpsLabel = 'Immeuble'; } }); }
-      r.push({ sep: '🏭 Usines à vendre ou à louer' }); facSpots().forEach((s, i) => { const dd = Math.round(Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z)); const fr = factoryRows(i); r.push({ sep: 'Usine à ' + dd + ' m' }); for (const x of fr) if (!x.sep) r.push(x); r.push({ t: 'GPS vers cette usine', fn: () => { L.gps = s.pos.clone(); L.gpsLabel = 'Usine'; } }); });
-      r.push({ sep: '📦 Entrepôts' }); for (const w of (WH.list || []).slice(0, 6)) r.push({ t: ECO.WAREHOUSE[w.size].n + ' à ' + Math.round(Math.hypot(w.d.x - player.pos.x, w.d.z - player.pos.z)) + ' m — acheter / louer sur place · GPS', fn: () => { L.gps = new THREE.Vector3(w.d.x, 0, w.d.z); L.gpsLabel = 'Entrepôt'; } });
+      r.push({ sep: '🏪 Commerces et bureaux (achat = tu reçois le loyer · location = tu le paies)' }); { const shops = doors.filter(x => !x.unit && bizPrice(x) && x.service !== 'mairie' && x.service !== 'police').map(x => ({ x, dd: Math.hypot(x.x - here.x, x.z - here.z) })).sort((a, b) => a.dd - b.dd).slice(0, 8);
+        for (const { x, dd } of shops) { r.push({ sep: (shopName(x) || bizKey(x)) + ' · ' + Math.round(dd) + ' m' }); for (const row of bizRows(x)) if (!row.sep) r.push(row); } }
+      r.push({ sep: '🏭 Usines à vendre ou à louer' }); facSpots().forEach((s, i) => { const dd = Math.round(Math.hypot(s.pos.x - here.x, s.pos.z - here.z)); const fr = factoryRows(i); r.push({ sep: 'Usine à ' + dd + ' m' }); for (const x of fr) if (!x.sep) r.push(x); r.push({ t: 'GPS vers cette usine', fn: () => { L.gps = s.pos.clone(); L.gpsLabel = 'Usine'; } }); });
+      r.push({ sep: '📦 Entrepôts' }); for (const w of (WH.list || []).slice(0, 6)) r.push({ t: ECO.WAREHOUSE[w.size].n + ' à ' + Math.round(Math.hypot(w.d.x - here.x, w.d.z - here.z)) + ' m — acheter / louer sur place · GPS', fn: () => { L.gps = new THREE.Vector3(w.d.x, 0, w.d.z); L.gpsLabel = 'Entrepôt'; } });
       return openMenu(T, r, 'Appartements, usines et entrepôts. Max 2 résidences ; les autres biens peuvent être mis en location (investissement).');
     }
     if (kind === 'mairie') return openMenu(T, [
@@ -4327,7 +4350,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) {
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0 })) })), fines: L.fines, permis: L.permis, x2: { fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0 })) })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush(!!quiet === false);
 }
 function loadGame() {
@@ -4489,7 +4512,7 @@ function shell(W, D, floor, wall, doorI) {
   r.exitMk = mk;
 }
 function roomNPC(x, z, clip = 'Idle_A-loop', face = 0) {
-  const names = Object.keys(skinned);
+  const names = Object.keys(skinned).filter(n => curRoom && curRoom.door && curRoom.door.service === 'police' ? true : !/^(PoliceMan|Mayor|Character_Z_)/.test(n)); // no police uniform behind a civil counter
   const ch = makeChar(names[Math.floor(rnd() * names.length)]);
   ch.o.position.set(curRoom.ox + x, 0, curRoom.oz + z); ch.o.rotation.y = face; play(ch, clip);
   curRoom.npcs.push(ch);
@@ -5458,6 +5481,7 @@ function destPos(o) {
 const tripMinutes = (o) => Math.max(10, Math.round(destPos(o).distanceTo(factoryPos()) / 25)); // trajet aller en minutes de jeu (camion ~10 m/s)
 let coTruck = null, delivMk = null;
 // ---- company logo: drawn from a shape, two colours, initials and one icon of the user's icon pack; shown on the company truck and on city billboards
+const LOGO_COL_ALL = ['#c0392b', '#e67e22', '#27ae60', '#16a085', '#2980b9', '#8e44ad', '#e84393', '#1d2740', '#6d4c41', '#00897b', '#d81b60', '#3949ab'];
 const LOGO_COL = ['#1d2740', '#ffffff', '#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#16a085', '#2980b9', '#8e44ad', '#e84393', '#111111', '#7f8c8d'];
 const LOGO_ICONS = ['Star', 'Heart', 'Leaf', 'Lighting', 'Hammer', 'Box', 'Planet', 'Pizza', 'Burger', 'Cart', 'Blue_House', 'Cloud'];
 const LOGO_IMG = {};
@@ -5501,7 +5525,7 @@ function adCanvas(co, model) { const W = 512, H = 256, cv = document.createEleme
   else { for (let y = -20; y < H; y += 70) for (let x = (y / 70 % 2) * 35 - 20; x < W; x += 70) { g.globalAlpha = 0.18; g.drawImage(lc, x, y, 50, 50); } g.globalAlpha = 1; g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(40, 70, W - 80, 116); txt(co.name, W / 2, 112, 44, bg, 'center'); txt(slogan, W / 2, 160, 22, '#333', 'center'); }
   g.strokeStyle = bg; g.lineWidth = 8; g.strokeRect(4, 4, W - 8, H - 8); return cv; }
 const ADS = { tex: [], boards: [], i: 0, t: null };
-function adsList() { const now = gameNow(), co = myCompany(), out = []; for (const a of (L.ads || [])) if (a.until > now && co) out.push({ co, model: a.model }); for (const [k, c] of NPC_COMPANIES.entries()) out.push({ co: c, model: k % 4 }); return out; }
+function adsList() { const now = gameNow(), co = myCompany(), out = []; for (const a of (L.ads || [])) if (a.until > now && co) out.push({ co, model: a.model }); for (const [k, c] of NPC_COMPANIES.concat(bigCompanies()).entries()) out.push({ co: c, model: k % 4 }); return out; }
 // the poster face of each billboard model is found by casting rays at it (no guessing from the bounding box)
 const BOARD_FACE = {};
 function boardFace(name) { if (BOARD_FACE[name] !== undefined) return BOARD_FACE[name]; const o = makeObject(name); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), h = b.max.y - b.min.y, y = b.min.y + h * 0.7, rc = new THREE.Raycaster(), hit = (from, dir) => { rc.set(from, dir); const r = rc.intersectObject(o, true)[0]; return r ? r.point : null; };
@@ -5519,6 +5543,21 @@ function placeAdBoards() { if (ADS.boards.length) return; const all = PUTLOG.fil
     scene.add(g); ADS.boards.push(g); });
   adsRefresh(true); if (!ADS.t) ADS.t = setInterval(() => adsRefresh(false), 8000); }
 function adsRefresh(now) { if (!ADS.tex.length) return; const L2 = adsList(); if (!L2.length) return; if (!now) ADS.i++; ADS.tex.forEach((tx, k) => { const a = L2[(ADS.i + k * 3) % L2.length], mine = L2[0] && L2[0].co === myCompany() && (L.ads || []).length; tx.image = adCanvas((k === 0 && mine ? L2[0] : a).co, (k === 0 && mine ? L2[0] : a).model); tx.needsUpdate = true; }); }
+// logo of any company on any vehicle of the pack (both flanks of the load area, proportioned to the vehicle)
+const CO_TEX = new Map();
+function coTex(co) { if (!CO_TEX.has(co)) { const tx = new THREE.CanvasTexture(logoCanvas(co.logo || defaultLogo(co))); tx.colorSpace = THREE.SRGBColorSpace; CO_TEX.set(co, tx); } return CO_TEX.get(co); }
+function vehicleLogo(o, co) { if (o.userData.logo) return; o.updateMatrixWorld(true); const inv = o.matrixWorld.clone().invert(), b = new THREE.Box3().setFromObject(o).applyMatrix4(inv), w = b.max.x - b.min.x, d = b.max.z - b.min.z, h = b.max.y - b.min.y, along = d > w, L0 = Math.max(d, w), s = Math.min(h * 0.36, L0 * 0.22);
+  const mat = new THREE.MeshBasicMaterial({ map: coTex(co), transparent: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+  for (const sd of [-1, 1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), mat); if (along) { m.position.set(sd > 0 ? b.max.x + 0.02 : b.min.x - 0.02, b.min.y + h * 0.55, (b.min.z + b.max.z) / 2 + L0 * 0.12); m.rotation.y = sd * Math.PI / 2; } else { m.position.set((b.min.x + b.max.x) / 2 + L0 * 0.12, b.min.y + h * 0.55, sd > 0 ? b.max.z + 0.02 : b.min.z - 0.02); m.rotation.y = sd > 0 ? 0 : Math.PI; } o.add(m); }
+  o.userData.logo = true; }
+function logoNpcVans() { const C = NPC_COMPANIES.concat(bigCompanies()); NPC_VANS.forEach((o, i) => vehicleLogo(o, C[i % C.length])); return NPC_VANS.length; }
+// building walls: large posters high on the street facade of tall buildings, showing the same rotating ads as the billboards
+const WALL_ADS = [];
+function placeWallAds() { if (WALL_ADS.length || !ADS.tex.length) return; const tall = doors.filter(d => !d.unit && d.bld && d.bld.h >= 16 && d.bld.p && Math.abs(d.x) < HALF && Math.abs(d.z) < HALF);
+  const pickd = tall.filter((_, i) => i % Math.max(1, Math.floor(tall.length / 16)) === 0).slice(0, 16);
+  pickd.forEach((d, i) => { const P = d.bld.p, wid = (d.out[0] ? P.z1 - P.z0 : P.x1 - P.x0), w = Math.min(8, wid * 0.7), h = w / 2, y = SW + Math.min(d.bld.h - h / 2 - 1.5, Math.max(h / 2 + 6, d.bld.h * 0.6));
+    const fx = d.out[0] ? (d.out[0] > 0 ? P.x1 : P.x0) : (P.x0 + P.x1) / 2, fz = d.out[1] ? (d.out[1] > 0 ? P.z1 : P.z0) : (P.z0 + P.z1) / 2;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: ADS.tex[(i + 1) % ADS.tex.length], polygonOffset: true, polygonOffsetFactor: -4 })); m.position.set(fx + d.out[0] * 0.12, y, fz + d.out[1] * 0.12); m.rotation.y = Math.atan2(d.out[0], d.out[1]); scene.add(m); WALL_ADS.push(m); }); return WALL_ADS.length; }
 function companyTruck() {
   if (coTruck && coTruck.obj.parent) return coTruck;
   const f = factoryPos(), o = new THREE.Group(); o.position.set(f.x + 4, SW + 0.24, f.z + 2); scene.add(o);
@@ -5966,7 +6005,7 @@ function updateWheels(dt) {
 const actors = [];
 function roomActor(points, room = curRoom) {
   const names = Object.keys(skinned); if (!names.length || points.length < 2) return;
-  const ch = makeChar(pick(names)); const a = { ch, room, points, i: Math.floor(rnd() * points.length), state: 'do', t: rr(2, 8) };
+  const ch = makeChar(pick(names.filter(m => (room && room.door && room.door.service === 'police') || !/^(PoliceMan|Mayor)/.test(m)))); const a = { ch, room, points, i: Math.floor(rnd() * points.length), state: 'do', t: rr(2, 8) };
   const p = points[a.i]; ch.o.position.set(room.ox + p.x, 0, room.oz + p.z); ch.o.rotation.y = p.face; play(ch, p.clip || 'Idle_A-loop');
   room.group.add(ch.o); room.npcs.push(ch); actors.push(a);
 }
@@ -7120,12 +7159,20 @@ const APP = {
     const bar = pel('input', 'psearch'); bar.placeholder = 'Rechercher dans Cartoon City…'; bar.value = PH.web || ''; s.append(bar);
     const out = pel('div'); s.append(out);
     const run = () => { PH.web = bar.value; out.innerHTML = ''; const q = bar.value.toLowerCase().trim(); if (!q) { out.append(pel('p', 'pt dim', 'Ex. : banque, pizza, hôpital, garage, métier, appartement')); return; }
-      const res = destinations().filter(([n]) => n.toLowerCase().includes(q));
+      const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), nq = norm(q), hit = (...ss) => ss.some(s => norm(s).includes(nq));
+      const res = destinations().filter(([n]) => hit(n));
+      for (const d of doors) { if (d.unit) continue; const nm = shopName(d), lab = d.service ? SERVICES[d.service].label : d.type === 'resto' ? 'Restaurant' : d.type === 'epicerie' ? 'Épicerie' : d.type === 'jouets' ? 'Salle de sport' : d.type === 'appart' ? 'Immeuble appartements' : '';
+        if (lab && hit(nm, lab, d.service, d.type)) res.push([(nm ? nm + ' · ' : '') + lab.replace(/^\S+\s/, ''), d.x, d.z]); }
+      for (const c of NPC_COMPANIES.concat(bigCompanies())) if (hit(c.name, c.sector, c.slogan)) { const f = jobSpots.find(s => s.kind === 'factory'); if (f) res.push(['🏭 ' + c.name + ' — ' + c.slogan, f.pos.x, f.pos.z]); }
+      for (const s of jobSpots) if (hit(s.def && s.def.label, s.kind)) res.push([(s.def && s.def.label) || s.kind, s.pos.x, s.pos.z]);
+      for (const [id, it] of Object.entries(ITEMS)) if (hit(it.n, id)) { const d = doors.filter(x => x.service === 'supermarche' || x.service === 'pharmacie' || x.type === 'epicerie').sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z))[0]; if (d) res.push(['🛒 ' + it.n + ' · ' + (shopName(d) || 'magasin'), d.x, d.z]); }
+      for (const w of (WH.list || [])) if (hit('entrepot', 'stockage', ECO.WAREHOUSE[w.size].n)) res.push(['📦 ' + ECO.WAREHOUSE[w.size].n, w.d.x, w.d.z]);
+      { const seen = new Set(); for (let i = res.length - 1; i >= 0; i--) { const k = res[i][0] + Math.round(res[i][1]) + Math.round(res[i][2]); if (seen.has(k)) res.splice(i, 1); else seen.add(k); } res.sort((a, b) => pdist(a[1], a[2]) - pdist(b[1], b[2])); }
       if (/resto|pizza|manger|faim/.test(q)) res.push(...doors.filter(d => d.type === 'resto').slice(0, 3).map(d => ['🍕 Restaurant n°' + d.id, d.x, d.z]));
       if (/appart|logement|immeuble|louer/.test(q)) res.push(...doors.filter(d => d.type === 'appart').sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z)).slice(0, 3).map(d => ['🏢 Immeuble (accueil)', d.x, d.z]));
       if (/m[ée]tier|job|travail|emploi/.test(q)) for (const [k, j] of Object.entries(JOBS)) { const sp = jobSpots.find(x => x.def.job === k); if (sp) res.push([j.icon + ' ' + j.label, sp.pos.x, sp.pos.z]); }
       if (!res.length) out.append(pel('p', 'pt dim', 'Aucun résultat'));
-      for (const [n, x, z] of res.slice(0, 8)) { const b = pel('button', 'pr', n + ' · ' + Math.round(pdist(x, z)) + ' m'); b.onclick = () => { gpsSet(x, z, n); }; out.append(b); } };
+      for (const [n, x, z] of res.slice(0, 15)) { const b = pel('button', 'pr', n + ' · ' + Math.round(pdist(x, z)) + ' m'); b.onclick = () => { gpsSet(x, z, n); }; out.append(b); } };
     bar.oninput = run; bar.onkeydown = (e) => e.stopPropagation(); run(); setTimeout(() => bar.focus(), 50);
   },
 };
@@ -7874,6 +7921,10 @@ function start() {
       } else if (auto === 'logo') { game.on = true; window.PENDING = (async () => { let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Rapido Transports', 'scierie'); co = myCompany(); } co.logo = { shape: Q.get('s') || 'blason', bg: '#1d2740', fg: '#ffffff', txt: Q.get('parts') ? '' : 'RT', icon: Q.get('parts') ? '' : 'Star', parts: Q.get('parts') ? [{ t: 'anneau', x: 0.5, y: 0.5, s: 0.7, r: 0, c: '#f1c40f' }, { t: 'triangle', x: 0.5, y: 0.47, s: 0.35, r: 0, c: '#e74c3c' }, { t: 'barre', x: 0.5, y: 0.7, s: 0.4, r: 0, c: '#ffffff' }, { t: 'etoile', x: 0.5, y: 0.47, s: 0.12, r: 0, c: '#ffffff' }] : [] }; FAC.lsel = 1; logoCanvas(co.logo); await new Promise(r => setTimeout(r, 800)); applyLogo(co); const tr = companyTruck(); await loadVeh('Truck_030'); await new Promise(r => setTimeout(r, 1500)); const p = tr.obj.position; player.pos.set(p.x + 6, 0, p.z + 6); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); camera.position.set(p.x + +(Q.get('cx') || 12), 5, p.z + +(Q.get('cz') || 0)); controls.target.set(p.x, 1.6, p.z); controls.update(); if (Q.get('board')) { const g = LOGO_MESHES[+Q.get('board')], bp = g.position; player.pos.set(bp.x + 6, 0, bp.z + 6); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } const a = g.rotation.y; camera.position.set(bp.x + 14, bp.y + 14, bp.z + 14); controls.target.set(bp.x, bp.y + 2, bp.z); console.log('BOARD at ' + bp.x.toFixed(0) + ',' + bp.y.toFixed(1) + ',' + bp.z.toFixed(0) + ' ' + PUTLOG.filter(p => /^Bilboard_2_/.test(p[0])).slice(0, 5).map(p => p[0] + '@' + (+p[2]).toFixed(1)).join(' ')); controls.update(); } if (Q.get('ui')) { FAC.tab = 'logo'; openFactory(); } console.log('LOGO boards=' + LOGO_MESHES.length + ' truck=' + !!tr.obj.userData.logo); })();
       } else if (auto === 'ads') { game.on = true; window.PENDING = (async () => { let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Rapido Transports', 'scierie'); co = myCompany(); co.logo = { shape: 'blason', bg: '#1d2740', fg: '#ffffff', txt: 'RT', icon: '', parts: [{ t: 'etoile', x: 0.5, y: 0.3, s: 0.2, c: '#f1c40f' }] }; } L.ads = [{ model: +(Q.get('m') || 0), until: gameNow() + 1440 }]; placeAdBoards(); const fs = Object.keys(BOARD_FACE).map(k => k + ':' + JSON.stringify(BOARD_FACE[k] && { a: BOARD_FACE[k].axis, h: +BOARD_FACE[k].h.toFixed(2), w: +BOARD_FACE[k].w.toFixed(2) })); console.log('ADS boards=' + ADS.boards.length + ' ' + fs.join(' ')); const g = ADS.boards[+(Q.get('b') || 0)], bp = g.position; player.pos.set(bp.x + 8, 0, bp.z + 8); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); const a = g.rotation.y + (BOARD_FACE[PUTLOG.find(p => Math.abs(p[1] - bp.x) < 0.01 && Math.abs(p[3] - bp.z) < 0.01)[0]].axis === 'x' ? Math.PI / 2 : 0); camera.position.set(bp.x + Math.sin(a) * 9, bp.y + 3, bp.z + Math.cos(a) * 9); controls.target.set(bp.x, bp.y + 2.5, bp.z); controls.update(); })();
       } else if (auto === 'bizflow') { game.on = true; window.PENDING = (async () => { const o = {}; L.bank = 20000; FAC.mairie = true; openFactory(); document.getElementById('ucoName').value = 'Bois Durable'; document.querySelector('[data-create="scierie"]').click(); const co = myCompany(); o.created = !!co; o.bank1 = L.bank; o.facBefore = !!myFactory(); o.tab = FAC.tab; closeFactory(); factoryDeal(1, 'rent'); o.facAfter = myFactory() && myFactory().mode; o.bank2 = L.bank; const pubD = doors.find(d => d.service === 'pub'); o.pubDoor = !!pubD; o.pubName = pubD && shopName(pubD); o.pubBld = pubD && pubD.bld && pubD.bld.nm; o.names = ['resto', 'pharmacie', 'cafe'].map(k => { const d = doors.find(x => (x.service || x.type) === k); return d && shopName(d); }); placeAdBoards(); L.ads = [{ model: 2, until: gameNow() + 1440 }]; adsRefresh(true); o.ads = adsList().length; o.boards = ADS.boards.length; console.log('BIZ ' + JSON.stringify(o)); })();
+      } else if (auto === 'biz2') { game.on = true; const o = {}; L.bank = 500000; const d = doors.find(x => x.type === 'resto' && !x.unit); const rows = bizRows(d); rows[0].fn(); o.bought = L.biz[d.id] && L.biz[d.id].mode; o.bank1 = L.bank; L.bizDay = GT.day - 1; const b0 = L.bank; bizDaily(); o.dailyIncome = L.bank - b0; o.companies = bigCompanies().length; o.sample = bigCompanies().filter((_, i) => i % 4 === 0).map(c => c.name + '/' + c.sector + '/' + c.logo.txt); const q = (s) => { const nq = s; return doors.filter(x => !x.unit && (shopName(x) || '').toLowerCase().includes(nq)).length; }; o.searchPizza = q('pizza'); o.ads = adsList().length; console.log('BIZ2 ' + JSON.stringify(o));
+      } else if (auto === 'walls') { game.on = true; window.PENDING = (async () => { placeAdBoards(); const nw = placeWallAds(), nv = logoNpcVans(); console.log('WALLS walls=' + nw + ' vans=' + nv); const which = Q.get('v'); let tx, tz, cx, cz, cy; if (which) { const o = NPC_VANS[+which]; tx = o.position.x; tz = o.position.z; for (const c of cars) if (c.obj === o) { c.speed = 0; c.v = 0; } cx = tx + 6; cz = tz + 6; cy = 3.5; } else { const m = WALL_ADS[+(Q.get('w') || 0)]; tx = m.position.x; tz = m.position.z; const n = new THREE.Vector3(0, 0, 1).applyQuaternion(m.quaternion); cx = tx + n.x * 30; cz = tz + n.z * 30; cy = m.position.y - 2; } player.pos.set(tx + 4, 0, tz + 4); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); camera.position.set(cx, cy, cz); controls.target.set(tx, which ? 1.5 : cy + 2, tz); controls.update(); })();
+      } else if (auto === 'menus') { game.on = true; window.PENDING = (async () => { const k = Q.get('k'); const d = doors.find(x => x.service === k); await enterDoor(d); for (let i = 0; i < 10; i++) { step(); cullCity(0.3); } if (Q.get('menu')) { L.bank = 400000; let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Rapido Transports', 'scierie'); co = myCompany(); co.logo = defaultLogo(co); } if (k === 'pub') L.adPick = 1; serviceMenu(d); } })();
+      } else if (auto === 'saveload') { game.on = true; window.PENDING = (async () => { L.bank = 500000; ECO.createCompany(ecoState().companies, playerId(), 'Bois Durable', 'scierie'); L.facMig = true; factoryDeal(2, 'buy'); const d = doors.find(x => x.type === 'resto' && !x.unit); bizRows(d)[1].fn(); L.ads = [{ model: 3, until: gameNow() + 2000 }]; myCompany().logo = { shape: 'carre', bg: '#27ae60', fg: '#fff', txt: 'BD', icon: '', parts: [{ t: 'rond', x: 0.5, y: 0.5, s: 0.3, c: '#f1c40f' }] }; saveGame(true); const keep = JSON.stringify({ fac: L.fac, biz: L.biz, ads: L.ads, logo: myCompany().logo }); L.fac = null; L.biz = {}; L.ads = []; ecoState().companies = {}; loadGame(); const after = JSON.stringify({ fac: L.fac, biz: L.biz, ads: L.ads, logo: myCompany() && myCompany().logo }); console.log('SAVELOAD same=' + (keep === after) + ' ' + after.slice(0, 200)); })();
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
