@@ -2028,9 +2028,9 @@ async function downloadAll() {
   go.disabled = true; bar.style.display = 'block'; try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
   let list = []; try { list = await (await fetch(BASE + 'assets.json?' + ASSET_V)).json(); } catch (e) { txt.textContent = '⚠️ Liste des fichiers introuvable (connexion ?)'; go.disabled = false; return; }
   let done = 0, bytes = 0, fails = 0; const t0 = performance.now();
-  const one = async (u) => { try { let r; if (u.endsWith('?V')) { r = await cachedFetch(BASE + u.replace('?V', '?' + ASSET_V)); } else r = await fetch(BASE + u); const b = await r.arrayBuffer(); bytes += b.byteLength; } catch (e) { fails++; } done++; fill.style.width = (done / list.length * 100).toFixed(1) + '%'; txt.textContent = '⬇️ ' + done + ' / ' + list.length + ' fichiers · ' + (bytes / 1e6).toFixed(0) + ' Mo'; const tg = document.getElementById('titleGo'); if (tg) tg.textContent = '⬇️ Téléchargement · ' + Math.round(done / list.length * 100) + ' %'; };
+  const one = async (u) => { try { let r; if (u.endsWith('?V')) { r = await cachedFetch(BASE + u.replace('?V', '?' + ASSET_V)); } else r = await fetch(BASE + u); const b = await r.arrayBuffer(); bytes += b.byteLength; } catch (e) { fails++; } done++; fill.style.width = (done / list.length * 100).toFixed(1) + '%'; txt.textContent = '⬇️ ' + done + ' / ' + list.length + ' fichiers · ' + (bytes / 1e6).toFixed(0) + ' Mo'; const tg = document.getElementById('titleGo'); if (tg) tg.textContent = 'Téléchargement ' + Math.round(done / list.length * 100) + ' %'; };
   const q = list.slice(); await Promise.all(Array.from({ length: 4 }, async () => { while (q.length) await one(q.shift()); }));
-  if (fails) { txt.textContent = '⚠️ ' + fails + ' fichiers non téléchargés : appuie de nouveau pour réessayer'; return; }
+  if (fails) { txt.textContent = 'Téléchargement incomplet : appuie de nouveau'; return; }
   try { localStorage.setItem(DL_KEY, '1'); } catch (e) {} txt.textContent = ''; bar.style.display = 'none';
 }
 function initDownloadUI() { const box = document.getElementById('dlBox'); if (!box || SHOT) return; let ok = false; try { ok = localStorage.getItem(DL_KEY) === '1'; } catch (e) {}
@@ -2900,9 +2900,9 @@ function initMenuEarly() {
   document.querySelectorAll('#start [data-tab]').forEach(b => b.onclick = () => { document.querySelectorAll('#start [data-tab]').forEach(q => q.classList.toggle('on', q === b)); document.querySelectorAll('#start .tab').forEach(t => t.style.display = t.id === b.dataset.tab ? 'block' : 'none'); });
   // title: ⬇️ Télécharger (first time, the whole game into the device) → ▶ Jouer → first time: account, then identity, body, style → 🚀 Lancer
   const tg = document.getElementById('titleGo'), dlDone = () => { try { return localStorage.getItem(DL_KEY) === '1'; } catch (e) { return false; } };
-  const setTitle = () => { const ok = dlDone(); tg.textContent = ok ? '▶ Jouer' : '⬇️ Télécharger le jeu'; document.getElementById('titleSub').textContent = ok ? '✅ Jeu installé sur cet appareil · fonctionne hors connexion' : 'Environ 115 Mo · une seule fois, ensuite tout reste sur ton appareil'; };
-  setTitle(); tg.onclick = async () => { if (!dlDone()) { tg.disabled = true; tg.textContent = '⬇️ Téléchargement…'; await downloadAll(); tg.disabled = false; setTitle(); return; } goFull(); showScr(CHAR ? 'scrMenu' : 'scrAcc'); };
-  if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) { const h = document.getElementById('iosHint'); if (h && !matchMedia('(display-mode: standalone)').matches) h.style.display = 'block'; }
+  const setTitle = () => { const ok = dlDone(); tg.textContent = ok ? 'Jouer' : 'Télécharger'; document.getElementById('titleSub').textContent = ''; };
+  setTitle(); tg.onclick = async () => { if (!dlDone()) { tg.disabled = true; tg.textContent = 'Téléchargement 0 %'; await downloadAll(); tg.disabled = false; setTitle(); return; } goFull(); showScr(CHAR ? 'scrMenu' : 'scrAcc'); };
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) { const h = document.getElementById('iosHint'); }
   document.getElementById('accNext').onclick = () => { if (CHAR) showScr('scrMenu'); else { DRAFT = { sex: 'h', colors: {} }; syncSex(); showScr('scrSex'); } }; // first time: straight to the character
   document.querySelectorAll('.sexb').forEach(b => b.onclick = () => { document.querySelectorAll('.sexb').forEach(q => q.classList.toggle('sel', q === b)); DRAFT.sex = b.dataset.sex; });
   document.querySelector('#scrMenu [data-go="scrSex"]').onclick = () => { DRAFT = JSON.parse(JSON.stringify(CHAR || {})); showScr('scrSex'); syncSex(); };
@@ -6228,10 +6228,10 @@ async function accountInit() {
   const go = async (signup) => {
     accountUI('…'); const fn = signup ? sb.auth.signUp.bind(sb.auth) : sb.auth.signInWithPassword.bind(sb.auth);
     const { data, error } = await fn({ email: em.value.trim(), password: pw.value });
-    if (error) return accountUI('⚠️ ' + error.message);
+    if (error) return accountUI(/Invalid login/i.test(error.message) ? 'E-mail ou mot de passe incorrect' : /already registered/i.test(error.message) ? 'Ce compte existe déjà : appuie sur Connexion' : /Password should/i.test(error.message) ? 'Mot de passe trop court (6 caractères minimum)' : /fetch|network|JSON/i.test(error.message) ? 'Serveur de comptes injoignable : vérifie ta connexion internet' : error.message);
     sbUser = data.user || (data.session && data.session.user) || null;
-    if (signup && !data.session) return accountUI('📧 Compte créé : confirme ton e-mail puis connecte-toi');
-    accountUI(); await cloudPull();
+    if (signup && !data.session) return accountUI('Compte créé : confirme ton e-mail (lien reçu), puis appuie sur Connexion');
+    accountUI(); await cloudPull(); if (document.getElementById('scrAcc').classList.contains('on')) document.getElementById('accNext').click(); // logged in: straight to the next step
   };
   document.getElementById('accIn').onclick = () => go(false);
   document.getElementById('accUp').onclick = () => go(true);
