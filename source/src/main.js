@@ -4895,11 +4895,13 @@ const MTYPES = [
   { id: 'race', title: 'Contre la montre', color: 0x3aa0ff },
   { id: 'taxi', title: 'Taxi', color: 0xffc21a },
   { id: 'coins', title: 'Collecte', color: 0x3cff8a },
+  { id: 'colis', title: 'Livraison de colis', color: 0xb07cff },
 ];
 function initMissions() {
   const spots = [
     [lineX(MAIN) + 10, lineX(MAIN) + 6], [blockC(5) - 22, blockC(8) + 2], [blockC(7) + 22, blockC(5)],
     [blockC(3) + 2, blockC(10) - 22], [blockC(9) - 22, blockC(4) + 4], [blockC(10) + 3, blockC(10) + 22],
+    [blockC(4) + 22, blockC(3) + 4], [blockC(11) - 22, blockC(7) + 2],
   ];
   spots.forEach(([x, z], i) => {
     const t = MTYPES[i % MTYPES.length];
@@ -4919,14 +4921,14 @@ function startMission(g) {
   const a = { type, title: g.t.title, giver: g, t: 0 };
   g.mk.visible = false;
   if (type === 'race') {
-    a.dest = sidewalkPoint(180, 380);
-    a.limit = Math.round(Math.hypot(a.dest.x - player.pos.x, a.dest.z - player.pos.z) / 5.2 + 15);
-    a.goal = 'Rejoins le point bleu'; a.reward = 150;
+    let dd = 0; for (let k = 0; k < 8 && dd < 120; k++) { a.dest = sidewalkPoint(140 + rr(0, 200), 260 + rr(0, 220)); dd = Math.hypot(a.dest.x - player.pos.x, a.dest.z - player.pos.z); }
+    a.limit = Math.round(dd / rr(4.8, 6) + 15);
+    a.goal = 'Rejoins le point bleu'; a.reward = Math.round(60 + dd * rr(0.35, 0.55)); // varies with the distance and the time given
     a.mk = makeMarker(0x3aa0ff); a.mk.position.copy(a.dest);
   } else if (type === 'taxi') {
     a.pick = sidewalkPoint(40, 160);
     a.dest = sidewalkPoint(200, 420, a.pick);
-    a.stage = 'pick'; a.limit = 150; a.reward = 300;
+    a.stage = 'pick'; a.limit = Math.round(rr(110, 190)); a.reward = Math.round(80 + Math.hypot(a.dest.x - a.pick.x, a.dest.z - a.pick.z) * rr(0.6, 0.95)); a.title = 'Taxi · ' + a.reward + ' $';
     a.goal = 'Prends une voiture (E) et va chercher le client';
     a.client = makeChar(pick(Object.keys(skinned)));
     a.client.o.position.copy(a.pick); play(a.client, 'Idle_B-loop');
@@ -4935,12 +4937,17 @@ function startMission(g) {
     a.coins = [];
     const coinGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.12, 20); coinGeo.rotateX(Math.PI / 2);
     const coinMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, metalness: 0.6, roughness: 0.3, emissive: 0x553300 });
-    for (let k = 0; k < 10; k++) {
-      const p = sidewalkPoint(20, 140);
+    a.n = 6 + Math.floor(rr(0, 11)); for (let k = 0; k < a.n; k++) {
+      const p = sidewalkPoint(20, 100 + a.n * 6);
       const c = new THREE.Mesh(coinGeo, coinMat); c.position.set(p.x, p.y + 1, p.z); c.castShadow = true; scene.add(c);
       a.coins.push(c);
     }
-    a.limit = 120; a.reward = 200; a.goal = 'Ramasse les 10 pièces';
+    a.limit = Math.round(40 + a.n * rr(7, 10)); a.reward = a.n * 15 + Math.round(rr(20, 80)); a.goal = 'Ramasse les ' + a.n + ' pièces';
+  } else if (type === 'colis') { // 1 to 4 parcels, each to its own address; paid per parcel by distance
+    a.stops = []; let from = player.pos.clone(); const n = 1 + Math.floor(rr(0, 4)); a.reward = 0;
+    for (let k = 0; k < n; k++) { const p = sidewalkPoint(60, 260, from); a.stops.push(p); a.reward += Math.round(25 + from.distanceTo(p) * rr(0.25, 0.4)); from = p; }
+    a.n = n; a.limit = Math.round(a.reward * 0.9 + 60); a.title = 'Livraison · ' + n + ' colis'; a.goal = 'Livre le colis 1 / ' + n;
+    a.mk = makeMarker(0xb07cff); a.mk.position.copy(a.stops[0]); a.dest = a.stops[0];
   }
   M.active = a;
   banner('Mission : ' + a.title); if (typeof phoneNotify === 'function') phoneNotify('🎯 Mission', a.title + ' — le GPS te guide');
@@ -4994,8 +5001,11 @@ function updateMissions(dt) {
         scene.remove(c); a.coins.splice(i, 1); M.money += 10;
       }
     }
-    a.goal = 'Ramasse les pièces : ' + (10 - a.coins.length) + ' / 10';
+    a.goal = 'Ramasse les pièces : ' + (a.n - a.coins.length) + ' / ' + a.n;
     if (!a.coins.length) return endMission(true);
+  } else if (a.type === 'colis') {
+    if (near(a.stops[0], 3.5) && !(player.inCar && Math.abs(player.inCar.speed) > 3)) { a.stops.shift(); banner('📦 Colis livré', 1000); if (!a.stops.length) return endMission(true); a.mk.position.copy(a.stops[0]); a.dest = a.stops[0]; a.t = Math.max(0, a.t - 20); }
+    a.goal = 'Livre le colis ' + (a.n - a.stops.length + 1) + ' / ' + a.n;
   }
   updateMissionHud();
 }
@@ -6947,7 +6957,8 @@ const APP = {
     const m = $('mission'); s.append(pel('p', 'pt', m && m.textContent ? m.textContent : 'Aucune mission active.'));
     if (J.job) s.append(pel('p', 'pt', JOBS[J.job].icon + ' Métier : ' + JOBS[J.job].label + (J.task ? '\n' + (J.task.goal || '') : '')));
     if (L.interim) { s.append(pel('p', 'pt', '👔 Offres d’intérim')); for (const r of offerRows()) s.append(r.sep ? pel('p', 'pt dim', r.sep) : prow(r.t, r.fn)); }
-    for (const g of M.givers) s.append(prow('📍 ' + g.t.title + ' — ' + Math.round(pdist(g.p.x, g.p.z)) + ' m', () => gpsSet(g.p.x, g.p.z, g.t.title)));
+    { const best = {}; for (const g of M.givers) { if (!g.mk.visible) continue; const d = pdist(g.p.x, g.p.z); if (!best[g.t.id] || d < best[g.t.id].d) best[g.t.id] = { g, d }; } // one line per mission type: the nearest one
+      for (const { g, d } of Object.values(best).sort((a, b) => a.d - b.d)) s.append(prow('📍 ' + g.t.title + ' — ' + Math.round(d) + ' m', () => gpsSet(g.p.x, g.p.z, g.t.title))); }
   },
   parking(s) {
     const st = L.street;
@@ -7730,6 +7741,7 @@ function start() {
       } else if (auto === 'assetlist') { window.PENDING = (async () => { await loadLateChars().catch(() => {}); await loadLateAirport().catch(() => {}); await loadInteriorPack(); for (const s of ['food', 'toys']) await loadFbxSet(s).catch(() => {}); for (const k of ['pharmacie', 'supermarche', 'resto', 'hotel']) { const d = doors.find(x => x.service === k || x.type === k); if (d) { await enterDoor(d).catch(() => {}); exitInterior(true); } }
           const U = [...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(location.origin)).map(u => u.slice(location.origin.length + 1)).filter(u => u && !/^(index\.html|city\.js|sw\.js)|\?shot|^$/.test(u.split('?')[0])))]; console.log('ASSETN ' + U.length); for (const u of U) console.log('ASSETU ' + u); })();
       } else if (auto === 'dltest') { window.PENDING = (async () => { document.getElementById('dlBox').style.display = 'block'; await downloadAll(); console.log('DLTEST ' + document.getElementById('dlTxt').textContent); })();
+      } else if (auto === 'mtest') { game.on = true; const out = []; for (const id of ['race', 'taxi', 'coins', 'colis']) for (let k = 0; k < 3; k++) { const g = M.givers.find(x => x.t.id === id); startMission(g); const A = M.active; out.push(id + ':' + A.reward + '$/' + A.limit + 's' + (A.n ? '/n' + A.n : '')); if (id === 'colis') { player.pos.copy(A.stops[0]); updateMissions(0.1); out.push('afterStop=' + (M.active ? M.active.stops.length : 'done')); } endMission(false); g.mk.visible = true; } console.log('MTEST ' + out.join(' ')); console.log('MTYPES ' + M.givers.map(g => g.t.id).join(','));
       } else if (auto === 'lineup') { const L = (Q.get('m') || '').split(','); let x = 0; const bx = 0, bz = 0, by = 400; for (const n of L) { const M = proto[n + '_A'] ? n + '_A' : n; if (!proto[M]) continue; const f = footprint(M, 0), w = f.maxx - f.minx; const o = makeObject(M); o.position.set(bx + x - f.minx, by, bz - f.minz); scene.add(o); const tg = textPlaque(n, '#1565c0', 2.2); tg.position.set(bx + x + w / 2, by + 0.7, bz + (f.maxz - f.minz) + 3); x += w + 4; } setFreeCam(true); camera.position.set(bx + x / 2, by + 12, bz + 30 + x * 0.35); controls.target.set(bx + x / 2, by + 5, bz); controls.update(); scene.fog = null;
       } else if (auto === 'facshot') { const F = jobSpots.filter(s => s.kind === 'factory'); const s = F[+(Q.get('i') || 1)]; console.log('FACS ' + F.map(s => s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)).join(' ')); setFreeCam(true); camera.position.set(s.pos.x + 45, 45, s.pos.z + 55); controls.target.set(s.pos.x, 8, s.pos.z - 20); controls.update();
       } else if (auto === 'depchk') { game.on = true; const o = []; for (const d of depots) { player.pos.set(d.pos.x, worldH(d.pos.x, d.pos.z), d.pos.z); collide(player.pos, 0.38); step(); o.push(d.name + ':' + (lifePrompt() || jobPrompt && jobPrompt() || '').slice(0, 40) + ':' + Math.hypot(player.pos.x - d.pos.x, player.pos.z - d.pos.z).toFixed(1)); } console.log('DEPCHK ' + o.join(' | ')); console.log('QUARRIES ' + WORLD.quarries.map(q => q.n + '@' + q.rect[0]).join(' '));
