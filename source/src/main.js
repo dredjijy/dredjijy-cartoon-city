@@ -4579,7 +4579,7 @@ function lifeAction() {
     if (inside.room.seats) { const s = inside.room.seats.find(s => near(s, 1.3)); if (s) { tableUI(s); return true; } }
     if (L.itask && inside.door.id === L.itask.door && inside.room.counter && near(inside.room.counter, 3)) { const o = L.itask; L.itask = null; o.done = true; L.gps = null; closeMenu(); work(o.sec, o.pay, o.label, true); return true; }
     if (near(roomSpot('bed'), 2.2)) { if (!home) { banner('Ce n’est pas chez toi', 1200); return true; } sleepNow(100); return true; }
-    if (near(roomSpot('bath'), 2.0)) { if (!home) { banner('Ce n’est pas chez toi', 1200); return true; } if (utilMigrate(), !L.eau) { banner('🚱 Pas d’eau : souscris un contrat d’eau (téléphone → Internet)', 1800); return true; } L.needs.hygiene = 100; if (L.sick && Math.random() < 0.3) L.sick = false; banner('🛁 Tu t’es lavé', 1200); return true; }
+    if (near(roomSpot('bath'), 2.0)) { if (!home) { banner('Ce n’est pas chez toi', 1200); return true; } if (!inside.room.hotel && (utilMigrate(), !L.eau)) { banner('🚱 Pas d’eau : souscris un contrat d’eau (téléphone → Internet)', 1800); return true; } L.needs.hygiene = 100; if (L.sick && Math.random() < 0.3) L.sick = false; banner(inside.room.hotel ? '🚿 Douche prise' : '🛁 Tu t’es lavé', 1200); return true; }
     if (near(roomSpot('chest'), 1.8) && home) { openChest(); return true; }
     if (near(roomSpot('kitchen'), 2.4)) { if (home && (utilMigrate(), !L.elec)) { banner('⚡ Pas d’électricité ni de gaz : souscris un contrat (téléphone → Internet)', 1800); return true; } openInventory(); return true; }
     if (inside.room.shelves) for (const s of inside.room.shelves) if (near(s, 1.6)) {
@@ -4718,7 +4718,7 @@ function lifePrompt() {
     if (inside.room.counter && near(inside.room.counter, 1.6)) return 'E : ' + (inside.door.service ? 'guichet · ' + SERVICES[inside.door.service].label : inside.door.type === 'resto' ? 'comptoir (à emporter · livreur)' : 'accueil');
     if (inside.room.seats && inside.room.seats.some(s => near(s, 1.3))) return 'E : s’asseoir et commander';
     if (near(roomSpot('bed'), 2.2)) return home ? 'E : dormir' : 'Lit (pas chez toi)';
-    if (near(roomSpot('bath'), 2.0)) return home ? 'E : se laver' : 'Baignoire (pas chez toi)';
+    if (near(roomSpot('bath'), 2.0)) return home ? (inside.room.hotel ? 'E : prendre une douche' : 'E : se laver') : (inside.room.hotel ? 'Salle de bain (chambre non réservée)' : 'Baignoire (pas chez toi)');
     if (near(roomSpot('chest')) && home) return 'E : ouvrir le coffre';
     if (near(roomSpot('kitchen'), 2.4)) return 'E : cuisiner (recettes)';
     if (inside.room.shelves) for (const s of inside.room.shelves) if (near(s, 1.6)) return 'E : prendre un produit sur l’étagère';
@@ -7236,7 +7236,7 @@ function buildHotelRoom() { // suite 12.5 x 10 m: bedroom (back left), hall with
   iface('I_RoomTable_01', 0.55, 7.5, 1, 0); iface('I_TV', 0.55, 7.5, 1, 0, topOf('I_RoomTable_01'), false);
   iface(pickExisting(['I_Sofa_06', 'I_Sofa_04']), 3.6, 7.5, -1, 0);
   PLANT('large', 12.0, 5.6); PLANT('medium', 0.6, 9.4);
-  curRoom.spots = { bed: new THREE.Vector3(curRoom.ox + 2.5, 0, curRoom.oz + 3.0) }; curRoom.hotel = true;
+  curRoom.spots = { bed: new THREE.Vector3(curRoom.ox + 2.5, 0, curRoom.oz + 3.0), bath: new THREE.Vector3(curRoom.ox + 11.2, 0, curRoom.oz + 2.8) }; curRoom.hotel = true; // bath: middle of the bathroom (shower, sink, toilet within reach)
 }
 const HOTEL_NIGHT = 45;
 function hotelMenu(door) { // hotel reception: nights only (no flats, no lease)
@@ -8896,6 +8896,7 @@ function start() {
           r = startTransfer(co, 'toFac', 'bois', 10); o.back = r.ok; GT.min += 200; ecoTick(); o.factoryAfter = co.stockRaw.bois || 0; o.whAfter = W.w.store.items.bois || 0; console.log('TRANSFER ' + JSON.stringify(o)); { const f1 = footprint('Building_Factory_4_A', 0), g1 = proto.GasTank_1_A && proto.GasTank_1_A.bb; console.log('FOOT fac ' + JSON.stringify(f1) + ' gas ' + (g1 ? [g1.min.x, g1.max.x, g1.min.z, g1.max.z].map(v => +v.toFixed(1)) : '') + ' F ' + F.cx + ',' + F.cz + ' bays ' + F.bays.map(b => b.x + ',' + b.z)); }
           YANIM.length = 0; yardTruck(F, 'in', 'V_Truck_030', 999); const a = YANIM[0]; for (let i = 0; i < +(Q.get('t') || 22); i++) { updateYardTrucks(0.1); updateGates(0.1); } setFreeCam(true); camera.position.set(F.cx + 25, 28, F.cz + 48); controls.target.set(F.cx + 3, 0, F.cz + 8); controls.update(); })();
       } else if (auto === 'menushot') { game.on = true; window.PENDING = (async () => { initWarehouses(); const m = Q.get('m'); if (m === 'warehouse') warehouseMenu(WH.list[0]); else if (m === 'depot') depotMenu(depots[0]); else if (m === 'comptoir') openMenu('📦 Comptoir général de stockage', comptoirRows()); else { const d = doors.find(d => d.service === m); serviceMenu(d); } })();
+      } else if (auto === 'hotelbath') { game.on = true; window.PENDING = (async () => { const d = hotelRoomDoor(doors.find(x => x.service === 'hotel')); L.hotel = { until: gameNow() + 600, door: d.id }; L.eau = false; L.needs.hygiene = 20; await enterDoor(d); const sp = inside.room.spots.bath; player.pos.set(sp.x, player.pos.y, sp.z); step(); const pr = lifePrompt(); const ok = lifeAction(); console.log('HOTELBATH ' + JSON.stringify({ prompt: pr, ok, hyg: Math.round(L.needs.hygiene), home: !!homeRoom() })); })().catch(e => console.log('ERR ' + e.stack));
       } else if (auto === 'whlshot') { window.PENDING = (async () => { const L2 = Q.get('only').split(','); setFreeCam(true); let k = 0;
           for (const n of L2) { if (/^V_/.test(n)) await loadVeh(n.slice(2)).catch(() => {}); if (!proto[n]) continue; const o = makeObject(n), x = 3000 + (k % 4) * 7, z = 3000 + Math.floor(k / 4) * 8; o.position.set(x, 300, z); o.rotation.y = Math.PI / 2; scene.add(o); spinWheels(o, 3, 0.37);
             for (const w of o.userData.wheels || []) w.pv.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(0xff2020); } }); k++; }
