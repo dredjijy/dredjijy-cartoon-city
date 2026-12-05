@@ -1081,14 +1081,15 @@ function blockWarehouse(cx, cz, bi, bj, size) {
   const S = ECO.WAREHOUSE[size], box = (x, z, bw, bl, mat) => { flat(0.15, bl, x - bw / 2, SW + 0.03, z, mat); flat(0.15, bl, x + bw / 2, SW + 0.03, z, mat); flat(bw, 0.15, x, SW + 0.03, z - bl / 2, mat); };
   Y.bays = Array.from({ length: S.parking }, (_, k) => new THREE.Vector3(cx - 6 + k * 4.2 + 2.1, SW, cz - 13)); for (const p of Y.bays) box(p.x, p.z, 4.2, 12, paintMat);
   Y.zonesPos = Array.from({ length: S.zones }, (_, k) => new THREE.Vector3(cx - 17 + k * 4.6, SW, cz + 6.5)); for (const p of Y.zonesPos) box(p.x, p.z, 4.4, 10, paintMat);
+  groundSign('🚚 Parking camions', '#37474f', Y.bays.length ? Y.bays[Math.floor(Y.bays.length / 2)].x : cx, cz - 5.5, 0);
   Y.lot = privateYard(cx, cz, 0, () => { const s = L.wh && L.wh['y' + whYards.indexOf(Y)]; return !!(s && s.mode); }, ECO.WAREHOUSE[size].n);
   groundSign('📦 ' + ECO.WAREHOUSE[size].n + ' (privé)', '#5d4037', cx - 12, cz + 19.2, 0);
 }
 function blockFactory(cx, cz, bi, bj, big) {
-  { const pos = new THREE.Vector3(cx + 6, SW, cz + 21); const mk = makeMarker(0xffb74d, 6); mk.position.copy(pos); jobSpots.push({ kind: 'factory', big: !!big, owner: big ? 'Groupe Cartoon Industries' : null, def: { label: big ? '🏭 Groupe Cartoon Industries' : '🏭 Usine', sell: true }, pos, mk }); groundSign(big ? '🏭 Groupe Cartoon Industries · achat ressources' : '🏭 Usine · achat ressources', '#6d4c41', cx - 4, cz + 19.2, 0); }
+  let FSPOT; { const pos = new THREE.Vector3(cx + 6, SW, cz + 21); const mk = makeMarker(0xffb74d, 6); mk.position.copy(pos); jobSpots.push(FSPOT = { kind: 'factory', yard: { cx, cz }, big: !!big, owner: big ? 'Groupe Cartoon Industries' : null, def: { label: big ? '🏭 Groupe Cartoon Industries' : '🏭 Usine', sell: true }, pos, mk }); groundSign(big ? '🏭 Groupe Cartoon Industries · achat ressources' : '🏭 Usine · achat ressources', '#6d4c41', cx - 4, cz + 19.2, 0); }
   blockBase(cx, cz, { interior: 'StreetTile_1_A_1' });
   sidewalkProps(cx, cz, bi, bj, { excl: Object.assign(busExcl(bi, bj), { S: [[-4.2, 4.2]] }), noBays: true });
-  privateYard(cx, cz, 0, big ? () => true : () => !!myCompany(), big ? 'Groupe Cartoon Industries' : 'Usine');
+  FSPOT.yard.lot = privateYard(cx, cz, 0, big ? () => true : () => !!myCompany(), big ? 'Groupe Cartoon Industries' : 'Usine');
   if (big) {
     putAt('Building_Factory_4_A', cx - 20, cz - 20, SW, 0);
     put('ChimneyPowerPlant_3_A', cx + 14, SW, cz + 13, 0); smokers.push(new THREE.Vector3(cx + 14, SW + 30, cz + 13));
@@ -1103,7 +1104,10 @@ function blockFactory(cx, cz, bi, bj, big) {
     put('ChimneyPowerPlant_2_A', cx + 15, SW, cz - 6, 0); smokers.push(new THREE.Vector3(cx + 15, SW + 19.5, cz - 6));
     smokers.push(...stackTops('Building_Factory_4_A', cx - 20, cz - 20));
   }
-  for (let i = 0; i < 8; i++) put(pick(['Pallet_1_1', 'Barrel_1_1', 'WoodStock_1', 'PipesBulk']), cx + rr(-18, 18), SW, cz + rr(5, 18), rr(0, 6));
+  // truck parking: 2 painted bays (4.2 x 12 m) right of the entrance lane, loading dock sign; pallets kept on the sides so the lane from the barrier stays free
+  { const box = (x, z, bw, bl) => { flat(0.15, bl, x - bw / 2, SW + 0.03, z, paintMat); flat(0.15, bl, x + bw / 2, SW + 0.03, z, paintMat); flat(bw, 0.15, x, SW + 0.03, z - bl / 2, paintMat); };
+    FSPOT.yard.bays = [new THREE.Vector3(cx + 3.6, SW, cz - 3), new THREE.Vector3(cx + 7.8, SW, cz - 3)]; if (!big) { for (const b of FSPOT.yard.bays) box(b.x, b.z, 4.2, 12); groundSign('🚚 Parking camions', '#37474f', cx + 5.7, cz + 4.5, 0); } }
+  for (let i = 0; i < 8; i++) put(pick(['Pallet_1_1', 'Barrel_1_1', 'WoodStock_1', 'PipesBulk']), cx + (i % 2 ? rr(12, 18) : rr(-18, -12)), SW, cz + rr(15.5, 18), rr(0, 6));
   put('ForkLift', cx - 4, SW, cz + 8, 1.2);
 }
 
@@ -2832,6 +2836,7 @@ window.startGame = (free) => {
 };
 
 function updateGame(dt) {
+  try { updateYardTrucks(dt); } catch (e) {}
   obstacles.length = 0;
   if (!game.on) return;
   updateTaxi(dt); updateFlight(dt); updateTrain(dt); updateWorldEvents(); updateWeather(dt);
@@ -6036,11 +6041,37 @@ function supOrder(co, o, n, contract) {
   const r = ECO.buy(co, o, n, ecoState().pnj); if (!r.ok) return r; co.stockRaw[o.id] -= n; if (co.stockRaw[o.id] <= 0) delete co.stockRaw[o.id]; co.cash -= t.fee; co.spent = (co.spent || 0) + t.fee;
   (co.inbound = co.inbound || []).push({ u: 'i' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), id: o.id, n, from: o.from, due: Math.floor(gameNow()) + t.min, contract: contract || null });
   return { ok: true, cost: total, min: t.min, msg: n + ' × ' + ECO.itemName(o.id) + ' commandés à ' + o.from + ' — ' + total + ' $ · livraison par transporteur PNJ dans ' + fmtMin(t.min) }; }
-const DLV_TRUCKS = [];
-function showDeliveryTruck() { const n = ['Truck_A', 'ConcrateTruck'].find(k => proto[k]); if (!n || !myFactory()) return; const p = facSpots()[L.fac.i].pos, o = makeObject(n); o.position.set(p.x + 8, SW + 0.24, p.z + 4); o.rotation.y = Math.PI / 2; scene.add(o); DLV_TRUCKS.push({ o, t: performance.now() + 90000 }); }
+const DLV_TRUCKS = [], YANIM = [];
+// a truck drives in through the barrier to a bay (appears on the street just before the barrier) or out from a bay through the barrier (disappears just after it)
+function yardOf(kind, ref) { if (kind === 'fac') { const f = myFactory() && facSpots()[L.fac.i]; return f && f.yard ? { cx: f.yard.cx, cz: f.yard.cz, lot: f.yard.lot, bays: f.yard.bays } : null; }
+  initWarehouses(); const w = WH.list.find(w => String(w.d.id) === String(ref)); const Y = w && w.d.yard; return Y ? { cx: Y.cx, cz: Y.cz, lot: Y.lot, bays: Y.bays } : null; }
+function yardTruck(Y, dir, model, stay, label) { if (!Y || !Y.bays || !Y.bays.length) return; const n = [model, 'V_Truck_030', 'Truck_A', 'ConcrateTruck'].find(k => k && proto[k]); if (!n) return;
+  const b = Y.bays[YANIM.filter(a => a.Y === Y).length % Y.bays.length], lane = Y.cx + 1.7, V = (x, z) => new THREE.Vector3(x, SW + 0.24, z);
+  const inP = [V(lane, Y.cz + 30), V(lane, Y.cz + 19.5), V(lane, b.z + 9), V(b.x, b.z + 3), V(b.x, b.z)], pts = dir === 'in' ? inP : inP.slice().reverse();
+  const o = makeObject(n); o.position.copy(pts[0]); scene.add(o); if (label) { try { const t = textSprite(label, '#2e7d32', '#ffffff', 5); t.position.set(0, 5, 0); o.add(t); } catch (e) {} }
+  YANIM.push({ o, Y, pts, i: 1, stay: stay || 0, dir }); }
+function updateYardTrucks(dt) { for (const a of YANIM.slice()) {
+    if (a.wait > 0) { a.wait -= dt; if (a.wait <= 0) { a.pts = a.pts.slice().reverse(); a.i = 1; a.dir = 'out'; } continue; }
+    const p = a.o.position, tg = a.pts[a.i], dx = tg.x - p.x, dz = tg.z - p.z, d = Math.hypot(dx, dz), sp = 5 * dt;
+    for (const gt of gates) if (gt.lot === a.Y.lot && Math.hypot(gt.x - p.x, gt.z - p.z) < 12) gt.open = Math.max(gt.open, 0.6); // the barrier lifts for the truck
+    if (d > 0.01) a.o.rotation.y = Math.atan2(dx, dz) + Math.PI;
+    if (d <= sp) { p.x = tg.x; p.z = tg.z; a.i++; if (a.i >= a.pts.length) { if (a.dir === 'in' && a.stay) { a.wait = a.stay; } else { scene.remove(a.o); YANIM.splice(YANIM.indexOf(a), 1); } } }
+    else { p.x += dx / d * sp; p.z += dz / d * sp; } } }
+function myWarehouse() { const e = Object.entries(L.wh || {}).find(([, w]) => w && w.mode && w.store); return e ? { id: e[0], w: e[1] } : null; }
+function transferTerms(co, whId) { const Y = yardOf('wh', whId), F = yardOf('fac'); const km = Y && F ? Math.hypot(Y.cx - F.cx, Y.cz - F.cz) / 1000 : 1; return { km, min: Math.round(20 + km * 25), fee: ECO.hasDriver(co) ? 0 : Math.round((15 + km * 6) * 100) / 100 }; }
+function startTransfer(co, dir, id, n) { const W = myWarehouse(); if (!W) return { ok: false, why: 'Il te faut un entrepôt' }; if (!myFactory()) return { ok: false, why: 'Il te faut une usine' };
+  const t = transferTerms(co, W.id); if (co.cash < t.fee) return { ok: false, why: 'Trésorerie insuffisante pour le transporteur (' + t.fee + ' $)' };
+  if (dir === 'toWh') { const have = (co.stockRaw[id] || 0) + (co.stockProd[id] || 0); n = Math.min(n, have, ECO.freeFor(W.w.store, id)); if (n <= 0) return { ok: false, why: 'Rien à envoyer ou entrepôt plein' }; let left = n; for (const st of [co.stockRaw, co.stockProd]) { const k = Math.min(left, st[id] || 0); if (k > 0) { st[id] -= k; if (!st[id]) delete st[id]; left -= k; } } yardTruck(yardOf('fac'), 'out', 'V_Truck_030'); }
+  else { n = ECO.takeFrom(W.w.store, id, n); if (n <= 0) return { ok: false, why: 'Rien à rapatrier' }; yardTruck(yardOf('wh', W.id), 'out', 'V_Truck_030'); }
+  co.cash -= t.fee; (co.transfers = co.transfers || []).push({ dir, id, n, wh: W.id, due: Math.floor(gameNow()) + t.min });
+  return { ok: true, msg: n + ' × ' + ECO.itemName(id) + (dir === 'toWh' ? ' partent vers l’entrepôt' : ' partent vers l’usine') + ' · ' + (t.fee ? 'transporteur extérieur ' + t.fee + ' $' : 'ton chauffeur') + ' · arrivée dans ' + fmtMin(t.min) }; }
+function showDeliveryTruck() { yardTruck(yardOf('fac'), 'in', 'Truck_A', 40); }
 function supplyTick(co, now) {
   for (const ib of (co.inbound || []).slice()) if (now >= ib.due) { co.stockRaw[ib.id] = (co.stockRaw[ib.id] || 0) + ib.n; co.inbound.splice(co.inbound.indexOf(ib), 1); phoneNotify('🚚 Livraison reçue', ib.n + ' × ' + ECO.itemName(ib.id) + ' de ' + ib.from + ' · rangés dans le stock de l’usine'); try { showDeliveryTruck(); } catch (e) {} }
   for (const t of DLV_TRUCKS.slice()) if (performance.now() > t.t) { scene.remove(t.o); DLV_TRUCKS.splice(DLV_TRUCKS.indexOf(t), 1); }
+  for (const tr of (co.transfers || []).slice()) if (now >= tr.due) { co.transfers.splice(co.transfers.indexOf(tr), 1); const W = (L.wh || {})[tr.wh];
+    if (tr.dir === 'toWh') { const k = W && W.store ? ECO.storeIn(W.store, tr.id, tr.n) : 0; if (k < tr.n) ECO.addStock(co, tr.id, tr.n - k); yardTruck(yardOf('wh', tr.wh), 'in', 'V_Truck_030', 40); phoneNotify('🔁 Transfert', k + ' × ' + ECO.itemName(tr.id) + ' rangés à l’entrepôt' + (k < tr.n ? ' (' + (tr.n - k) + ' revenus à l’usine : entrepôt plein)' : '')); }
+    else { ECO.addStock(co, tr.id, tr.n); yardTruck(yardOf('fac'), 'in', 'V_Truck_030', 40); phoneNotify('🔁 Transfert', tr.n + ' × ' + ECO.itemName(tr.id) + ' livrés à l’usine'); } }
   for (const c of (co.contracts || []).slice()) { if (now < c.next) continue; c.next += c.every * 1440; let ok = false;
     if (c.type === 'achat') { const o0 = ECO.buyOffers().find(x => x.id === c.id && (x.pnj || '') === c.pnj); const r = o0 ? supOrder(co, { ...o0, p: c.p }, c.n, c.u) : { ok: false, why: 'fournisseur introuvable' }; ok = r.ok; phoneNotify('📑 Contrat ' + c.party, ok ? 'Commande du contrat passée : ' + c.n + ' × ' + ECO.itemName(c.id) : 'Livraison du contrat manquée : ' + r.why); }
     else { const have = co.stockProd[c.id] || 0; if (have >= c.n) { co.stockProd[c.id] -= c.n; if (!co.stockProd[c.id]) delete co.stockProd[c.id]; const gross = c.p * c.n, fee = ECO.hasDriver(co) ? 0 : Math.round(gross * ECO.EXT_FEE * 100) / 100; co.cash += gross - fee; co.earned = (co.earned || 0) + gross - fee; ok = true; phoneNotify('📑 Contrat ' + c.party, c.n + ' × ' + ECO.itemName(c.id) + ' livrés ' + (fee ? 'par transporteur extérieur (−' + fee + ' $)' : 'par ton chauffeur') + ' : +' + Math.round(gross - fee) + ' $'); } else phoneNotify('📑 Contrat ' + c.party, 'Livraison manquée : stock insuffisant de ' + ECO.itemName(c.id) + ' (' + have + ' / ' + c.n + ')'); }
@@ -6138,6 +6169,13 @@ function facRender() {
     const need = new Set(); for (const pid of ECO.companyProducts(co)) for (const mat of Object.keys(ECO.PRODUCTS[pid].recipe)) if (!ECO.companyProducts(co).includes(mat)) need.add(mat);
     const offers = ECO.buyOffers().filter(o => need.has(o.id)), E2 = ecoState();
     h += '<div class="ua"><b>🛒 Acheter des matières (' + FAC.qty + ' unités)</b><div class="uq" style="flex-wrap:wrap">' + offers.map(o => '<button data-buy="' + o.id + '|' + (o.pnj || '') + '" ' + (co.cash >= o.p * FAC.qty ? '' : 'disabled') + '>' + o.n + ' · ' + o.p + ' $<small> — ' + o.from + (o.pnj ? ' (stock ' + Math.floor(E2.pnj[o.pnj].stock[o.id]) + ')' : '') + '</small></button>').join('') + '</div><small>Produits d’autres usines : achetez-les aux autres entreprises (phase 6/7) ou fabriquez-les.</small><div class="uq">' + [1, 5, 10, 50].map(v => '<button data-qty="' + v + '" class="' + (FAC.qty === v ? 'on' : '') + '">×' + v + '</button>').join('') + '</div></div>';
+    { const W = myWarehouse(); h += '<div class="ua"><b>🔁 Usine ↔ Entrepôt (par camion, ×' + FAC.sq + ')</b>';
+      if (!W || !myFactory()) h += '<small>Il faut une usine et un entrepôt.</small>'; else { const t = transferTerms(co, W.id), all = { ...co.stockRaw, ...co.stockProd }, used = ECO.usedSlots(W.w.store);
+        h += '<small>Entrepôt : ' + used + ' / ' + W.w.store.slots + ' emplacements · trajet ' + t.km.toFixed(1) + ' km, ' + fmtMin(t.min) + ' · ' + (t.fee ? 'transporteur extérieur ' + t.fee + ' $ (recrute un chauffeur pour ne rien payer)' : 'par ton chauffeur') + '</small>';
+        h += '<div class="uq" style="flex-wrap:wrap">' + (Object.keys(all).length ? Object.entries(all).map(([k, v]) => '<button data-tr="toWh|' + k + '">🏭→📦 ' + ECO.itemName(k) + ' (' + Math.floor(v) + ')</button>').join('') : '<small>Usine vide</small>') + '</div>';
+        h += '<div class="uq" style="flex-wrap:wrap">' + (Object.keys(W.w.store.items).length ? Object.entries(W.w.store.items).map(([k, v]) => '<button data-tr="toFac|' + k + '">📦→🏭 ' + ECO.itemName(k) + ' (' + v + ')</button>').join('') : '<small>Entrepôt vide</small>') + '</div>';
+        h += (co.transfers || []).map(tr => '<small>🚚 ' + tr.n + ' × ' + ECO.itemName(tr.id) + (tr.dir === 'toWh' ? ' → entrepôt' : ' → usine') + ' · arrivée dans ' + fmtMin(Math.max(0, tr.due - gameNow())) + '</small>').join(''); }
+      h += '<div class="uq">' + [10, 50, 100, 500].map(v => '<button data-sq="' + v + '" class="' + (FAC.sq === v ? 'on' : '') + '">×' + v + '</button>').join('') + '</div></div>'; }
     const dep = Object.entries(J.inv).filter(([k, v]) => v > 0 && ECO.RAW[k]);
     h += '<div class="ua"><b>Déposer mes ressources récoltées</b>' + (dep.length ? dep.map(([k, v]) => '<button data-dep="' + k + '">' + ECO.itemName(k) + ' × ' + v + '</button>').join('') : '<small>Aucune ressource utilisable dans ton inventaire de récolte.</small>') + '</div>';
     h += '<div class="ua"><b>💰 Trésorerie : ' + Math.round(co.cash) + ' $</b><small>Sert aux salaires et formations.</small>' + [100, 500, 2000].map(v => '<button data-cash="' + v + '" ' + (L.bank >= v ? '' : 'disabled') + '>Virer ' + v + ' $ depuis la banque</button>').join('') + '<button data-cashout="1" ' + (co.cash >= 1 ? '' : 'disabled') + '>Retirer vers la banque</button></div>';
@@ -6241,6 +6279,7 @@ function bindFac(el) {
   el.querySelectorAll('[data-cev]').forEach(b => b.onclick = () => { FAC.cev = +b.dataset.cev; facRender(); });
   el.querySelectorAll('[data-ctot]').forEach(b => b.onclick = () => { FAC.ctot = +b.dataset.ctot; facRender(); });
   el.querySelectorAll('[data-supall]').forEach(b => b.onclick = () => { FAC.supAll = !FAC.supAll; facRender(); });
+  el.querySelectorAll('[data-tr]').forEach(b => b.onclick = () => { const [dir, id] = b.dataset.tr.split('|'), r = startTransfer(co, dir, id, FAC.sq); banner(r.ok ? '🚚 ' + r.msg : '⚠️ ' + r.why, 2600); facRender(); });
   el.querySelectorAll('[data-sorder]').forEach(b => b.onclick = () => { const [id, pnj] = b.dataset.sorder.split('|'), r = supOrder(co, ECO.buyOffers().find(x => x.id === id && (x.pnj || '') === pnj), FAC.sq); banner(r.ok ? '🚚 ' + r.msg : '⚠️ ' + r.why, 2600); facRender(); });
   el.querySelectorAll('[data-sct]').forEach(b => b.onclick = () => { const [id, pnj] = b.dataset.sct.split('|'); FAC.ct = { id, pnj }; facRender(); });
   el.querySelectorAll('[data-ctno]').forEach(b => b.onclick = () => { FAC.ct = null; facRender(); });
@@ -8831,6 +8870,12 @@ function start() {
           const st0 = co.stockRaw[off.id] || 0; GT.min += (due - gameNow()) + 1; while (GT.min >= 1440) { GT.min -= 1440; GT.day++; } ecoTick(); o.arrived = (co.stockRaw[off.id] || 0) - st0; o.inboundAfter = co.inbound.length;
           newContract(co, 'achat', off, 5, 3, 4); GT.min += 1; ecoTick(); o.contractOrder = co.inbound.length; const pid = ECO.companyProducts(co)[0]; co.stockProd[pid] = 50; newContract(co, 'vente', { id: pid, from: 'PNJ', pnj: 'meubles_pnj' }, 10, 1, 2); const c0 = co.cash; GT.day += 1; ecoTick(); o.saleCash = Math.round(co.cash - c0); o.contracts = co.contracts.map(c => c.type + ' ' + c.done + '/' + c.total);
           delete o.suppliers; delete o.order; console.log('SUPPLY ' + JSON.stringify(o)); if (Q.get('ph')) { togglePhone(true); phoneGo('fournisseurs'); } else { FAC.tab = Q.get('tab') || 'fournisseurs'; openFactory(); } })();
+      } else if (auto === 'transfer') { game.on = true; window.PENDING = (async () => { await loadVeh('Truck_030').catch(() => {}); const E = ecoState(); delete E.companies[playerId()]; ECO.createCompany(E.companies, playerId(), 'Test Bois', 'scierie'); const A = packAlloc('scierie'); L.pack = { k: 'scierie', rent: 1, months: 3, start: GT.day, due: GT.day + 30, paid: 1, missed: 0, arrears: 0, pen: 0, fac: A.fac, wh: A.wh, whSize: A.whSize, office: A.office, state: 'actif' }; packGrant(L.pack);
+          const co = myCompany(); co.cash = 5000; co.stockRaw.bois = 40; const o = {}; let r = startTransfer(co, 'toWh', 'bois', 30); o.send = r.ok; o.anims = YANIM.length; const F = yardOf('fac');
+          for (let i = 0; i < 40; i++) { updateYardTrucks(0.1); updateGates(0.1); } o.gateOpen = gates.filter(g => g.lot === F.lot).map(g => +g.lift.toFixed(2)); for (let i = 0; i < 200; i++) updateYardTrucks(0.1); o.animsAfterExit = YANIM.length;
+          const due = co.transfers[0].due; GT.min += due - Math.floor(gameNow()) + 1; while (GT.min >= 1440) { GT.min -= 1440; GT.day++; } ecoTick(); const W = myWarehouse(); o.inWh = W.w.store.items.bois || 0; o.factoryLeft = co.stockRaw.bois || 0; o.animIn = YANIM.length;
+          r = startTransfer(co, 'toFac', 'bois', 10); o.back = r.ok; GT.min += 200; ecoTick(); o.factoryAfter = co.stockRaw.bois || 0; o.whAfter = W.w.store.items.bois || 0; console.log('TRANSFER ' + JSON.stringify(o)); { const f1 = footprint('Building_Factory_4_A', 0), g1 = proto.GasTank_1_A && proto.GasTank_1_A.bb; console.log('FOOT fac ' + JSON.stringify(f1) + ' gas ' + (g1 ? [g1.min.x, g1.max.x, g1.min.z, g1.max.z].map(v => +v.toFixed(1)) : '') + ' F ' + F.cx + ',' + F.cz + ' bays ' + F.bays.map(b => b.x + ',' + b.z)); }
+          YANIM.length = 0; yardTruck(F, 'in', 'V_Truck_030', 999); const a = YANIM[0]; for (let i = 0; i < +(Q.get('t') || 22); i++) { updateYardTrucks(0.1); updateGates(0.1); } setFreeCam(true); camera.position.set(F.cx + 25, 28, F.cz + 48); controls.target.set(F.cx + 3, 0, F.cz + 8); controls.update(); })();
       } else if (auto === 'whlshot') { window.PENDING = (async () => { const L2 = Q.get('only').split(','); setFreeCam(true); let k = 0;
           for (const n of L2) { if (/^V_/.test(n)) await loadVeh(n.slice(2)).catch(() => {}); if (!proto[n]) continue; const o = makeObject(n), x = 3000 + (k % 4) * 7, z = 3000 + Math.floor(k / 4) * 8; o.position.set(x, 300, z); o.rotation.y = Math.PI / 2; scene.add(o); spinWheels(o, 3, 0.37);
             for (const w of o.userData.wheels || []) w.pv.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(0xff2020); } }); k++; }
