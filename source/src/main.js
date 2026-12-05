@@ -2056,7 +2056,7 @@ async function initRouteTraffic() {
   // toll arms crossed by each motorway lane
   for (const r of RROUTES) if (r.kind === 'hw') for (const gt of gates) { if (!gt.lot.toll) continue; const sg = gateSeg(gt), mx = (sg[0] + sg[2]) / 2, mz = (sg[1] + sg[3]) / 2; let best = 1e9, bs = 0; for (let s2 = 0; s2 < r.len; s2 += 2) { const [x, z] = routeAt(r, s2), d = Math.hypot(x - mx, z - mz); if (d < best) { best = d; bs = s2; } } if (best < 1.6) r.gates.push({ s: bs, gt }); }
   const CITYV = CARS.filter(n => !/^Truck|Semi|Lorry|Police|Ambul|SMAT|Post|Ice/i.test(n)), TR = ['Truck_A', 'ConcrateTruck'].filter(n => proto[n]);
-  try { const info = await (await fetch(BASE + 'vmp/info.json')).json(); const tk = shuffleS(info.filter(i => i.cat === 'truck').map(i => i.n), keyHash('trucks')).slice(0, MOBQ < 1 ? 4 : 8); await Promise.all(tk.map(n => loadVeh(n).then(() => TR.push('V_' + n)).catch(() => {}))); } catch (e) {}
+  try { const [info] = await Promise.all([fetch(BASE + 'vmp/info.json').then(r => r.json()), loadVFix()]); const tk = shuffleS(info.filter(i => i.cat === 'truck' && (VFIX[i.n] || {}).t !== 'rem').map(i => i.n), keyHash('trucks')).slice(0, MOBQ < 1 ? 4 : 8); await Promise.all(tk.map(n => loadVeh(n).then(() => TR.push('V_' + n)).catch(() => {}))); } catch (e) {}
   for (const r of RROUTES) for (let k = 0; k < r.n; k++) { const truck = r.kind !== 'town' && TR.length && rnd() < (r.kind === 'hw' ? 0.45 : 0.35), name = truck ? pick(TR) : pick(CITYV); const o = makeObject(name); scene.add(o);
     RVEH.push({ o, r, s: (k + rnd() * 0.6) * r.len / r.n, v: 0, cruise: r.kind === 'hw' ? (truck ? rr(19, 23) : rr(25, 31)) : r.kind === 'ic' ? 26 : r.kind === 'road' ? rr(13, 17) : rr(8, 11), truck, uid: RVEH.length + 1 }); }
   console.log('ROUTE traffic routes=' + RROUTES.length + ' vehicles=' + RVEH.length + ' trucks=' + RVEH.filter(v => v.truck).length + ' tollLanes=' + RROUTES.filter(r => r.gates.length).length);
@@ -2309,7 +2309,7 @@ const PRESETS = {
 function setPreset(k) { if (game.on && !game.freeCam) setFreeCam(true); const p = PRESETS[k]; camera.position.set(...p.p); controls.target.set(...p.t); controls.update(); }
 
 // ---- full download (first launch): every file the game uses, into the device cache, with progress; then no download at all while playing
-const DL_KEY = 'cc_dl_' + ASSET_V;
+const DL_KEY = 'cc_dl_' + ASSET_V + '_veh'; // _veh: the list now holds every vehicle model and interface picture, players who downloaded before get the missing files once
 async function downloadAll() {
   const box = document.getElementById('dlBox'), go = document.getElementById('dlGo'), bar = document.getElementById('dlBar'), fill = document.getElementById('dlFill'), txt = document.getElementById('dlTxt');
   go.disabled = true; bar.style.display = 'block'; try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
@@ -3275,7 +3275,7 @@ async function preloadAll() { const st = (p, t) => { try { loadProgress(p, t); }
   // the whole game is downloaded before playing: building interiors, shop items, hospital extras, catalogue pictures, inventory pictures
   st(88, 'Chargement des intérieurs'); IPFAST = true; await loadInteriorPack(true).catch(() => {}); ipackDone = true; say('');
   st(90, 'Chargement des objets des magasins'); await Promise.all([loadFbxSet('food').catch(() => {}), loadFbxSet('toys').catch(() => {})]); say('');
-  st(91, 'Chargement du catalogue'); if (!VCAT.length) await loadVCat().catch(() => {}); await new Promise(r => { VT_IMG = new Image(); VT_IMG.onload = VT_IMG.onerror = r; VT_IMG.src = BASE + 'vthumbs.webp?' + ASSET_V; });
+  st(91, 'Chargement du catalogue'); if (!VCAT.length) await loadVCat().catch(() => {}); await vmpPrefetchAll((d, t) => { if (d % 5 === 0 || d === t) st(91 + d / t * 0.9, 'Téléchargement des véhicules ' + d + '/' + t); }).catch(() => {}); await preloadLogoIcons().catch(() => {}); await new Promise(r => { VT_IMG = new Image(); VT_IMG.onload = VT_IMG.onerror = r; VT_IMG.src = BASE + 'vthumbs.webp?' + ASSET_V; });
   st(92, 'Préparation de l’inventaire'); { let t0 = performance.now(); const ids = [...Object.keys(ITEMS), ...DECO_ALL().map(f => 'F:' + f[0])]; for (const id of ids) { itemThumb(id); if (performance.now() - t0 > 30) { await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); } } }
   st(92.5, 'Préparation des intérieurs'); try { const g = new THREE.Group(), seen = new Set(); for (const [n, P] of Object.entries(proto)) { if (!/^(I_|X2_|F_|FB_|K_)/.test(n) || !P.parts) continue; for (const pt of P.parts) { if (seen.has(pt.mat)) continue; seen.add(pt.mat); const m = new THREE.Mesh(pt.geo, pt.mat); m.frustumCulled = false; g.add(m); } } g.position.set(6000, -50, 600); scene.add(g); await (renderer.compileAsync ? renderer.compileAsync(g, camera, scene) : Promise.resolve(renderer.compile(g, camera))); scene.remove(g); } catch (e) {} // every interior material compiled now: no freeze at the first door
   st(93, 'Chargement des personnages'); await loadLateChars().catch(() => {});
@@ -3285,7 +3285,7 @@ async function preloadAll() { const st = (p, t) => { try { loadProgress(p, t); }
 function onWorldReady() { setTimeout(() => { try { addAdSites(); placeAdBoards(); placeWallAds(); logoNpcVans(); } catch (e) { console.warn('ads', e); } }, 2500); setTimeout(() => { const co = myCompany(); if (co && co.logo) applyLogo(co); }, 2000); // saved logo back on the billboards after a reload
   prof('ready'); if (REC) { const all = Object.keys(INDEX || {}); const used = all.filter(n => REC.has(n) || /^(Character_|Characters_1_Animations|PoliceMan)/.test(n)); console.log('RECN ' + used.length + ' / ' + all.length); for (let i = 0; i < used.length; i += 80) console.log('RECL ' + used.slice(i, i + 80).join(' ')); window.RECLIST = used; } WORLD_READY = true; loadProgress(100, 'Ville prête'); const ld = document.getElementById('ld'); if (ld) setTimeout(() => ld.classList.add('done'), 800);
   if (CHAR && CHAR.model) setPlayerModel(skinned[CHAR.model] ? CHAR.model : (Object.keys(skinned).find(n => n.startsWith(CHAR.model.split('_').slice(0, 3).join('_') + '_')) || CHAR.model), CHAR.colors); // saved style not here yet: same body/outfit family until the second pack arrives
-  READY_ALL = SHOT && !Q.get('preload') ? Promise.resolve() : preloadAll(); prof('preload-start'); READY_ALL.then(() => { prof('preload-done'); console.log('PRELOADMEM ' + (lazyMem / 1e6).toFixed(2) + 'M verts ~' + (lazyMem * 32 / 1e6).toFixed(0) + 'MB'); console.log('PRELOAD built=' + LAZY.filter(L => L.me).length + '/' + LAZY.length + ' skinned=' + Object.keys(skinned).length + ' ap=' + AP_STATE); }); READY_ALL.then(() => { READY_ALL.done = true; });
+  setInterval(() => { try { syncOwnMarks(); } catch (e) {} }, 2000); READY_ALL = SHOT && !Q.get('preload') ? Promise.resolve() : preloadAll(); prof('preload-start'); READY_ALL.then(() => { prof('preload-done'); console.log('PRELOADMEM ' + (lazyMem / 1e6).toFixed(2) + 'M verts ~' + (lazyMem * 32 / 1e6).toFixed(0) + 'MB'); console.log('PRELOAD built=' + LAZY.filter(L => L.me).length + '/' + LAZY.length + ' skinned=' + Object.keys(skinned).length + ' ap=' + AP_STATE); }); READY_ALL.then(() => { READY_ALL.done = true; });
   if (LAUNCH_WAIT !== undefined) { const f = LAUNCH_WAIT; LAUNCH_WAIT = undefined; READY_ALL.then(() => setTimeout(() => { document.body.classList.remove('loading'); window.startGame(f); }, 300)); }
 }
 window.player_dbg = () => ({ ipd: ipackDone, ipf: IPFAST, ent: entering, ipr: !!ipackReady, ipn: window.__ipn || 0, pos: player.pos.toArray().map(v => +v.toFixed(1)), cam: camera.position.toArray().map(v => +v.toFixed(1)), yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, free: game.freeCam, inside: !!inside, dpr: renderer.getPixelRatio() });
@@ -4155,7 +4155,7 @@ function useItem(id) {
   const it = ITEMS[id], n = L.needs;
   if (id === 'jerrycan' || id === 'cle') {
     const car = player.inCar || nearestOwnCar(); if (!car) { banner('Approche-toi d’un véhicule', 1200); return; }
-    if (id === 'jerrycan') car.fuel = Math.min(100, (car.fuel ?? 100) + 30); else car.hp = Math.min(100, (car.hp ?? 100) + 50);
+    if (id === 'jerrycan') car.fuel = Math.min(100, (car.fuel ?? 100) + 15 / (car.tank || 50) * 100); // 15 L can else car.hp = Math.min(100, (car.hp ?? 100) + 50);
     if (id === 'jerrycan') take(id); banner(id === 'jerrycan' ? '⛽ +30 % d’essence' : '🔧 Véhicule réparé', 1200); return;
   }
   take(id);
@@ -4344,6 +4344,20 @@ function packMairieRows() { const P = L.pack; if (!P || (P.state !== 'actif' && 
   return r; }
 function trimDrivers() { const co = myCompany(); if (!co) return; let n = truckCount(); for (const e of co.employees || []) if (e.role === 'chauffeur') { if (n > 0) n--; else e.role = null; } }
 function dropTruck() { L.truck = null; setTimeout(trimDrivers, 0); if (coTruck) { if (player.inCar === coTruck) { player.inCar = null; } scene.remove(coTruck.obj); const i = parkedPlayerCars.indexOf(coTruck); if (i >= 0) parkedPlayerCars.splice(i, 1); coTruck = null; } }
+// ---- where the player's own buildings are: phone app « Mes biens », map dots, GPS and a sign floating above each of them
+function myPlaces() { const out = [], add = (ic, t, x, z) => { if (isFinite(x) && isFinite(z)) out.push({ ic, t, x, z, city: CITY_NAME[cityKeyAt(x, z)] || '' }); };
+  try { if (myFactory()) { const f = facSpots()[L.fac.i]; add('🏭', 'Mon usine' + (L.fac.mode === 'pack' ? ' (Pack)' : L.fac.mode === 'rent' ? ' (location)' : ''), f.pos.x, f.pos.z); } } catch (e) {}
+  try { initWarehouses(); for (const [id, st] of Object.entries(L.wh || {})) { if (!st || !st.mode) continue; const w = WH.list.find(w => String(w.d.id) === String(id)); if (w) add('📦', 'Mon entrepôt ' + (st.size || w.size || '') + (st.mode === 'pack' ? ' (Pack)' : st.mode === 'rent' ? ' (location)' : ''), w.d.x, w.d.z); } } catch (e) {}
+  try { if (L.comptoir && L.comptoir.rented) { const c = nearestSpot('warehouse'); if (c) add('🗃️', 'Comptoir général', c.pos.x, c.pos.z); } } catch (e) {}
+  for (const [id, b] of Object.entries(L.biz || {})) { const d = doors[+id]; if (!d || !b) continue; const k = d.service || d.type; add(k === 'bureaux' ? '🏢' : '🏪', (k === 'bureaux' ? 'Mon bureau' : 'Mon commerce · ' + ((SERVICES[k] && SERVICES[k].label) || k)) + (b.mode === 'pack' ? ' (Pack)' : b.mode === 'rent' ? ' (location)' : ''), d.x, d.z); }
+  for (const p of L.props || []) { const d = doors[p.uid]; if (d) add('🏠', 'Mon logement' + (d.label ? ' ' + d.label : ''), d.x, d.z); }
+  if (typeof coTruck !== 'undefined' && coTruck && coTruck.obj) add('🚚', 'Camion de l’entreprise', coTruck.obj.position.x, coTruck.obj.position.z);
+  for (const c of L.owned || []) if (c.obj) add('🚗', c.name || 'Mon véhicule', c.obj.position.x, c.obj.position.z);
+  return out; }
+const OWNMK = { key: '', objs: [] };
+function syncOwnMarks() { const P = myPlaces().filter(p => p.ic !== '🚗' && p.ic !== '🚚'), key = P.map(p => p.t + Math.round(p.x) + ',' + Math.round(p.z)).join('|'); if (key === OWNMK.key) return; OWNMK.key = key;
+  for (const o of OWNMK.objs) { scene.remove(o); try { o.material.map.dispose(); o.material.dispose(); } catch (e) {} } OWNMK.objs = [];
+  for (const p of P) { const sp = textSprite(p.ic + ' ' + p.t.replace(/ \(.*\)$/, ''), '#2e7d32', '#ffffff', 22); sp.position.set(p.x, 32, p.z); sp.renderOrder = 5; sp.userData.keepIn = true; scene.add(sp); OWNMK.objs.push(sp); } }
 function myFactory() { if (!L.fac && myCompany() && !L.facMig) { L.facMig = true; L.fac = { i: 0, mode: 'buy', day: GT.day }; } /* companies created before: they keep their factory */ return L.fac && facSpots()[L.fac.i] ? L.fac : null; }
 function factoryDeal(i, mode) { const co = myCompany(); const price = co ? ECO.FACTORY_PRICE[co.factory] : 3000;
   if (myFactory()) return banner('Tu as déjà une usine', 1400); if (mode === 'buy' ? !payMoney(price) : !payMoney(FAC_RENT(price))) return;
@@ -4424,7 +4438,7 @@ function serviceMenu(d) {
     }
     if (kind === 'station') {
       const car = nearestOwnCar() || player.inCar;
-      return openMenu(T, [{ sep: car ? 'Véhicule : essence ' + Math.round(car.fuel ?? 100) + ' %' : 'Gare ton véhicule devant la station' }, { t: (player.inCar && player.inCar.electric ? '🔋 Recharger' : '⛽ Faire le plein') + ' (1 $ par 5 %)', dis: !car || (car.fuel ?? 100) >= 100, fn: () => { const n = Math.ceil((100 - (car.fuel ?? 100)) / 5); if (payMoney(n)) car.fuel = 100; } }, ...buy(['jerrycan', 'eau', 'soda', 'sandwich'])]);
+      return openMenu(T, [{ sep: car ? 'Véhicule : essence ' + Math.round(car.fuel ?? 100) + ' %' : 'Gare ton véhicule devant la station' }, { t: (player.inCar && player.inCar.electric ? '🔋 Recharger' : '⛽ Faire le plein') + ' (0,40 $ par ' + (player.inCar && player.inCar.electric ? 'kWh' : 'litre') + (car ? ', ' + fuelPrice(car) + ' $' : '') + ')', dis: !car || car.noFuel || (car.fuel ?? 100) >= 100, fn: () => { const n = fuelPrice(car); if (payMoney(n)) car.fuel = 100; } }, ...buy(['jerrycan', 'eau', 'soda', 'sandwich'])]);
     }
   });
 }
@@ -4542,7 +4556,7 @@ function lifeAction() {
   if (player.inCar) {
     const c = player.inCar, at = (list) => list.find(p => Math.hypot(p.x - c.obj.position.x, p.z - c.obj.position.z) < 2.2);
     if (Math.abs(c.speed) < 1 && at(pumpSpots) && at(pumpSpots).hw && wevOn('penurie')) { banner('⛽ Pénurie d’essence : cette station d’autoroute ne vend plus de carburant', 2000); return true; }
-    if (Math.abs(c.speed) < 1 && at(pumpSpots)) { const n = Math.ceil((100 - (c.fuel ?? 100)) / 5 * (at(pumpSpots).hw ? 1.5 : 1)); if (n <= 0) banner('Réservoir déjà plein', 1000); else if (payMoney(n)) { c.fuel = 100; banner('⛽ Plein fait (−' + n + ' $)', 1400); } return true; }
+    if (Math.abs(c.speed) < 1 && at(pumpSpots)) { const n = c.noFuel ? 0 : fuelPrice(c, at(pumpSpots).hw); if (n <= 0) banner(c.noFuel ? 'Ce véhicule n’a pas de moteur' : 'Réservoir déjà plein', 1000); else if (payMoney(n)) { c.fuel = 100; banner('⛽ Plein fait (−' + n + ' $)', 1400); } return true; }
     if (Math.abs(c.speed) < 1 && at(repairSpots)) { if ((c.hp ?? 100) >= 100) banner('Véhicule en parfait état', 1000); else if (payMoney(repairPrice(20))) { c.hp = 100; banner('🔧 Réparé par le garagiste (−20 $)', 1500); } return true; }
     return false;
   }
@@ -4621,7 +4635,7 @@ function updateLife(dt) {
     if ((car.hp ?? 100) > 0) car.brokeMsg = false; if ((car.fuel ?? 100) > 0) car.fuelMsg = false;
     car.fuel = car.fuel ?? rr(45, 100); car.hp = car.hp ?? 100;
     carWear(car, dt); car.used = gameNow();
-    car.fuel = Math.max(0, car.fuel - Math.abs(car.speed) * dt * 0.018 * (car.cons ? (car.electric ? car.cons / 18 : car.cons / 7) : 1) * MOTORS[car.mot].cons * TIRES[car.tg].cons);
+    if (!car.noFuel) car.fuel = Math.max(0, car.fuel - Math.abs(car.speed) * dt * fuelRate(car) * MOTORS[car.mot].cons * TIRES[car.tg].cons);
     for (const it of intersections.values()) {
       if (Math.abs(it.x - car.obj.position.x) < 3 && Math.abs(it.z - car.obj.position.z) < 3 && Math.abs(car.speed) > 6) {
         const h = car.obj.rotation.y, axis = Math.abs(Math.sin(h)) > Math.abs(Math.cos(h)) ? 'x' : 'z';
@@ -4682,7 +4696,7 @@ function lifePrompt() {
   if (parkomatNear()) return L.street ? 'E : horodateur — payer 1 h (' + PAID.price + ' $)' : 'Horodateur';
   if (player.inCar) {
     const c = player.inCar, at = (list) => list.find(p => Math.hypot(p.x - c.obj.position.x, p.z - c.obj.position.z) < 2.2);
-    if (at(pumpSpots)) return Math.abs(c.speed) < 1 ? 'E : faire le plein (' + Math.ceil((100 - (c.fuel ?? 100)) / 5 * (at(pumpSpots).hw ? 1.5 : 1)) + ' $) · essence ' + Math.round(c.fuel ?? 100) + ' %' : 'Arrête-toi dans le cercle';
+    if (at(pumpSpots)) return Math.abs(c.speed) < 1 ? 'E : faire le plein (' + Math.round(fuelLitres(c)) + (c.electric ? ' kWh, ' : ' L, ') + fuelPrice(c, at(pumpSpots).hw) + ' $) · essence ' + Math.round(c.fuel ?? 100) + ' %' : 'Arrête-toi dans le cercle';
     if (at(repairSpots)) return Math.abs(c.speed) < 1 ? 'E : faire réparer (20 $) · état ' + Math.round(c.hp ?? 100) + ' %' : 'Arrête-toi sur la place';
     return (c.fuel ?? 100) <= 0 ? '⛽ Panne d’essence ! Jerrycan (I) ou station-service' : '';
   }
@@ -5861,6 +5875,10 @@ const LOGO_COL_ALL = ['#c0392b', '#e67e22', '#27ae60', '#16a085', '#2980b9', '#8
 const LOGO_COL = ['#1d2740', '#ffffff', '#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#16a085', '#2980b9', '#8e44ad', '#e84393', '#111111', '#7f8c8d'];
 const LOGO_ICONS = ['Star', 'Heart', 'Leaf', 'Lighting', 'Hammer', 'Box', 'Planet', 'Pizza', 'Burger', 'Cart', 'Blue_House', 'Cloud'];
 const LOGO_IMG = {};
+// every interface picture (phone apps, logos, machines, engines, tyres) is fetched during the first loading screen
+const UI_PRE = [];
+async function preloadLogoIcons() { let L = []; try { L = await (await fetch(BASE + 'ui/list.json?' + ASSET_V)).json(); } catch (e) { return; }
+  await Promise.all(L.map(f => new Promise(r => { const im = new Image(); im.onload = im.onerror = r; im.src = BASE + f; UI_PRE.push(im); const m = /^ui\/([^/]+)\.png$/.exec(f); if (m && LOGO_ICONS.includes(m[1])) LOGO_IMG[m[1]] = im; }))); }
 function defaultLogo(co) { const w = String(co.name || 'E').split(/\s+/).filter(Boolean); return { shape: 'cercle', bg: '#2980b9', fg: '#ffffff', txt: (w[0] || 'E')[0].toUpperCase() + ((w[1] || '')[0] || '').toUpperCase(), icon: '' }; }
 function logoCanvas(lg, S = 256) { const cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d'), c = S / 2, r = S * 0.46; g.fillStyle = lg.bg; g.strokeStyle = lg.fg; g.lineWidth = S * 0.04; g.beginPath();
   if (lg.shape === 'carre') g.roundRect(S * 0.05, S * 0.05, S * 0.9, S * 0.9, S * 0.12); else if (lg.shape === 'losange') { g.moveTo(c, c - r); g.lineTo(c + r, c); g.lineTo(c, c + r); g.lineTo(c - r, c); g.closePath(); }
@@ -6147,7 +6165,7 @@ function bindFac(el) {
       const A = pack ? packAlloc(k) : null; if (pack && !A.ok) return banner('Pack indisponible : plus de bâtiment libre', 1600);
       if (!payMoney(pay)) return; try { ECO.createCompany(ecoState().companies, playerId(), n, k); } catch (e) { M.money += pay; return banner(e.message, 1500); }
       L.facMig = true; L.truck = null; FAC.mairie = false; const c2 = myCompany(); c2.day0 = GT.day; c2.logo = defaultLogo(c2); applyLogo(c2);
-      if (pack) { L.pack = { k, rent, months: packMonths(k), start: GT.day, due: GT.day + ECO.MONTH_DAYS, paid: 1, missed: 0, arrears: 0, pen: 0, fac: A.fac, wh: A.wh, whSize: A.whSize, office: A.office, state: 'actif' }; packGrant(L.pack); companyTruck(); }
+      if (pack) { L.pack = { k, rent, months: packMonths(k), start: GT.day, due: GT.day + ECO.MONTH_DAYS, paid: 1, missed: 0, arrears: 0, pen: 0, fac: A.fac, wh: A.wh, whSize: A.whSize, office: A.office, state: 'actif' }; packGrant(L.pack); companyTruck(); setTimeout(() => { const P = myPlaces(), f = P.find(p => p.ic === '🏭'); if (f) { L.gps = new THREE.Vector3(f.x, 0, f.z); L.gpsLabel = f.t; } phoneNotify('📍 Mes biens', P.filter(p => p.ic !== '🚗').map(p => p.ic + ' ' + p.t + ' — ' + p.city).join(' · ') + ' · Téléphone → Mes biens'); }, 50); }
       FAC.cs = null; FAC.tab = pack ? 'production' : 'nofac'; updateMissionHud(); phoneNotify('🏭 Entreprise', n + ' créée' + (pack ? ' · Pack Entrepreneur signé' : '')); banner('🏭 Entreprise créée : ' + n + ' (−' + pay.toLocaleString('fr-FR') + ' $)', 1800); }
     facRender(); });
   { const cb = el.querySelector('#csRead'); if (cb) cb.onchange = () => { FAC.cs.read = cb.checked; facRender(); }; }
@@ -6577,7 +6595,7 @@ function buildConcession() {
   labelAt('Vente', 2.5, 0.3); OFFICE(2.5, 2.0); iput('I_Library', 0.3, 2.4, Math.PI / 2); roomNPC(2.5, 2.8, 'Idle_B-loop', Math.PI);
   labelAt('Direction / Financement', 20, 0.3); OFFICE(20.0, 2.0); iput('I_Library', 22.2, 2.4, -Math.PI / 2); PLANT('medium', 18.2, 0.6); roomNPC(20.0, 2.8, 'Idle_B-loop', Math.PI);
   labelAt('🚗 Concession', 11.25, 0.3); counter(11.25, 2.6, 3); roomNPC(11.25, 1.9, 'Idle_A-loop', 0);
-  const R0 = curRoom, pick3 = (cat, n, biz) => { const L2 = VCAT.filter(v => v.cat === cat && (biz || !v.business)).sort((a, b) => a.price - b.price); return Array.from({ length: Math.min(n, L2.length) }, (_, k) => L2[Math.floor((k + 0.5) * L2.length / n)]); };
+  const R0 = curRoom, pick3 = (cat, n, biz) => { const L2 = VCAT.filter(v => v.cat === cat && !v.hide && (biz || !v.business)).sort((a, b) => a.price - b.price); return Array.from({ length: Math.min(n, L2.length) }, (_, k) => L2[Math.floor((k + 0.5) * L2.length / n)]); };
   const picks = [...pick3('car', 3), ...pick3('race', 2), ...pick3('bike', 2), ...pick3('emergency', 1, true)];
   const spots = [[3.4, 8.5, 0.7], [3.4, 14.0, 0.7], [3.4, 19.5, 0.7], [18.9, 8.5, -0.7], [18.9, 14.0, -0.7], [16.8, 18.6, -0.3], [7.6, 20.5, 0.2], [12.6, 20.6, -0.2]] /* utility van kept clear of the side wall */;
   // bikes on the two front spots (short), the rest in order
@@ -7137,7 +7155,7 @@ function openBigMap(mode) { // full-screen map of the whole world (5 towns, moto
     const dot = (x, z, col, r, txt) => { const [a, b] = w2s(x, z); g.fillStyle = col; g.beginPath(); g.arc(a, b, r, 0, 7); g.fill(); if (txt) { g.font = 'bold 13px sans-serif'; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3; g.strokeText(txt, a + r + 3, b + 4); g.fillText(txt, a + r + 3, b + 4); } };
     for (const [n, x, z] of [['Ville Principale', 0, 0], ...Object.entries(WORLD.cities).map(([k2, q]) => [CITY_NAME[k2], q[0], q[1]]), ...WORLD.villages.map(v => [v.n, v.road[v.road.length - 1][0], v.road[v.road.length - 1][1]])]) dot(x, z, 'rgba(0,0,0,0)', 0, n);
     if (V.s > 0.12) for (const [n, x, z] of destinations()) dot(x, z, 'rgba(255,255,255,.9)', 5, V.s > 0.35 ? n : '');
-    for (const p of L.props) { const u = doors[p.uid]; if (u) dot(u.x, u.z, '#ffd54f', 7, '🏠'); }
+    for (const p of myPlaces()) dot(p.x, p.z, '#2e7d32', 8, p.ic + (V.s > 0.2 ? ' ' + p.t : ''));
     dot(player.pos.x, player.pos.z, '#e53935', 7, 'Moi'); };
   const zoom = (f, px = CW / 2, pz = CH / 2) => { const [wx, wz] = s2w(px, pz); V.s = Math.max(minS(), Math.min(3, V.s * f)); V.x = wx - (px - CW / 2) / V.s; V.z = wz - (pz - CH / 2) / V.s; draw(); };
   fit(); V.s = Q.get('world') ? minS() : Math.max(minS(), 0.6); if (Q.get('world')) { V.x = 0; V.z = 0; } draw();
@@ -7152,7 +7170,7 @@ function openBigMap(mode) { // full-screen map of the whole world (5 towns, moto
     else { pts.set(e.pointerId, n); const [p1, p2] = [...pts.values()], d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]), r = c.getBoundingClientRect(); if (pinch) zoom(d / pinch, (p1[0] + p2[0]) / 2 - r.left, (p1[1] + p2[1]) / 2 - r.top); pinch = d; moved = 99; } });
   const up = (e) => { const was = pts.size; pts.delete(e.pointerId); if (pts.size < 2) pinch = 0; if (was !== 1 || moved > 8) return;
     const r = c.getBoundingClientRect(), [x, z] = s2w(e.clientX - r.left, e.clientY - r.top);
-    const near = [...destinations(), ...L.props.map(p => ['🏠 Appartement ' + doors[p.uid].label, doors[p.uid].x, doors[p.uid].z])].sort((a, b) => Math.hypot(a[1] - x, a[2] - z) - Math.hypot(b[1] - x, b[2] - z))[0];
+    const near = [...destinations(), ...myPlaces().map(p => [p.ic + ' ' + p.t, p.x, p.z])].sort((a, b) => Math.hypot(a[1] - x, a[2] - z) - Math.hypot(b[1] - x, b[2] - z))[0];
     const pickN = near && Math.hypot(near[1] - x, near[2] - z) < 14 / V.s + 10 ? near : ['📍 Point choisi', x, z];
     close();
     if (mode === 'taxi') { banner('Le taxi ne va qu’aux destinations de la liste', 1500); }
@@ -7163,26 +7181,58 @@ function openBigMap(mode) { // full-screen map of the whole world (5 towns, moto
 let VCAT = [];
 const VCATN = { car: 'Voitures', race: 'Sport & course', emergency: 'Urgence & service', truck: 'Camions & bus', bike: 'Deux-roues', construction: 'Chantier & ferme' };
 function hv(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } const x = Math.sin(h) * 43758.5453; return x - Math.floor(x); }
+// vehicle type of every pack model (vmp/fix.json, measured from the models): price $, power ch, consumption (L or kWh /100 km), seats, trunk L, tank L (or battery kWh), electric share
+let VFIX = {};
+const VTYPE = {
+  cit: ['Citadine', 6000, 14000, 70, 110, 4.5, 6, 4, 250, 40, 0.3], berl: ['Berline', 12000, 26000, 110, 190, 5.5, 8, 5, 450, 55, 0.25], suv: ['SUV', 18000, 34000, 150, 250, 7, 10, 5, 550, 65, 0.2],
+  van: ['Utilitaire', 15000, 30000, 110, 170, 8, 11, 3, 3000, 75, 0.15], limo: ['Limousine', 40000, 90000, 200, 350, 11, 15, 6, 400, 80, 0], sport: ['Sportive', 30000, 160000, 250, 650, 9, 16, 2, 120, 70, 0],
+  pick: ['Pick-up', 18000, 38000, 150, 300, 9, 13, 5, 1000, 80, 0], bus: ['Autobus', 120000, 200000, 300, 420, 30, 40, 45, 2000, 300, 0], bus2: ['Bus à étage', 180000, 250000, 350, 450, 35, 45, 80, 1000, 350, 0],
+  scol: ['Bus scolaire', 90000, 130000, 250, 320, 28, 35, 50, 500, 250, 0], semi: ['Semi-remorque', 110000, 180000, 450, 600, 32, 40, 2, 40000, 600, 0], port: ['Camion porteur', 60000, 110000, 250, 380, 20, 28, 3, 15000, 300, 0],
+  ord: ['Benne à ordures', 120000, 160000, 300, 400, 40, 50, 3, 12000, 300, 0], food: ['Food-truck', 40000, 70000, 150, 220, 14, 18, 2, 2000, 100, 0], cc: ['Camping-car', 60000, 110000, 160, 220, 12, 16, 4, 1500, 120, 0],
+  fourg: ['Fourgon', 30000, 50000, 130, 180, 10, 13, 3, 6000, 80, 0], rem: ['Remorque', 8000, 20000, 0, 0, 0, 0, 0, 3000, 0, 0], pomp: ['Pompiers', 250000, 400000, 350, 500, 35, 45, 6, 2000, 300, 0],
+  dep: ['Dépanneuse', 70000, 120000, 250, 350, 18, 25, 2, 1000, 150, 0], tug: ['Tracteur de piste', 30000, 50000, 80, 120, 8, 12, 1, 0, 60, 0], blinde: ['Blindé', 150000, 250000, 300, 450, 22, 30, 8, 500, 150, 0],
+  amb: ['Ambulance', 80000, 120000, 160, 220, 12, 15, 4, 1500, 90, 0], police: ['Police', 35000, 60000, 200, 380, 9, 13, 4, 400, 65, 0], tomb: ['Tombereau', 500000, 900000, 1500, 2500, 150, 200, 1, 60000, 2000, 0],
+  toupie: ['Toupie béton', 120000, 170000, 350, 430, 35, 45, 2, 8000, 300, 0], benne: ['Camion benne', 90000, 140000, 350, 450, 30, 40, 2, 15000, 300, 0], tract: ['Tracteur', 50000, 120000, 100, 300, 15, 25, 1, 0, 200, 0],
+  amph: ['Amphibie', 60000, 100000, 200, 300, 20, 30, 2, 1000, 150, 0], clark: ['Chariot élévateur', 20000, 35000, 40, 80, 5, 7, 1, 0, 30, 1],
+  golf: ['Voiturette', 3000, 8000, 5, 8, 6, 8, 2, 100, 12, 1], neige: ['Motoneige', 8000, 15000, 60, 150, 10, 14, 2, 30, 55, 0], moto: ['Moto', 6000, 20000, 50, 200, 4, 6, 2, 20, 22, 0],
+  quad: ['Quad', 6000, 12000, 30, 60, 6, 8, 2, 30, 26, 0], motoel: ['Moto électrique', 20000, 40000, 100, 200, 8, 12, 2, 10, 28, 1], scoot: ['Scooter', 2000, 4000, 5, 15, 2.5, 3, 2, 25, 12, 0], velo: ['Vélo', 300, 1500, 0, 0, 0, 0, 1, 0, 0, 0] };
+const VDEF = { car: 'berl', race: 'sport', emergency: 'police', truck: 'port', bike: 'moto', construction: 'benne' };
 function vehSpecs(n, cat) {
-  const r = hv(n), r2 = hv(n + 'x');
-  const B = { car: [6000, 26000, 70, 190, 4.5, 8.5, 5, 380], race: [30000, 160000, 250, 650, 9, 16, 2, 120], emergency: [35000, 90000, 150, 380, 9, 18, 4, 900], truck: [45000, 160000, 230, 520, 22, 38, 3, 12000], bike: [800, 9000, 5, 90, 1.8, 4.5, 2, 20], construction: [40000, 140000, 120, 420, 15, 30, 1, 2000] }[cat];
-  const electric = (cat === 'car' && r2 < 0.25) || (cat === 'bike' && r2 < 0.4);
-  const price = Math.round((B[0] + (B[1] - B[0]) * r) / 50) * 50;
-  return { price, power: Math.round(B[2] + (B[3] - B[2]) * r), cons: electric ? +(12 + 10 * r).toFixed(1) : +(B[4] + (B[5] - B[4]) * r).toFixed(1), electric,
-    seats: B[6], trunk: Math.round(B[7] * (0.7 + 0.6 * r2)), business: cat === 'truck' || cat === 'construction' || cat === 'emergency' };
+  const r = hv(n), r2 = hv(n + 'x'), t = (VFIX[n] && VFIX[n].t) || VDEF[cat] || 'berl', B = VTYPE[t];
+  const electric = r2 < B[10], ev = electric && B[10] < 1;
+  const cons = B[5] ? (ev ? +(14 + 8 * r).toFixed(1) : +(B[5] + (B[6] - B[5]) * r).toFixed(1)) : 0;
+  return { type: t, tname: B[0], price: Math.round((B[1] + (B[2] - B[1]) * r) / 50) * 50, power: Math.round(B[3] + (B[4] - B[3]) * r), cons, electric, tank: ev ? Math.round(50 + 25 * r2 / Math.max(0.01, B[10])) : B[9],
+    seats: B[7], trunk: Math.round(B[8] * (0.85 + 0.3 * r2)), noFuel: !B[5], hide: t === 'rem', business: cat === 'truck' || cat === 'construction' || cat === 'emergency' };
 }
+async function loadVFix() { if (Object.keys(VFIX).length) return VFIX; try { VFIX = await (await fetch(BASE + 'vmp/fix.json?' + ASSET_V)).json(); } catch (e) { VFIX = {}; } return VFIX; }
 async function loadVCat() {
-  try { const info = await (await fetch(BASE + 'vmp/info.json')).json(); VCAT = info.map(i => ({ n: i.n, cat: i.cat, ...vehSpecs(i.n, i.cat) })); } catch (e) { VCAT = []; }
+  try { const [info] = await Promise.all([fetch(BASE + 'vmp/info.json').then(r => r.json()), loadVFix()]); VCAT = info.map(i => ({ n: i.n, cat: i.cat, ...vehSpecs(i.n, i.cat) })); } catch (e) { VCAT = []; }
 }
-const vLoading = {};
+const vLoading = {}, VMP_SCALE = 0.82, VMP_CACHE = 'cc-sw-v5'; // same cache as sw.js (keep the names equal): the models are stored once on the device
+// every pack model is downloaded once at the first launch and kept in the browser cache storage: buying or meeting a vehicle never waits for the network
+async function vmpBuf(n) { const url = BASE + 'vmp/' + n + '.glb';
+  try { if (self.caches) { const c = await caches.open(VMP_CACHE); let r = await c.match(url); if (!r) { r = await fetch(url); if (r.ok) await c.put(url, r.clone()); } return await r.arrayBuffer(); } } catch (e) {}
+  return await (await fetch(url)).arrayBuffer(); }
+const VMP_PRE = { hit: 0, got: 0, fail: 0 };
+async function vmpPrefetchAll(onp) { if (!VCAT.length) await loadVCat(); const names = VCAT.map(v => v.n); let c = null; try { c = self.caches && await caches.open(VMP_CACHE); } catch (e) {}
+  let done = 0, i = 0; const one = async () => { while (i < names.length) { const n = names[i++], url = BASE + 'vmp/' + n + '.glb';
+      try { if (c) { if (await c.match(url)) VMP_PRE.hit++; else { const r = await fetch(url); if (r.ok) { await c.put(url, r); VMP_PRE.got++; } else VMP_PRE.fail++; } } else { await fetch(url).then(r => r.arrayBuffer()); VMP_PRE.got++; } } catch (e) { VMP_PRE.fail++; }
+      done++; onp && onp(done, names.length); } };
+  await Promise.all(Array.from({ length: 6 }, one)); return done; }
 function loadVeh(n) {
   if (proto['V_' + n]) return Promise.resolve();
-  return vLoading[n] = vLoading[n] || new GLTFLoader().loadAsync(BASE + 'vmp/' + n + '.glb').then(g => {
-    const root = g.scene; root.updateMatrixWorld(true);
-    let bb = new THREE.Box3().setFromObject(root); const s = bb.getSize(new THREE.Vector3());
-    const wrap = new THREE.Group(); wrap.add(root); if (s.x > s.z) root.rotation.y = Math.PI / 2;
-    const cat = (VCAT.find(v => v.n === n) || {}).cat, LEN = { car: 4.3, race: 4.6, emergency: 5.6, truck: 9.5, bike: 2.0, construction: 7 }[cat] || 4.3; wrap.scale.setScalar(LEN / Math.max(s.x, s.z)); wrap.updateMatrixWorld(true);
-    bb = new THREE.Box3().setFromObject(wrap); const c = bb.getCenter(new THREE.Vector3()); root.position.set(-c.x, -bb.min.y - 0.24, -c.z); wrap.updateMatrixWorld(true);
+  return vLoading[n] = vLoading[n] || Promise.all([vmpBuf(n), loadVFix()]).then(([buf]) => new GLTFLoader().parseAsync(buf, BASE + 'vmp/')).then(g => {
+    const root = g.scene; root.updateMatrixWorld(true); const F = VFIX[n] || {};
+    // pieces of the model floating away from the body (pack defect, measured offline): their triangles are removed
+    if (F.strip) root.traverse(o => { if (!o.isMesh) return; const gg = o.geometry, P = gg.attributes.position, v = new THREE.Vector3(), inB = i => { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); return F.strip.some(([a, b]) => v.x >= a[0] && v.y >= a[1] && v.z >= a[2] && v.x <= b[0] && v.y <= b[1] && v.z <= b[2]); };
+      const I = gg.index ? Array.from(gg.index.array) : Array.from({ length: P.count }, (_, i) => i), keep = [];
+      for (let i = 0; i < I.length; i += 3) if (!(inB(I[i]) && inB(I[i + 1]) && inB(I[i + 2]))) keep.push(I[i], I[i + 1], I[i + 2]);
+      if (keep.length < I.length) { gg.setIndex(keep); gg.clearGroups(); } });
+    // body modelled at an angle in the file: turned straight using its axles
+    const wrap = new THREE.Group(); wrap.add(root); root.rotation.y = (F.yaw || 0) * Math.PI / 180; root.updateMatrixWorld(true);
+    let bb = new THREE.Box3().setFromObject(root); const s = bb.getSize(new THREE.Vector3()); if (s.x > s.z) root.rotation.y += Math.PI / 2;
+    wrap.scale.setScalar(VMP_SCALE); wrap.updateMatrixWorld(true); // one scale for the whole pack (real proportions, matched to the city cars)
+    bb = new THREE.Box3().setFromObject(wrap); const c = bb.getCenter(new THREE.Vector3()); root.position.set(-c.x / VMP_SCALE, (-bb.min.y - 0.24) / VMP_SCALE, -c.z / VMP_SCALE); wrap.updateMatrixWorld(true);
     const parts = []; wrap.traverse(o => { if (!o.isMesh) return; const mats = Array.isArray(o.material) ? o.material : [o.material]; parts.push({ geo: o.geometry, mat: mats[0], mtx: o.matrixWorld.clone(), wheel: /wheel/i.test(o.name) || /wheel/i.test(o.parent && o.parent.name || '') }); });
     proto['V_' + n] = { parts: mergeParts(parts), bb: new THREE.Box3().setFromObject(wrap) };
   }).catch(e => console.warn('vmp', n, e));
@@ -7198,11 +7248,11 @@ async function dealerUI2(d) {
   const tabs = document.createElement('div'); tabs.className = 'dtabs'; m.append(tabs);
   for (const [k, lab] of Object.entries(VCATN)) { const b = document.createElement('button'); b.textContent = lab; b.className = DSTATE.cat === k ? 'on' : ''; b.onclick = () => { DSTATE.cat = k; DSTATE.page = 0; dealerUI2(d); }; tabs.append(b); }
   if (!L.permis) { const p = document.createElement('p'); p.textContent = '⚠️ Il te faut le permis de conduire (mairie) pour acheter.'; m.append(p); }
-  const list = VCAT.filter(v => v.cat === DSTATE.cat && soldHere(v.n, d.x, d.z)), PER = 8, pages = Math.max(1, Math.ceil(list.length / PER)), page = list.slice(DSTATE.page * PER, DSTATE.page * PER + PER);
+  const list = VCAT.filter(v => v.cat === DSTATE.cat && !v.hide && soldHere(v.n, d.x, d.z)), PER = 8, pages = Math.max(1, Math.ceil(list.length / PER)), page = list.slice(DSTATE.page * PER, DSTATE.page * PER + PER);
   const grid = document.createElement('div'); grid.className = 'dgrid'; m.append(grid);
   for (const v of page) {
     const c = document.createElement('div'); c.className = 'dcar';
-    c.innerHTML = vThumbImg(v) + '<b></b><ul><li>💰 ' + v.price.toLocaleString('fr-FR') + ' $</li><li>⚡ Puissance : ' + v.power + ' ch</li><li>' + (v.electric ? '🔋 Électrique : ' + v.cons + ' kWh/100 km' : '⛽ Consommation : ' + v.cons + ' L/100 km') + '</li><li>💺 Places : ' + v.seats + ' · 🧳 ' + v.trunk + ' L</li>' + (v.business ? '<li>🏢 Réservé aux entreprises</li>' : '') + '</ul>';
+    c.innerHTML = vThumbImg(v) + '<b></b><ul><li>💰 ' + v.price.toLocaleString('fr-FR') + ' $</li><li>🚘 ' + v.tname + '</li>' + (v.noFuel ? '<li>🚲 Sans moteur</li>' : '<li>⚡ Puissance : ' + v.power + ' ch</li><li>' + (v.electric ? '🔋 Électrique : ' + v.cons + ' kWh/100 km · batterie ' + v.tank + ' kWh' : '⛽ Consommation : ' + v.cons + ' L/100 km · réservoir ' + v.tank + ' L') + '</li>') + '<li>💺 Places : ' + v.seats + ' · 🧳 ' + v.trunk + ' L</li>' + (v.business ? '<li>🏢 Réservé aux entreprises</li>' : '') + '</ul>';
     c.querySelector('b').textContent = (exclusiveCity(v.n) ? '★ ' : '') + v.n.replace(/_/g, ' ');
     const btn = document.createElement('button'); btn.textContent = v.business ? 'Entreprises uniquement' : 'Choisir'; btn.disabled = !L.permis || v.business;
     btn.onclick = () => { btn.textContent = 'Confirmer l’achat (' + v.price.toLocaleString('fr-FR') + ' $)'; btn.onclick = () => { if (!payMoney(v.price)) return; buyVeh(d, v); closeMenu(); }; };
@@ -7220,6 +7270,10 @@ const TIRES = [{ n: 'Petit prix', life: 60, cons: 1, p: 120 }, { n: 'Moyen prix'
 const TIRE_FIT = 40, TIRE_TAX = 0.2;
 const MOTORS = { origine: { n: 'Moteur d’origine', p: 900, perf: 1, cons: 1, wear: 0.5 }, perf: { n: 'Moteur plus performant', p: 3500, perf: 1.25, cons: 1.3, wear: 0.8 }, elec: { n: 'Motorisation électrique', p: 6000, perf: 1.05, cons: 0.6, wear: 0.3 } }; // wear = % per km
 const CAR_COLORS = [['Origine', null], ['Rouge', 0xff6b6b], ['Bleu', 0x6b9bff], ['Vert', 0x7bd67b], ['Jaune', 0xffe066], ['Noir', 0x555555], ['Blanc', 0xffffff]];
+// fuel used per metre, in % of the tank: litres (or kWh) per 100 km over the tank size; a 50 L car at 7 L/100 km keeps the former 0.018 %/m
+function fuelRate(c) { if (!c.cons) return 0.018; const tank = c.tank || 50; return (c.electric ? 0.07 : 0.128) * c.cons / tank; }
+function fuelLitres(c) { return (100 - (c.fuel ?? 100)) / 100 * (c.tank || 50); }
+function fuelPrice(c, hw) { return Math.ceil(fuelLitres(c) * 0.4 * (hw ? 1.5 : 1)); }
 function carInit(c) { if (c.tire == null) c.tire = 100; if (c.tg == null) c.tg = 1; if (!c.mot) c.mot = c.electric ? 'elec' : 'origine'; if (c.km == null) c.km = 0; if (c.hp == null) c.hp = 100; return c; }
 function carWear(c, dt) { carInit(c); const d = Math.abs(c.speed) * dt / 1000; if (!d) return; c.km += d; c.tire = Math.max(0, c.tire - d / TIRES[c.tg].life * 100); c.hp = Math.max(0, c.hp - d * MOTORS[c.mot].wear); }
 function crashDamage(c, kmh) { carInit(c); const dmg = kmh < 20 ? 0 : kmh < 50 ? 5 : kmh < 90 ? 15 : kmh < 150 ? 40 : 100; if (dmg) { c.hp = Math.max(0, c.hp - dmg); c.tire = Math.max(0, c.tire - dmg); } return dmg; } // §10.4: tiers of impact speed, from 20 km/h
@@ -7249,7 +7303,7 @@ async function buyVeh(d, v, pos) {
   if (pos) { o.position.set(pos.x, SW + 0.24, pos.z); o.rotation.y = pos.r || 0; }
   else { o.position.set(d.x + d.out[0] * 3 + d.out[1] * 5, SW + 0.24, d.z + d.out[1] * 3 + d.out[0] * 5); o.rotation.y = Math.atan2(d.out[1], -d.out[0]); }
   scene.add(o);
-  const car = { obj: o, speed: 0, owned: true, fuel: 100, hp: 100, name: v.n.replace(/_/g, ' '), vmp: v.n, power: v.power, cons: v.cons, electric: v.electric };
+  const car = { obj: o, speed: 0, owned: true, fuel: 100, hp: 100, name: v.n.replace(/_/g, ' '), vmp: v.n, power: v.power, cons: v.cons, electric: v.electric, tank: v.tank, noFuel: v.noFuel };
   parkedPlayerCars.push(car); L.owned.push(car);
   if (!pos) { banner('🚗 ' + car.name + ' achetée, garée devant la concession', 2000); phoneNotify('🚗 Concession', car.name + ' achetée'); }
   return car;
@@ -7400,7 +7454,7 @@ function vehiclePanel(car) {
   UI.open = true; keys.clear(); if (document.pointerLockElement) document.exitPointerLock();
   const m = document.getElementById('menu'); m.style.display = 'flex'; m.innerHTML = ''; m._refresh = null;
   const h = document.createElement('div'); h.className = 'mh'; h.innerHTML = '<b>🚗 ' + (car.name || 'Mon véhicule') + '</b><span>⛽ ' + Math.round(car.fuel ?? 100) + ' % · 🔧 ' + Math.round(car.hp ?? 100) + ' %</span>'; m.append(h);
-  const spec = document.createElement('p'); spec.textContent = v ? ('⚡ ' + v.power + ' ch · ' + (v.electric ? '🔋 ' + v.cons + ' kWh/100 km' : '⛽ ' + v.cons + ' L/100 km') + ' · 👥 ' + v.seats + ' places · valeur ' + v.price.toLocaleString('fr-FR') + ' $') : ('⚡ ' + (car.power || '—') + ' ch'); m.append(spec);
+  const spec = document.createElement('p'); spec.textContent = v ? (v.tname + ' · ' + (v.noFuel ? 'sans moteur' : '⚡ ' + v.power + ' ch · ' + (v.electric ? '🔋 ' + v.cons + ' kWh/100 km' : '⛽ ' + v.cons + ' L/100 km')) + ' · 👥 ' + v.seats + ' places · valeur ' + v.price.toLocaleString('fr-FR') + ' $') : ('⚡ ' + (car.power || '—') + ' ch'); m.append(spec);
   const tt = document.createElement('i'); tt.textContent = '🧳 Coffre : ' + trunkUsed(car) + ' / ' + cap + ' emplacements'; m.append(tt);
   const grid = document.createElement('div'); grid.className = 'tgrid'; m.append(grid);
   const cells = []; for (const [id, q] of Object.entries(car.trunk)) for (let k = 0; k < q; k++) cells.push(id);
@@ -7505,7 +7559,7 @@ function hospitalMenu() {
 // ================================================================ PHONE (Smart Phone Asset by PogoNR + Free Icon Pack)
 const PH = { open: false, app: null, stack: [], notifs: [], battery: 100, q: '' };
 const APPS = [
-  { id: 'carte', n: 'Carte', ic: 'Location_Pin' }, { id: 'taxi', n: 'Taxi', ic: 'Star' }, { id: 'urgences', n: 'Urgences', ic: 'Heart' },
+  { id: 'carte', n: 'Carte', ic: 'Location_Pin' }, { id: 'biens', n: 'Mes biens', ic: 'Blue_House' }, { id: 'taxi', n: 'Taxi', ic: 'Star' }, { id: 'urgences', n: 'Urgences', ic: 'Heart' },
   { id: 'reparateur', n: 'Réparateur', ic: 'Hammer' }, { id: 'vehicules', n: 'Mes véhicules', ic: 'Lighting' }, { id: 'livraison', n: 'Livraison', ic: 'Pizza' }, { id: 'banque', n: 'Banque', ic: 'Credit_Card' },
   { id: 'meteo', n: 'Météo', ic: 'Cloud' }, { id: 'missions', n: 'Missions', ic: 'Scroll' }, { id: 'parking', n: 'Parking', ic: 'Cash' },
   { id: 'logement', n: 'Logement', ic: 'Blue_House' }, { id: 'publics', n: 'Services publics', ic: 'Scroll' }, { id: 'fournisseurs', n: 'Fournisseurs', ic: 'Box' }, { id: 'internet', n: 'Internet', ic: 'Planet' },
@@ -7613,10 +7667,14 @@ function destinations() {
 }
 const RESTO_MENU = ['plat', 'pates_bolo', 'sandwich', 'salade_comp', 'soupe', 'dessert', 'smoothie', 'biere'];
 const APP = {
+  biens(s) { const P = myPlaces(); if (!P.length) { s.append(pel('p', 'pt', 'Tu ne possèdes encore aucun bâtiment ni véhicule.')); return; }
+    s.append(pel('p', 'pt', 'Touche une ligne pour lancer le GPS. Un panneau vert flotte au-dessus de chacun de tes bâtiments.'));
+    for (const p of P) { const d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z); s.append(prow(p.ic + ' ' + p.t + ' — ' + p.city + ' · ' + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'), () => { L.gps = new THREE.Vector3(p.x, 0, p.z); L.gpsLabel = p.t; togglePhone(false); banner('📍 GPS : ' + p.t + ' (' + p.city + ')', 1600); })); } },
   carte(s) { const c = pel('canvas', 'pmap'); c.width = 240; c.height = 240; s.append(c); PH.mapCanvas = c; drawPhoneMap();
     const box = pel('div', 'pgps'); s.append(box); PH.gpsBox = box; drawPhoneGps();
     if (L.gps) s.append(prow('Effacer l’itinéraire', () => { L.gps = null; }));
     const mt = navTarget(); if (mt) s.append(prow('🎯 Suivre la mission : ' + mt.label, () => { L.gps = null; }));
+    s.append(prow('📍 Mes biens (usine, entrepôts, bureau, logement…)', () => phoneGo('biens')));
     s.append(prow('🗺️ Agrandir la carte / choisir une destination', () => openBigMap('gps')));
     s.append(prow('🌍 Carte du monde (5 villes, zones, autoroutes)', () => { togglePhone(false); openWorldMap(); }));
     s.append(prow('🔎 Choisir une destination (Internet)', () => { phoneGo('internet'); })); },
@@ -7773,6 +7831,7 @@ function drawWorldOn(cv, cx, cz, span) { // world map centred on (cx, cz), span 
   const g = cv.getContext('2d'), W = cv.width, src = worldMapCanvas(), k = WMAP.S / (2 * WMAP.ext), s = span * k; g.fillStyle = '#2b3240'; g.fillRect(0, 0, W, W);
   g.drawImage(src, (cx + WMAP.ext) * k - s / 2, (cz + WMAP.ext) * k - s / 2, s, s, 0, 0, W, W);
   const toC = (x, z) => [((x - cx) / span + 0.5) * W, ((z - cz) / span + 0.5) * W];
+  g.textAlign = 'center'; g.font = '14px sans-serif'; for (const p of myPlaces()) { const [a1, b1] = toC(p.x, p.z); if (a1 > -10 && b1 > -10 && a1 < W + 10 && b1 < W + 10) { g.fillStyle = '#2e7d32'; g.beginPath(); g.arc(a1, b1, 10, 0, 7); g.fill(); g.fillText(p.ic, a1, b1 + 5); } } g.textAlign = 'left';
   const tg = gpsTarget(); if (tg) { const [a, b] = toC(player.pos.x, player.pos.z), [c2, d] = toC(tg.x, tg.z); g.strokeStyle = '#2196f3'; g.lineWidth = 3; g.beginPath(); g.moveTo(a, b); g.lineTo(c2, d); g.stroke(); g.fillStyle = '#e53935'; g.beginPath(); g.arc(c2, d, 6, 0, 7); g.fill(); }
   const [px, pz] = toC(player.pos.x, player.pos.z); g.fillStyle = '#fff'; g.strokeStyle = '#1565c0'; g.lineWidth = 3; g.beginPath(); g.arc(px, pz, 7, 0, 7); g.fill(); g.stroke();
 }
@@ -7787,7 +7846,8 @@ function drawPhoneMap() {
   g.fillStyle = '#2b3240'; g.fillRect(0, 0, W, W); g.imageSmoothingEnabled = true; g.drawImage(hud.bg, sx, sz, span, span, 0, 0, W, W);
   const toC = (x, z) => [((x + HALF) * k - sx) / span * W, ((z + HALF) * k - sz) / span * W];
   const tg = gpsTarget(); if (tg) { const [ax, ay] = toC(player.pos.x, player.pos.z), [bx, by] = toC(tg.x, tg.z); g.strokeStyle = '#2196f3'; g.lineWidth = 5; g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax, by); g.lineTo(bx, by); g.stroke(); g.fillStyle = '#e53935'; g.beginPath(); g.arc(Math.max(6, Math.min(W - 6, bx)), Math.max(6, Math.min(W - 6, by)), 7, 0, 7); g.fill(); }
-  g.textAlign = 'center'; g.font = '15px sans-serif'; for (const [n, x, z] of destinations()) { const [cx, cy] = toC(x, z); if (cx > -10 && cy > -10 && cx < W + 10 && cy < W + 10) { g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(cx, cy, 10, 0, 7); g.fill(); g.fillText(n.split(' ')[0], cx, cy + 5); } } g.textAlign = 'left';
+  g.textAlign = 'center'; g.font = '15px sans-serif'; for (const p of myPlaces()) { const [cx, cy] = toC(p.x, p.z); if (cx > -10 && cy > -10 && cx < W + 10 && cy < W + 10) { g.fillStyle = '#2e7d32'; g.beginPath(); g.arc(cx, cy, 12, 0, 7); g.fill(); g.fillText(p.ic, cx, cy + 5); } }
+  for (const [n, x, z] of destinations()) { const [cx, cy] = toC(x, z); if (cx > -10 && cy > -10 && cx < W + 10 && cy < W + 10) { g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(cx, cy, 10, 0, 7); g.fill(); g.fillText(n.split(' ')[0], cx, cy + 5); } } g.textAlign = 'left';
   const h = player.inCar ? player.inCar.obj.rotation.y + Math.PI : player.heading; // car models face −Z
   g.save(); g.translate(W / 2, W / 2); g.rotate(-h + Math.PI); g.fillStyle = '#fff'; g.strokeStyle = '#1565c0'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 8); g.lineTo(0, 4); g.lineTo(-8, 8); g.closePath(); g.fill(); g.stroke(); g.restore();
 }
@@ -8633,7 +8693,7 @@ function start() {
       } else if (auto === 'lateair') { window.PENDING = (async () => { const before = Object.keys(proto).filter(n => n.startsWith('AP_')).length; await loadLateAirport(); const A = airfields[0]; console.log('LATEAIRTEST before=' + before + ' after=' + Object.keys(proto).filter(n => n.startsWith('AP_')).length + ' state=' + AP_STATE + ' planes=' + airfields.filter(a => a.plane).length + '/' + airfields.length); game.on = true; player.pos.set(A.pos.x, 0, A.pos.z); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); camera.position.set(A.pos.x + 160, 170, A.pos.z + 160); controls.target.set(A.pos.x, 0, A.pos.z - 40); controls.update(); for (let i = 0; i < 10; i++) { cullT = 0; cullCity(1); } })();
       } else if (auto === 'decoshot') { window.PENDING = (async () => { game.on = true; M.money = 1e7; const b = doors.filter(d => d.type === 'appart' && !d.unit)[3]; const us = unitsOf(b); us.forEach(u => u.npc = false); acquire(us[0], true, true, 'principal'); await goUnit(us[0]); for (let i = 0; i < 10; i++) step(); give('F:I_Sofa_05'); startPlace('F:I_Sofa_05'); const r = inside.room; L.placing.pos.set(r.ox + 1.5, 0, r.oz + 1.2); decoCheck(); const bad = L.placing.ok; L.placing.pos.set(r.ox + r.w / 2, 0, r.oz + r.d / 2 - 1); L.placing.rot = Math.PI / 2; decoCheck(); for (let i = 0; i < 30; i++) step(); console.log('DECO firstOk=' + bad + ' centreOk=' + L.placing.ok + ' bar=' + (DECOM.el && DECOM.el.style.display)); })();
       } else if (auto === 'doorblock') { const DS = doors.filter(d => !d.unit && d.out); const by = {}; let n = 0; for (const L of PUTLOG) { if (!DOOR_BLOCK.test(L[0]) || L[2] > 3) continue; const pts = propPoints(L[0], L[1], L[3], L[4]); for (const d of DS) if (pts.some(([px, pz]) => doorFrontHit(d, px, pz))) { n++; const k = L[0].replace(/_[A-Z]?\d*$/, ''); by[k] = (by[k] || 0) + 1; break; } } console.log('DOORBLOCK remaining=' + n + ' doors=' + DS.length + ' ' + JSON.stringify(by));
-      } else if (auto === 'preload') { window.PENDING = (async () => { const t0 = performance.now(); while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; console.log('PRELOADT ' + ((performance.now() - t0) / 1000).toFixed(1) + 's ipack=' + ipackDone + ' food=' + !!fbxSets.food + ' toys=' + !!fbxSets.toys + ' thumbs=' + Object.values(THUMB).filter(Boolean).length + '/' + Object.keys(THUMB).length + ' atlas=' + !!(VT_IMG && VT_IMG.naturalWidth));
+      } else if (auto === 'preload') { window.PENDING = (async () => { const t0 = performance.now(); while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; console.log('PRELOADT vmp=' + JSON.stringify(VMP_PRE) + ' ui=' + UI_PRE.length + ' ' + ((performance.now() - t0) / 1000).toFixed(1) + 's ipack=' + ipackDone + ' food=' + !!fbxSets.food + ' toys=' + !!fbxSets.toys + ' thumbs=' + Object.values(THUMB).filter(Boolean).length + '/' + Object.keys(THUMB).length + ' atlas=' + !!(VT_IMG && VT_IMG.naturalWidth));
           game.on = true; const times = []; for (const svc of ['epicerie', 'emploi', 'hospital', 'resto', 'jouets']) { const d = doors.find(x => x.service === svc || x.type === svc); if (!d) continue; player.pos.set(d.x + d.out[0] * 2, SW, d.z + d.out[1] * 2); step(); const t1 = performance.now(); await enterDoor(d); step(); const t2 = performance.now(); times.push(svc + ' ' + Math.round(t2 - t1) + 'ms'); exitInterior(true); step(); }
           const t3 = performance.now(); give('pain'); give('F:I_Sofa_05'); await openInventory(); const t4 = performance.now(); closeInv(); console.log('PASSAGE ' + times.join(' · ') + ' · inventaire ' + Math.round(t4 - t3) + 'ms'); })();
       } else if (auto === 'hurt') { game.on = true; const o = { tiers: [15, 30, 70, 120, 160].map(crashHurt) }; L.needs.sante = 100; L.boostUntil = gameNow() + 360; L.needs.sante = 200; step(); o.boostCap = Math.round(L.needs.sante); L.boostUntil = 0; step(); o.afterBoost = Math.round(L.needs.sante); console.log('HURT ' + JSON.stringify(o));
@@ -8661,6 +8721,29 @@ function start() {
             const L = W.filter(w => w.c.x < 0).length, Rr = W.filter(w => w.c.x > 0).length, grounded = W.every(w => Math.abs(w.c.y - w.r - Math.min(...W.map(x => x.c.y - x.r))) < 0.05);
             const two = W.length === 2 && W.every(w => Math.abs(w.c.x) < 0.15); const good = (two || (W.length >= 4 && L === Rr)) && grounded; if (good) ok++; rows.push(n + ':' + W.length + (good ? '' : '!') + (good ? '' : '[L' + L + ' R' + Rr + (grounded ? '' : ' sol') + ']')); }
           for (let i = 0; i < rows.length; i += 14) console.log('WHL ' + rows.slice(i, i + 14).join(' ')); console.log('WHLSUM ok=' + ok + ' / ' + names.length); })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'vaud2') { window.PENDING = (async () => { if (!VCAT.length) await loadVCat(); const A = +(Q.get('a') || 0), B = +(Q.get('b') || 999);
+          for (const v of VCAT.slice(A, B)) { await loadVeh(v.n).catch(() => {}); const n = 'V_' + v.n; if (!proto[n]) { console.log('VA ' + v.n + ' MISSING'); continue; } const o = makeObject(n), PR = proto[n], W = PR.wheelInfo || [], bb = new THREE.Box3().setFromObject(o), s = bb.getSize(new THREE.Vector3());
+            console.log('VA ' + JSON.stringify({ n: v.n, c: v.cat, s: s.toArray().map(x => +x.toFixed(2)), w: W.length, cut: W.filter(w => w.n === -1).map(w => [+w.c.x.toFixed(2), +w.c.y.toFixed(2), +w.c.z.toFixed(2), +w.r.toFixed(2)]), wr: W.map(w => +w.r.toFixed(2)), y0: +bb.min.y.toFixed(2), cons: v.cons, el: v.electric, pw: v.power, seats: v.seats, pr: v.price })); } console.log('VADONE'); })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'vrow') { window.PENDING = (async () => { if (!VCAT.length) await loadVCat(); const L2 = Q.get('only').split(','), view = Q.get('view') || 'side', red = Q.get('red'), sp = +(Q.get('sp') || 12); setFreeCam(true); let k = 0; const X0 = 3000, Y0 = 300, Z0 = 3000;
+          const fl = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x9aa4ad })); fl.position.set(X0, Y0, Z0); scene.add(fl);
+          for (const n0 of L2) { const n = 'V_' + n0; await loadVeh(n0).catch(() => {}); if (!proto[n]) continue; const o = makeObject(n); o.position.set(X0 + k * sp, Y0 + 0.24, Z0); o.rotation.y = view === 'top' ? 0 : Math.PI / 2; scene.add(o); if (Q.get('spin')) spinWheels(o, +Q.get('spin'), 0.37);
+            if (red) for (const w of o.userData.wheels || []) w.pv.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(0xff2020); } });
+            const t = textPlaque(n0, '#222', 2.2); t.position.set(X0 + k * sp, Y0 + 6.5, Z0 - (view === 'top' ? 6 : 0)); scene.add(t); k++; }
+          const cx = X0 + (k - 1) * sp / 2, D = Math.max(14, k * sp * (+(Q.get("zf")) || 0.62));
+          if (view === 'top') { camera.position.set(cx, Y0 + D * 1.3, Z0 + 0.01); controls.target.set(cx, Y0, Z0); } else { camera.position.set(cx, Y0 + 2.2, Z0 + D); controls.target.set(cx, Y0 + 1.6, Z0); } controls.update(); })();
+      } else if (auto === 'vtraffic') { window.PENDING = (async () => { for (let i = 0; i < 200 && !RVEH.length; i++) await new Promise(r => setTimeout(r, 100)); const c = {}; for (const v of RVEH) if (v.truck) c[v.o.userData.name] = (c[v.o.userData.name] || 0) + 1; console.log('VTR ' + RVEH.length + ' ' + JSON.stringify(c)); const sz = {}; for (const v of RVEH) { const n = v.o.userData.name; if (sz[n]) continue; const b = new THREE.Box3().setFromObject(v.o).getSize(new THREE.Vector3()); sz[n] = [b.x, b.y, b.z].map(x => +x.toFixed(1)).sort((a, b) => b - a); } for (const [k, v] of Object.entries(sz)) console.log('VSZ ' + k + ' ' + v); console.log('PLAYERH ' + (player.h || '') + ' lane ' + LANE); })();
+      } else if (auto === 'rivx') { const R = WORLD.river, out = []; const X = (a, b, c, d) => { const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = r[0] * q[1] - r[1] * q[0]; if (!den) return null; const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + r[0] * t, a[1] + r[1] * t] : null; };
+          WORLD_ROADS.forEach((rd, i) => { const P = rd.closed ? rd.pts.concat([rd.pts[0]]) : rd.pts; for (let k = 0; k + 1 < P.length; k++) for (let j = 0; j + 1 < R.length; j++) { const h = X(P[k], P[k + 1], R[j], R[j + 1]); if (h) out.push({ i, w: rd.w, hw: !!rd.hw, rail: !!rd.rail, at: h.map(Math.round), ang: Math.round(Math.atan2(P[k + 1][1] - P[k][1], P[k + 1][0] - P[k][0]) * 57.3) }); } });
+          for (const [nm, x, z, r] of WORLD.lakes) WORLD_ROADS.forEach((rd, i) => { for (const p of rd.pts) if (Math.hypot((p[0] - x), (p[1] - z) / 0.75) < r) out.push({ lake: nm, i }); });
+          console.log('RIVX ' + JSON.stringify(out));
+      } else if (auto === 'wcam') { const x = +Q.get('x'), z = +Q.get('z'), o = (Q.get('o') || '0,40,60').split(',').map(Number); player.pos.set(x, SW, z); for (let i = 0; i < 30; i++) step(); setFreeCam(true); camera.position.set(x + o[0], o[1], z + o[2]); controls.target.set(x, 0, z); controls.update();
+      } else if (auto === 'gview') { window.PENDING = (async () => { const dir = Q.get('dir'), L2 = Q.get('only').split(','), sp = +(Q.get('sp') || 16), cols = +(Q.get('cols') || 6), X0 = 3000, Y0 = 300, Z0 = 3000; setFreeCam(true);
+          const fl = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8fbf6a })); fl.position.set(X0, Y0 - 0.02, Z0); scene.add(fl); let k = 0;
+          for (const n of L2) { try { const g = await new GLTFLoader().loadAsync(BASE + '_plus/' + dir + '/' + n + '.glb'); const o = g.scene; const bb = new THREE.Box3().setFromObject(o), c = bb.getCenter(new THREE.Vector3()); const px = X0 + (k % cols) * sp, pz = Z0 + Math.floor(k / cols) * sp; o.position.set(px - c.x, Y0, pz - c.z); scene.add(o); const t = textPlaque(n.replace(/^Highway_1_/, ''), '#222', 1.6); t.position.set(px, Y0 + 2, pz - sp * 0.45); scene.add(t); } catch (e) { console.log('GV fail ' + n); } k++; }
+          const rows = Math.ceil(k / cols), cx = X0 + (Math.min(k, cols) - 1) * sp / 2, cz = Z0 + (rows - 1) * sp / 2, D = Math.max(rows, cols) * sp * (+(Q.get('zf')) || 0.9);
+          if (Q.get('view') === 'side') { camera.position.set(cx, Y0 + D * 0.5, cz + D); } else camera.position.set(cx, Y0 + D * 1.2, cz + D * 0.35); controls.target.set(cx, Y0, cz); controls.update(); })();
+      } else if (auto === 'biens') { game.on = true; window.PENDING = (async () => { const E = ecoState(); delete E.companies[playerId()]; ECO.createCompany(E.companies, playerId(), 'Test', 'metal'); const A = packAlloc('metal'); L.pack = { k: 'metal', fac: A.fac, wh: A.wh, whSize: A.whSize, office: A.office, state: 'actif' }; packGrant(L.pack); companyTruck(); syncOwnMarks();
+          const P = myPlaces(); console.log('BIENS ' + JSON.stringify(P.map(p => [p.ic, p.t, p.city, Math.round(p.x), Math.round(p.z)])) + ' signs=' + OWNMK.objs.length); if (Q.get('look')) { setFreeCam(true); camera.position.set(-300, 70, -180); controls.target.set(-330, 10, -330); controls.update(); } else { togglePhone(true); phoneGo('biens'); } })();
       } else if (auto === 'whlshot') { window.PENDING = (async () => { const L2 = Q.get('only').split(','); setFreeCam(true); let k = 0;
           for (const n of L2) { if (/^V_/.test(n)) await loadVeh(n.slice(2)).catch(() => {}); if (!proto[n]) continue; const o = makeObject(n), x = 3000 + (k % 4) * 7, z = 3000 + Math.floor(k / 4) * 8; o.position.set(x, 300, z); o.rotation.y = Math.PI / 2; scene.add(o); spinWheels(o, 3, 0.37);
             for (const w of o.userData.wheels || []) w.pv.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(0xff2020); } }); k++; }
