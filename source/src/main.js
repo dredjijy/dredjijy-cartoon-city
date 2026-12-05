@@ -381,7 +381,7 @@ function put(name, x, y, z, rot = 0, sc = 1, sy) {
   const inst = put._inst || ((Math.abs(x) > HALF + 20 || Math.abs(z) > HALF + 20) && /^(N_|FN_|RoadBarier|RW_|KF_|D_|Tree_|Bush_|Rock|Grass|Flower)/.test(name)); // outside the main city, repeated nature / fences / rails are instanced (one geometry on the GPU)
   const CK = inst ? 160 : CHUNK, key = name + '@' + Math.floor(x / CK) + ',' + Math.floor(z / CK) + (inst ? 'i' : '');
   let b = buckets.get(key); if (!b) { b = { name, mats: [] }; buckets.set(key, b); } if (inst) b.inst = true;
-  _q.setFromAxisAngle(_up, rot); _s.set(sc, sy ?? sc, sc * (put._sz || 1)); /* put._sz: stretch along the tile's length (road tiles in bends) */ _p.set(x, y, z);
+  _q.setFromAxisAngle(_up, rot); _s.set(sc * (put._sx || 1), sy ?? sc, sc * (put._sz || 1)); /* put._sz: stretch along the tile's length (road tiles in bends) */ _p.set(x, y, z);
   b.mats.push(new THREE.Matrix4().compose(_p, _q, _s)); rec.key = key; rec.idx = b.mats.length - 1;
   if (sfoot) { const e = { n: name, f: sfoot, h: { key, idx: b.mats.length - 1 } }; const k = sregK(sfoot[0], sfoot[1]); (SREG.get(k) || SREG.set(k, []).get(k)).push(e); }
   if (y < 2.5 && PROP_COL.test(name)) propCollider(name, x, z, rot, sc);
@@ -1341,12 +1341,12 @@ function tileRun(pts, closed, name, off = 0) { // lays tiles along a polyline (o
   // right-angle corners of an axis-aligned road: the pack's corner tile (Road_A_9), the straight runs stop 4 m before it
   const card = (dx, dz) => { const l = Math.hypot(dx, dz); if (Math.abs(dx) / l > 0.98) return [Math.sign(dx), 0]; if (Math.abs(dz) / l > 0.98) return [0, Math.sign(dz)]; return null; };
   const corner = new Set(); if (name === 'Road_A_2' && !off && proto.Road_A_9) for (let j = 0; j < P.length; j++) { if (Math.abs(turn(j) - Math.PI / 2) > 0.05) continue; const a = P[(j - 1 + P.length) % P.length], b = P[j], c = P[(j + 1) % P.length], d1 = card(a[0] - b[0], a[1] - b[1]), d2 = card(c[0] - b[0], c[1] - b[1]); if (!d1 || !d2) continue;
-    const want = [d1.join(), d2.join()]; for (let k = 0; k < 4; k++) { const got = ['W', 'S'].map(d => rotDir(DIRS[d], k).join()); if (got.every(g => want.includes(g))) { put('Road_A_9', b[0], TILE_Y, b[1], k * Math.PI / 2); corner.add(j % (closed ? P.length - 1 : P.length)); break; } } }
+    const want = [d1.join(), d2.join()]; for (let k = 0; k < 4; k++) { const got = ['W', 'S'].map(d => rotDir(DIRS[d], k).join()); if (got.every(g => want.includes(g))) { put(proto.HW_BLANK ? 'HW_BLANK' : 'Road_A_9', b[0], TILE_Y, b[1], k * Math.PI / 2); corner.add(j % (closed ? P.length - 1 : P.length)); break; } } }
   for (let i = 0; i + 1 < P.length; i++) { let [ax, az] = P[i], [bx, bz] = P[i + 1]; const L0 = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L0, uz = (bz - az) / L0, rot = Math.atan2(ux, uz);
     const c0 = corner.has(i % (closed ? P.length - 1 : P.length)) ? 4 : 0, c1 = corner.has((i + 1) % (closed ? P.length - 1 : P.length)) ? 4 : 0; ax += ux * c0; az += uz * c0; bx -= ux * c1; bz -= uz * c1; const L = L0 - c0 - c1; if (L < 0.5) continue;
     // in a bend the outer edge of two consecutive tiles opens a wedge: the tiles of a bent segment are stretched just enough to cover it (asset tiles only, no underlay)
     const th = Math.max(c0 ? 0 : turn(i), c1 ? 0 : turn(i + 1)), n = Math.max(1, Math.round(L / 7.9)), st = L / n, sz = Math.min(1.6, (st + (Math.abs(off) + 4) * th * 1.1) / 8 + 0.01);
-    put._sz = sz * 8 > st * 1.02 + 0.08 ? sz * 8 / 8 : st / 8 + 0.005; for (let k = 0; k < n; k++) { const s = st * (k + 0.5); put(name, ax + ux * s + uz * off, TILE_Y + (th > 0.01 ? ((i + k) % 2) * 0.004 : 0), az + uz * s - ux * off, rot, 1, 1); } put._sz = 0; }
+    put._sz = sz * 8 > st * 1.02 + 0.08 ? sz * 8 / 8 : st / 8 + 0.005; const nm2 = name === 'Road_A_2' && proto.HW_COUNTRY ? 'HW_COUNTRY' : name; for (let k = 0; k < n; k++) { const s = st * (k + 0.5); put(nm2, ax + ux * s + uz * off, TILE_Y + (th > 0.01 ? ((i + k) % 2) * 0.004 : 0), az + uz * s - ux * off, rot, 1, 1); } put._sz = 0; }
   put._raw = 0;
 }
 function road(pts, closed = false) { // two-way country road (Road_A_2: one lane each way); tiled in flushRoads() once the whole network is known, so every junction gets its pack piece
@@ -1360,6 +1360,7 @@ function gridNodeNear(x, z, tol) { const boxes = [[0, 0, HALF, N]].concat(Object
     if (Math.abs(gx - cx) > h + 0.1 || Math.abs(gz - cz) > h + 0.1) continue; const onEdge = Math.abs(Math.abs(gx - cx) - h) < 0.1 || Math.abs(Math.abs(gz - cz) - h) < 0.1; if (onEdge && Math.hypot(gx - x, gz - z) < tol) return [gx, gz]; } return null; }
 // orientation of a 4-way / T / corner pack piece from the world directions of its arms (snapped to the piece's square)
 function junctionPiece(x, z, angs, y = TILE_Y) { // angs: world angles (atan2(dx, dz)) of the arms
+  if (arguments.length < 4 && proto.HW_BLANK) { const r0 = put._raw; put._raw = 1; put('HW_BLANK', x, y, z, angs[0] || 0); put._raw = r0; return; } // country-road junction: plain asphalt square of the Highway pack (town grid nodes keep their pieces)
   const th = angs[0], loc = new Set(angs.map(a => { let d = Math.round((a - th) / (Math.PI / 2)); return ((d % 4) + 4) % 4; })), cnt = loc.size; if (cnt < 2) return;
   // local arm k (0..3) points along th + k·90°; DIRS-style vectors of the pieces in the frame rotated by th
   const dirOf = (k) => [Math.round(Math.sin(th + k * Math.PI / 2)), Math.round(Math.cos(th + k * Math.PI / 2))];
@@ -1384,24 +1385,29 @@ function icPath(ic, q, pts) { return pts.map(([t, w]) => { const u = q * t, v = 
 function icArc(t0, w0, ct, cw, a0, a1, n = 6) { const r = Math.hypot(t0 - ct, w0 - cw), out = []; for (let k = 1; k <= n; k++) { const a = a0 + (a1 - a0) * k / n; out.push([ct + Math.cos(a) * r, cw + Math.sin(a) * r]); } return out; }
 // the ramp polylines of one side (in its t,w frame)
 function icRamps() { const R1 = IC.R1, ROW = IC.ROW;
-  const exit = [[-200, 6.55], [-196, 6.55], [-178, R1], [-120, R1], ...icArc(-120, R1, -120, 25, -Math.PI / 2, 0), [-108, 64], ...icArc(-108, 64, -96, 64, Math.PI, Math.PI / 2), [-4, ROW]];
-  const entry = [[4, ROW], [96, ROW], ...icArc(96, ROW, 96, 64, Math.PI / 2, 0), [108, 25], ...icArc(108, 25, 120, 25, Math.PI, Math.PI * 1.5), [178, R1], [196, 6.55], [200, 6.55]];
+  const exit = [[-200, HW.lanes[1]], [-196, HW.lanes[1]], [-178, R1], [-120, R1], ...icArc(-120, R1, -120, 25, -Math.PI / 2, 0), [-108, 64], ...icArc(-108, 64, -96, 64, Math.PI, Math.PI / 2), [-4, ROW]];
+  const entry = [[4, ROW], [96, ROW], ...icArc(96, ROW, 96, 64, Math.PI / 2, 0), [108, 25], ...icArc(108, 25, 120, 25, Math.PI, Math.PI * 1.5), [178, R1], [196, HW.lanes[1]], [200, HW.lanes[1]]];
   return { exit, entry }; }
 function icKeepOnDeck(car, o) { // on the elevated part the car cannot leave the deck sideways
   if (o.position.y < RT + 1.5) return; for (const ic of ICS) { const dx = o.position.x - ic.x, dz = o.position.z - ic.z, u = dx * ic.ux + dz * ic.uz, v = dx * ic.vx + dz * ic.vz; if (Math.abs(v) > IC.J || Math.abs(u) > 7) continue;
     if (Math.abs(u) > 3.4) { const nu = Math.sign(u) * 3.4; o.position.x += (nu - u) * ic.ux; o.position.z += (nu - u) * ic.uz; car.speed *= 0.6; } } }
 function icHeight(x, z) { // surface height on an interchange crossing road (bridge / slopes), null elsewhere
   for (const ic of ICS) { const dx = x - ic.x, dz = z - ic.z, u = dx * ic.ux + dz * ic.uz, v = dx * ic.vx + dz * ic.vz; if (Math.abs(u) > 4.2 || Math.abs(v) > IC.J) continue;
-    const av = Math.abs(v); if (av <= 10.5 && ICY < RT + 2.5) continue; // under the bridge: the motorway
+    const av = Math.abs(v); if (av <= 12.5 && ICY < RT + 2.5) continue; // under the bridge: the motorway
     const h = av <= IC.SL ? IC.H : IC.H * (IC.J - av) / (IC.J - IC.SL); return IC.Y0 + 0.02 * KY + h; } return null; }
 function buildInterchange(ic) {
   IC.H = 0.52 * KY; IC.Y0 = RT - 0.02 * KY;
-  const KP = (n) => proto['K_' + n] ? 'K_' + n : null; if (!KP('road-straight-z') || !KP('road-curve') || !KP('road-bridge')) { console.log('IC missing kenney pieces'); return; }
+  const KP = (n) => proto['K_' + n] ? 'K_' + n : null, MOD = !!(proto.HW_COUNTRY && proto.HW_BLANK && proto.PK_Road1Ramp1 && proto.PK_Bridge4); if (!MOD && (!KP('road-straight-z') || !KP('road-curve') || !KP('road-bridge'))) { console.log('IC missing pieces'); return; }
   const W = (u, v) => [ic.x + ic.ux * u + ic.vx * v, ic.z + ic.uz * u + ic.vz * v], rotX = (dx, dz) => Math.atan2(-dz, dx), rotZ = (dx, dz) => Math.atan2(dx, dz); // native +x / +z towards (dx,dz)
   const Y0 = IC.Y0; put._raw = 1;
   const straight = (u0, v0, u1, v1, bar) => { const L = Math.hypot(u1 - u0, v1 - v0), n = Math.max(1, Math.round(L / 8)), st = L / n, [ax, az] = W(u0, v0), [bx, bz] = W(u1, v1), dx = (bx - ax) / L, dz = (bz - az) / L; put._sz = st / 8 + 0.004;
     for (let k = 0; k < n; k++) { const f = (k + 0.5) * st; put('K_road-straight-z', ax + dx * f, Y0, az + dz * f, rotZ(dx, dz)); if (bar && KP('road-straight-barrier')) put('K_road-straight-barrier', ax + dx * f, Y0, az + dz * f, rotZ(dx, dz)); } put._sz = 0; };
   for (const q of [1, -1]) { const S = (t, w) => [q * t, q * w], Wq = (t, w) => W(...S(t, w)), dirq = (dt, dw) => { const [u, v] = S(dt, dw); return [ic.ux * u + ic.vx * v, ic.uz * u + ic.vz * v]; };
+    if (MOD) { // Modular Roads (Highway / Bridges): ramps tiled along the very polylines the traffic follows, plain square at the junction, stretched ramp up to the bridge
+      const rp3 = icRamps(); put._raw = 0; tileRun(icPath(ic, q, rp3.exit.slice(1)), false, 'Road_A_2'); tileRun(icPath(ic, q, rp3.entry.slice(0, -1)), false, 'Road_A_2'); tileRun([Wq(0, IC.J), Wq(0, IC.ROW - 4)], false, 'Road_A_2'); put._raw = 1;
+      const [jx, jz] = Wq(0, IC.ROW), g0 = dirq(1, 0); put('HW_BLANK', jx, TILE_Y, jz, Math.atan2(g0[0], g0[1]));
+      const up = dirq(0, -1), [x0, z0] = Wq(0, (IC.J + IC.SL) / 2); put._sx = 8 / 12; put._sz = (IC.J - IC.SL) / 12; put('PK_Road1Ramp1', x0, Y0, z0, Math.atan2(-up[0], -up[1]), 1, IC.H / 5.46); put._sx = 0; put._sz = 0;
+    } else {
     // parallel lanes along the motorway (diverge / merge), then the curves, the outward legs and the junction rows
     straight(...S(-152, IC.R1), ...S(-120, IC.R1)); straight(...S(120, IC.R1), ...S(152, IC.R1));
     straight(...S(-192, IC.R1), ...S(-152, IC.R1)); straight(...S(152, IC.R1), ...S(192, IC.R1)); // the deceleration / acceleration lane runs alongside the right-hand motorway lane (no piece laid across the motorway: its markings crossed the lanes)
@@ -1417,21 +1423,26 @@ function buildInterchange(ic) {
     else { const g = dirq(-1, 0); put('K_road-intersection', jx, Y0, jz, rotX(g[0], g[1])); }
     // slopes up to the bridge (barrier versions: nobody falls off)
     const up = dirq(0, -1); for (const n of ['road-slant-high-z', 'road-slant-high-barrier-z']) { const nm = KP(n); if (!nm) continue; const [x0, z0] = Wq(0, (IC.J + IC.SL) / 2); put._sz = (IC.J - IC.SL) / 8; put(nm, x0, Y0, z0, rotZ(up[0], up[1])); put._sz = 0; } // one piece: 0 -> deck height (5.5 m) over 56 m; barrier mesh has no road surface
+    }
     // the sides of the slopes are solid (no driving onto them from the grass); the bridge span itself stays open over the motorway
-    for (let w = 11; w < IC.J; w += 2) for (const sd of [-1, 1]) { const [cx, cz] = W(q * 0 + sd * 4.4, q * w); propCols.push([cx - 0.4, cz - 0.4, cx + 0.4, cz + 0.4]); }
+    for (let w = 13; w < IC.J; w += 2) for (const sd of [-1, 1]) { const [cx, cz] = W(q * 0 + sd * 4.4, q * w); propCols.push([cx - 0.4, cz - 0.4, cx + 0.4, cz + 0.4]); }
     { const rp2 = icRamps(); for (const pl of [rp2.exit, rp2.entry]) for (let i = 1; i < pl.length; i++) { const [t0, w0] = pl[i - 1], [t1, w1] = pl[i], L = Math.hypot(t1 - t0, w1 - w0); if (!L) continue; const nt = -(w1 - w0) / L, nw = (t1 - t0) / L;
         for (let f = 0; f <= L; f += 1.5) { const t = t0 + (t1 - t0) * f / L, w = w0 + (w1 - w0) * f / L; if (w < 20 || Math.abs(t) < 9) continue; for (const sd of [-1, 1]) { const [cx, cz] = Wq(t + nt * 4.15 * sd, w + nw * 4.15 * sd); propCols.push([cx - 0.35, cz - 0.35, cx + 0.35, cz + 0.35]); } } } } // the barriers of the ramps are solid, exactly where they are drawn
     // gantry sign before the exit
-    if (KP('sign-highway')) { const [gx, gz] = Wq(-260, 5.5), acr = dirq(0, 1); put('K_sign-highway', gx, worldH(gx, gz), gz, rotZ(acr[0], acr[1])); const pl = textPlaque('Sortie · ' + ic.n, '#1b5e20', 4.4); const d2 = dirq(-1, 0); pl.position.set(gx + d2[0] * 0.4, worldH(gx, gz) + 4.6, gz + d2[1] * 0.4); pl.rotation.y = Math.atan2(d2[0], d2[1]); }
+    if (!MOD && KP('sign-highway')) { const [gx, gz] = Wq(-260, 5.5), acr = dirq(0, 1); put('K_sign-highway', gx, worldH(gx, gz), gz, rotZ(acr[0], acr[1])); const pl = textPlaque('Sortie · ' + ic.n, '#1b5e20', 4.4); const d2 = dirq(-1, 0); pl.position.set(gx + d2[0] * 0.4, worldH(gx, gz) + 4.6, gz + d2[1] * 0.4); pl.rotation.y = Math.atan2(d2[0], d2[1]); }
     // embankment + road graph (terrain under the ramps, connectivity test); traffic routes are added separately
     const rp = icRamps(); WORLD_ROADS.push({ pts: icPath(ic, q, rp.exit.slice(2)), closed: false, w: 8, ic: true }, { pts: icPath(ic, q, rp.entry.slice(0, -2)), closed: false, w: 8, ic: true });
   }
-  { const v = [0, 1].map(() => 0); const al = [ic.vx, ic.vz]; for (const v0 of [-12, -4, 4, 12]) { const [bx, bz] = W(0, v0); put('K_road-bridge', bx, Y0, bz, rotZ(al[0], al[1])); } }
+  if (MOD) { const al = Math.atan2(ic.vx, ic.vz); for (const v0 of [-12, 0, 12]) { const [bx, bz] = W(0, v0); put._sx = 0.65; put('PK_Bridge4', bx, Y0 + IC.H - 0.87, bz, al, 1, 0.45); put._sx = 0; } // deck of the Bridges pack (railings both sides) over the 24 m motorway
+    if (proto.PK_Highway_Pillar_1_A) for (const v0 of [-14.5, 14.5]) for (const u0 of [-3, 3]) { const [px, pz] = W(u0, v0); put._sx = 0.3; put._sz = 0.3; put('PK_Highway_Pillar_1_A', px, Y0, pz, al, 1, (IC.H - 0.5) / 14); put._sx = 0; put._sz = 0; propCols.push([px - 1.3, pz - 1.3, px + 1.3, pz + 1.3]); } }
+  else { const v = [0, 1].map(() => 0); const al = [ic.vx, ic.vz]; for (const v0 of [-12, -4, 4, 12]) { const [bx, bz] = W(0, v0); put('K_road-bridge', bx, Y0, bz, rotZ(al[0], al[1])); } }
   WORLD_ROADS.push({ pts: [W(0, -IC.ROW), W(0, IC.ROW)], closed: false, w: 8, ic: true, icx: true });
   { const P4 = [W(-180, -95), W(180, 95)]; NOGREEN.push([Math.min(P4[0][0], P4[1][0]), Math.min(P4[0][1], P4[1][1]), Math.max(P4[0][0], P4[1][0]), Math.max(P4[0][1], P4[1][1])]); }
   put._raw = 0; ICS.push(ic); console.log('IC built ' + ic.n + ' at ' + Math.round(ic.x) + ',' + Math.round(ic.z) + ' K puts=' + PUTLOG.filter(p => /^K_/.test(p[0])).length + ' protoK=' + Object.keys(proto).filter(k => /^K_/.test(k)).length);
 }
-function flushRoads() { // every junction of the outer network gets its pack piece: motorway T (Road_A_2L_1_4), motorway → road tapers (Road_A_2L_1_3), road crossings / T / corners (Road_A_7 / 5 / 9), grid-edge nodes
+const BRTILES = []; // road surface over the river bridges, laid once the highway pack is in
+function flushRoads() {
+  if (proto.HW_COUNTRY) { const bb = proto.HW_COUNTRY.bb, TL = bb.max.z - bb.min.z, c0 = (bb.max.z + bb.min.z) / 2; put._raw = 1; for (const [x0, z0, ux, uz, n] of BRTILES) for (let al = -n * 6 + TL / 2; al <= n * 6 - TL / 2 + 0.01; al += TL - 0.05) put('HW_COUNTRY', x0 + ux * (al - c0), 0.2, z0 + uz * (al - c0), Math.atan2(ux, uz)); put._raw = 0; BRTILES.length = 0; } // every junction of the outer network gets its pack piece: motorway T (Road_A_2L_1_4), motorway → road tapers (Road_A_2L_1_3), road crossings / T / corners (Road_A_7 / 5 / 9), grid-edge nodes
   ROADS_FLUSHED = true;
   const HWS = HDEFER.map(h => ({ ...h, L: polyLen(h.pts), tj: [] }));
   // 1. roads that start / end at a motorway: T piece on the motorway, the road starts at the end of the piece's side arm
@@ -1473,24 +1484,25 @@ function flushRoads() { // every junction of the outer network gets its pack pie
   window.RJ = { junctions: J.length, grid: GRIDJ.size, interchanges: ICS.length }; console.log('ROADJ ' + JSON.stringify(window.RJ)); for (const j of J) console.log('RJ ' + Math.round(j.x) + ',' + Math.round(j.z) + ' arms=' + j.angs.length + ' cuts=' + j.cuts.length);
 }
 // motorway lane geometry of the pack tile Road_A_2L_1_1 (18 m wide, 2 lanes each way): median strip |x|<2.2, lane line at 5.1, edge at 8.0
-const HW = { med: 2.2, sep: 5.1, edge: 8.0, rail: 9.3, lanes: [3.65, 6.55] };
+const HW = { med: 1.65, sep: 6.0, edge: 9.1, rail: 11.8, lanes: [4.5, 7.5] }; // Highway pack cross-section (scale 0.5): median 1.65, inner shoulder, lanes 3-6 / 6-9 m, edge line 9.1, hard shoulder, kerb 11.5-12
 let TOLL_AT = []; // [x, z] of the toll plazas, known before the motorways are laid (their approach uses the solid-line tile)
-function highway(pts, gaps = []) { WORLD_ROADS.push({ pts, closed: false, w: 18, hw: true }); HDEFER.push({ pts, gaps }); }
+function highway(pts, gaps = []) { WORLD_ROADS.push({ pts, closed: false, w: 24, hw: true }); HDEFER.push({ pts, gaps }); }
 function layHighway(h) { // dual carriageway from the pack only: Road_A_2L_1_1 (2 lanes each way, central strip), RoadMid median, RoadBarier_2 rails; Road_A_2L_1_3 tapers at the ends, Road_A_2L_1_4 at each exit
   const P = h.pts, gaps = h.gaps, [ax, az] = P[0], [bx, bz] = P[P.length - 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, rot = Math.atan2(ux, uz); put._raw = 1;
   const T0 = proto.Road_A_2L_1_3 ? 32 : 0, s0 = T0 ? T0 - 2 : 0, s1 = T0 ? L - T0 : L; // taper: narrow end on the junction (ring cross or town node), wide end on the motorway
-  if (T0) { put('Road_A_2L_1_3', ax + ux * (s0 - 16), TILE_Y, az + uz * (s0 - 16), rot); put('Road_A_2L_1_3', ax + ux * (L - 16), TILE_Y, az + uz * (L - 16), rot + Math.PI); } // narrow end (local -z) towards the junction
+  if (T0) { put._sx = proto.HW_MOTORWAY ? 24 / 18 : 1; put('Road_A_2L_1_3', ax + ux * (s0 - 16), TILE_Y, az + uz * (s0 - 16), rot); put('Road_A_2L_1_3', ax + ux * (L - 16), TILE_Y, az + uz * (L - 16), rot + Math.PI); put._sx = 0; } // taper widened to the 24 m cross-section // narrow end (local -z) towards the junction
   const TJ = h.tj.sort((a, b) => a.s - b.s), busy = (s) => TJ.some(t => Math.abs(t.s - s) < 12);
   for (const t of TJ) { // side arm of Road_A_2L_1_4 is its local -x: turn the piece so it points to the road
     const r1 = rot, mx = -Math.cos(r1), mz = Math.sin(r1); put('Road_A_2L_1_4', t.x, TILE_Y, t.z, (mx * t.side[0] + mz * t.side[1]) > 0 ? r1 : r1 + Math.PI); }
   // straight tiles between the special pieces
   const spans = []; let a = s0; for (const t of TJ) { spans.push([a, t.s - 12]); a = t.s + 12; } spans.push([a, s1]);
-  for (const [sa, sb] of spans) { const LL = sb - sa; if (LL < 1) continue; const n = Math.max(1, Math.round(LL / 8)), st = LL / n; put._sz = st / 8 + 0.005;
-    for (let k = 0; k < n; k++) { const s2 = sa + st * (k + 0.5), x = ax + ux * s2, z = az + uz * s2, nearT = TOLL_AT.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 30); put(nearT && proto.Road_A_2L_1_2 ? 'Road_A_2L_1_2' : 'Road_A_2L_1_1', x, TILE_Y, z, rot, 1, 1); } put._sz = 0; }
+  const HT = proto.HW_MOTORWAY ? 6 : 8; // Highway pack: 6 m slices of the 24 m cross-section (falls back to the former tile if the pack is missing)
+  for (const [sa, sb] of spans) { const LL = sb - sa; if (LL < 1) continue; const n = Math.max(1, Math.round(LL / HT)), st = LL / n; put._sz = st / HT + 0.005;
+    for (let k = 0; k < n; k++) { const s2 = sa + st * (k + 0.5), x = ax + ux * s2, z = az + uz * s2, nearT = TOLL_AT.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 30); put(proto.HW_MOTORWAY ? 'HW_MOTORWAY' : nearT && proto.Road_A_2L_1_2 ? 'Road_A_2L_1_2' : 'Road_A_2L_1_1', x, TILE_Y, z, rot, 1, 1); } put._sz = 0; }
   for (let s2 = s0 + 2; s2 < s1 - 2; s2 += 4) { const x = ax + ux * s2, z = az + uz * s2; if (busy(s2) || TOLL_AT.some(([tx, tz]) => { const al = Math.abs((tx - x) * ux + (tz - z) * uz); return Math.hypot(tx - x, tz - z) < 9 && al > 1.6 && al < 6.4; })) continue; // only the toll booths and the exit junctions open the median
-    put('RoadMid_1_A', x, TILE_Y - 0.1, z, rot); const hx = Math.abs(ux) * 2 + Math.abs(uz) * 1.5, hz = Math.abs(uz) * 2 + Math.abs(ux) * 1.5; propCols.push([x - hx, z - hz, x + hx, z + hz]); }
+    if (!proto.HW_MOTORWAY) put('RoadMid_1_A', x, TILE_Y - 0.1, z, rot); const hx = Math.abs(ux) * 2 + Math.abs(uz) * 1.5, hz = Math.abs(uz) * 2 + Math.abs(ux) * 1.5; propCols.push([x - hx, z - hz, x + hx, z + hz]); }
   for (let s2 = s0 + 3; s2 < s1 - 3; s2 += 6) for (const sd of [-1, 1]) { const x = ax + ux * s2 + uz * HW.rail * sd, z = az + uz * s2 - ux * HW.rail * sd;
-    if ((h.ics || []).some(ic => { const tt = (s2 - ic.s) * (ux * ic.ux + uz * ic.uz), qq = sd === 1 ? -1 : 1, rs = Math.sign(-uz * ic.vx * 0 + (uz * ic.vx - ux * ic.vz)) || 1; const q = (sd * rs); return Math.abs(Math.abs(tt) - 150) < 46; })) continue; /* ramp taper + parallel lane: the rail opens there */ if (TOLL_AT.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 13)) continue; put('RoadBarier_2_A_1', x, 0, z, rot); for (let k = -2; k <= 2; k++) { const bx = x + ux * k * 1.5, bz = z + uz * k * 1.5; propCols.push([bx - 0.35, bz - 0.35, bx + 0.35, bz + 0.35]); } } /* the whole 6 m rail is solid (it was only the post: cars went through the rail and hit invisible blocks) */
+    if ((h.ics || []).some(ic => { const tt = (s2 - ic.s) * (ux * ic.ux + uz * ic.uz), qq = sd === 1 ? -1 : 1, rs = Math.sign(-uz * ic.vx * 0 + (uz * ic.vx - ux * ic.vz)) || 1; const q = (sd * rs); return Math.abs(Math.abs(tt) - 150) < 46; })) continue; /* ramp taper + parallel lane: the rail opens there */ if (TOLL_AT.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 13)) continue; if (gaps.some(([gx, gz]) => Math.hypot(gx - x, gz - z) < 4.5)) continue; /* rest-area entry/exit */ put('RoadBarier_2_A_1', x, 0, z, rot); for (let k = -2; k <= 2; k++) { const bx = x + ux * k * 1.5, bz = z + uz * k * 1.5; propCols.push([bx - 0.35, bz - 0.35, bx + 0.35, bz + 0.35]); } } /* the whole 6 m rail is solid (it was only the post: cars went through the rail and hit invisible blocks) */
   put._raw = 0;
 }
 const curve = (ctrl, n = 12) => { const out = []; for (let i = 0; i + 1 < ctrl.length; i++) { const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(ctrl.length - 1, i + 2)]; for (let k = 0; k < n; k++) { const s = k / n, s2 = s * s, s3 = s2 * s; out.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * s + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * s2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * s3))); } } out.push(ctrl[ctrl.length - 1]); return out; };
@@ -1792,17 +1804,27 @@ function buildWorld() {
   // motorways (dual carriageway) from the ring to the 4 cities: straight, no junction on the way except the motorway exits added with the villages
   const C = W.cities, TH = W.townN * P / 2 + 4, EX = []; // rails open at the interchanges (see layHighway) // motorway exits = start of the village / farm roads
   // §14: one service area per motorway (rest area beside the carriageway, fuel dearer than in town); the guard rail opens in front of it
-  W.aires = []; // the 4 identical rest-area car parks were removed (asked by the user)
-  for (const A of W.aires) for (const k of [-16, -6, 6, 16]) EX.push(A.ns ? [ax + HW.rail, A.z + k] : [A.x + k, ax - HW.rail]);
+  // §14: one service area per motorway with a station on BOTH carriageways (Modular Roads parking pack + the city gas-station kit); layouts differ (station first or car park first, longer or shorter car park)
+  W.aires = [{ n: 'Aire du Nord', x: ax, z: -1500, ns: 1, flip: 1, np: 2 }, { n: 'Aire du Sud', x: ax, z: 1200, ns: 1, flip: -1, np: 3 }, { n: 'Aire de l’Ouest', x: -900, z: ax, ns: 0, flip: -1, np: 2 }, { n: 'Aire de l’Est', x: 1300, z: ax, ns: 0, flip: 1, np: 3 }];
+  for (const A of W.aires) for (const sd of [-1, 1]) for (const k of [-28, -22, -16, 16, 22, 28]) EX.push(A.ns ? [ax + sd * HW.rail, A.z + k] : [A.x + k, ax + sd * HW.rail]); // entry and exit gaps in the guard rail, an island of rail between them
   const TOLLS = [[ax, -R0 - 60, 0, -1], [ax, R0 + 60, 0, 1], [-R0 - 60, ax, -1, 0], [R0 + 60, ax, 1, 0]]; TOLL_AT = TOLLS.map(t => [t[0], t[1]]);
   highway([[ax, -R0 - 6], [ax, C.nord[1] + TH]], EX); highway([[ax, R0 + 6], [ax, C.port[1] - TH]], EX);
   highway([[-R0 - 6, ax], [C.ouest[0] + TH, ax]], EX); highway([[R0 + 6, ax], [C.est[0] - TH, ax]], EX);
   // exit roads (one lane each way) to the villages and Valley Farm, short tracks from the outer road to the quarries: no other junction
   for (const A of W.airports) road(A.road || [A.gate, ...A.via]);
   for (const v of W.villages) { road(v.road); WORLD_ROADS[WORLD_ROADS.length - 1].icName = v.n; } road(W.farm.road); WORLD_ROADS[WORLD_ROADS.length - 1].icName = 'Valley Farm'; for (const q of W.quarries) road(q.road);
-  for (const A of W.aires) { const w = A.ns ? 31 : 50, d = A.ns ? 50 : 31; flat(w, d, A.x, 0.02, A.z, roadMat); groundSign('⛽ ' + A.n, '#f9a825', A.x, A.z + (A.ns ? -26 : -14), 0, 0.06);
-    if (proto.X_Gas_station) { const o = makeObject('X_Gas_station'); o.position.set(A.x + (A.ns ? 9 : 0), 0, A.z + (A.ns ? 0 : -9)); o.rotation.y = A.ns ? -Math.PI / 2 : Math.PI; scene.add(o); }
-    for (const k of [-5, 5]) { const p = new THREE.Vector3(A.x + (A.ns ? -10 : k * 2.4), SW, A.z + (A.ns ? k * 2.4 : 10)); p.hw = A.n; const r = stopRing(0xf9a825); r.position.copy(p); pumpSpots.push(p); } }
+  for (const A of W.aires) for (const sd of [-1, 1]) {
+    const f = A.flip * sd, at = (lat, al) => A.ns ? [ax + sd * lat, A.z + f * al] : [A.x + f * al, ax + sd * lat], face = A.ns ? Math.atan2(-sd, 0) : Math.atan2(0, -sd), along = A.ns ? 0 : Math.PI / 2;
+    const [cx, cz] = at(29, 1); flat(A.ns ? 34 : 62, A.ns ? 62 : 34, cx, 0.02, cz, roadMat); // apron from the hard shoulder to the back of the area
+    const [gx, gz] = at(26, -14); groundSign('⛽ ' + A.n, '#f9a825', ...at(16, -26), 0, 0.06);
+    if (proto.X_Gas_station) { const o = makeObject('X_Gas_station'); const [sx, sz] = at(38, -14); o.position.set(sx, 0, sz); o.rotation.y = face; scene.add(o); propCols.push([sx - 5, sz - 5, sx + 5, sz + 5]); }
+    for (const k of [-5, 5]) { const [px, pz] = at(24, -14 + k); const p = new THREE.Vector3(px, SW, pz); p.hw = A.n; const r = stopRing(0xf9a825); r.position.copy(p); pumpSpots.push(p); }
+    put._raw = 1;
+    for (let k = 0; k < A.np; k++) { const [px, pz] = at(34, 6 + k * 12); if (proto.PK_Road1_Parking1) put('PK_Road1_Parking1', px, 0.03, pz, along + (sd > 0 ? 0 : Math.PI)); }
+    const ext = 6 + A.np * 12;
+    for (const [lat, al, n] of [[44, ext - 2, 'PK_Tree3'], [44, 2, 'PK_Tree4'], [44, -26, 'PK_Tree3'], [16, ext - 6, 'PK_WasteBin1'], [42, -2, 'PK_ParkingMachine1'], [42, ext - 8, 'PK_WasteBin1']]) { if (!proto[n] || al > 32) continue; const [tx, tz] = at(lat, al); put(n, tx, 0, tz, face); propCols.push([tx - 0.7, tz - 0.7, tx + 0.7, tz + 0.7]); }
+    put._raw = 0; void gx; void gz;
+  }
   // outer road linking neighbouring cities (through the villages): few long straight sections, it only meets the cities
   road([[C.nord[0] + TH, C.nord[1]], W.outer[0], [C.est[0], C.est[1] - TH]]);
   road([[C.est[0], C.est[1] + TH], W.outer[1], [C.port[0] + TH, C.port[1]]]);
@@ -1825,6 +1847,16 @@ function buildWorld() {
     put._raw = 0;
   }
   buildRailway();
+  // river crossings (motorway, road, railway): steel-beam deck of the Bridges pack under the road surface, its side girders standing up as parapets
+  if (proto.PK_Bridge4) { const R = W.river, BR = [];
+    for (const r of WORLD_ROADS) { const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let k = 0; k + 1 < P2.length; k++) for (let m = 0; m + 1 < R.length; m++) { const a = P2[k], b = P2[k + 1], c = R[m], d = R[m + 1], e = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = e[0] * q[1] - e[1] * q[0]; if (!den) continue;
+      const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * e[1] - (c[1] - a[1]) * e[0]) / den; if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+      const L = Math.hypot(...e), ux = e[0] / L, uz = e[1] / L, Lq = Math.hypot(...q), sn = Math.abs(ux * q[1] / Lq - uz * q[0] / Lq), span = 16 / Math.max(0.35, sn) + 14, n = Math.ceil(span / 12), w = r.w + 1, nm = Math.ceil(w / 13.8), sx = w / (nm * 13.78), sy = 0.45, plain = !r.hw && !r.rail, y = (r.rail ? 0.02 : plain ? -0.4 : TILE_Y - 0.03) - 1.93 * sy;
+      const x0 = a[0] + e[0] * t, z0 = a[1] + e[1] * t; BR.push([Math.round(x0), Math.round(z0), r.hw ? 'hw' : r.rail ? 'rail' : 'road']); put._raw = 1;
+      for (let i = 0; i < n; i++) for (let j = 0; j < nm; j++) { const al = (i - (n - 1) / 2) * 12, lat = (j - (nm - 1) / 2) * 13.78 * sx; put._sx = sx; put('PK_Bridge4', x0 + ux * al - uz * lat, y, z0 + uz * al + ux * lat, Math.atan2(ux, uz), 1, sy); put._sx = 0; }
+      if (plain) BRTILES.push([x0, z0, ux, uz, n]); if (false) { const bb = proto.HW_COUNTRY.bb, TL = bb.max.z - bb.min.z, c0 = (bb.max.z + bb.min.z) / 2; for (let al = -n * 6 + TL / 2; al <= n * 6 - TL / 2 + 0.01; al += TL - 0.05) put('HW_COUNTRY', x0 + ux * (al - c0), 0.2, z0 + uz * (al - c0), Math.atan2(ux, uz)); } // road surface carried over the deck (stays above the water plane)
+      put._raw = 0; } }
+    console.log('BRIDGES ' + JSON.stringify(BR)); }
   const ZR = worldZones().map(z => z.rect);
   // ground kept flat under/around everything built: roads, towns, zones, lakes, river, beach
   { const seg = [], box = ZR.slice();
@@ -1833,7 +1865,7 @@ function buildWorld() {
     for (const [, lx, lz, r] of W.lakes) box.push([lx - r - 8, lz - r * 0.75 - 8, lx + r + 8, lz + r * 0.75 + 8]);
     box.push([-HALF - 12, -HALF - 12, HALF + 12, HALF + 12]); for (const c2 of Object.values(C)) box.push([c2[0] - 125, c2[1] - 125, c2[0] + 125, c2[1] + 125]); { const th = WORLD.townN * P / 2 + 12; for (const c2 of Object.values(C)) box.push([c2[0] - th, c2[1] - th, c2[0] + th, c2[1] + th]); } /* the whole town grid, edge streets included (the towns are built later) */ /* the whole town, its edge streets included */
     for (const r0 of [...W.villages.map(v => v.road[0]), W.farm.road[0]]) { const b = [r0[0] - 200, r0[1] - 200, r0[0] + 200, r0[1] + 200]; box.push(b); NOGREEN.push(b); } // interchanges: flat ground, no plateau or trees over the ramps
-    for (const T of W.tolls) box.push([T.x - 20, T.z - 20, T.x + 20, T.z + 20]); for (const A of W.aires || []) box.push([A.x - 26, A.z - 26, A.x + 26, A.z + 26]);
+    for (const T of W.tolls) box.push([T.x - 20, T.z - 20, T.x + 20, T.z + 20]); for (const A of W.aires || []) box.push([A.x - (A.ns ? 52 : 36), A.z - (A.ns ? 36 : 52), A.x + (A.ns ? 52 : 36), A.z + (A.ns ? 36 : 52)]);
     buildFlatGrid({ seg, box }); } prof('flatgrid+levels');
   EMB_ON = true; prof('terrainTiles');
   const nearRoad = (x, z, m) => WORLD_ROADS.some(r => { const P = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let i = 0; i + 1 < P.length; i++) { const [ax2, az2] = P[i], [bx, bz] = P[i + 1], vx = bx - ax2, vz = bz - az2, t2 = Math.max(0, Math.min(1, ((x - ax2) * vx + (z - az2) * vz) / (vx * vx + vz * vz))); if (Math.hypot(x - ax2 - vx * t2, z - az2 - vz * t2) < r.w / 2 + m) return true; } return false; });
@@ -2044,10 +2076,10 @@ async function initRouteTraffic() {
     const lin = (a, b, st = 4) => { const out = []; const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / st)); for (let k = 1; k <= n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); return out; };
     const rp = icRamps(), L2 = LANE, HR0 = RROUTES.filter(r => r.kind === 'hw');
     for (const q of [1, -1]) { const P = (pts, qq = q) => icPath(ic, qq, pts), sv = q === ic.sv;
-      const exitP = P([[-420, 6.55], [-240, 6.55], ...rp.exit.slice(0, -1), [-6, IC.ROW]]); // ends just before the junction, in the row
+      const exitP = P([[-420, HW.lanes[1]], [-240, HW.lanes[1]], ...rp.exit.slice(0, -1), [-6, IC.ROW]]); // ends just before the junction, in the row
       const cross = P([[L2, IC.ROW], ...lin([L2, IC.ROW], [L2, -IC.ROW])]); // over the bridge, right-hand lane (travel −w → right = +t)
-      const entryOther = P([[4 + L2, IC.ROW], ...rp.entry.slice(1), [240, 6.55], [420, 6.55]], -q); // entry ramp of the other side
-      const entryMine = P([[4 + L2, IC.ROW], ...rp.entry.slice(1), [240, 6.55], [420, 6.55]]);
+      const entryOther = P([[4 + L2, IC.ROW], ...rp.entry.slice(1), [240, HW.lanes[1]], [420, HW.lanes[1]]], -q); // entry ramp of the other side
+      const entryMine = P([[4 + L2, IC.ROW], ...rp.entry.slice(1), [240, HW.lanes[1]], [420, HW.lanes[1]]]);
       const outV = sv ? far.map(p => { const L = Math.hypot(p[0] - ic.x, p[1] - ic.z), ux = (p[0] - ic.x) / L, uz = (p[1] - ic.z) / L; return p; }) : null;
       // village road lane: shift right of the travel direction
       const lane = (pts) => routeLane(pts, LANE).p;
@@ -2067,20 +2099,23 @@ async function initRouteTraffic() {
 }
 function updateRouteTraffic(dt) {
   if (!RVEH.length) return; const pc = player.inCar && player.inCar.obj, PX = player.pos.x, PZ = player.pos.z;
-  const PCARS = parkedPlayerCars.map(c => c.obj.position).concat(pc && !parkedPlayerCars.some(c => c.obj === pc) ? [pc.position] : []);
+  const PCARS = parkedPlayerCars.filter(c => c.owned).map(c => c.obj.position).concat(pc && !parkedPlayerCars.some(c => c.obj === pc) ? [pc.position] : []);
   RVIC = RVEH.filter(v => v.r.kind === 'ic'); const byR = new Map(); for (const v of RVEH) { let l = byR.get(v.r); if (!l) byR.set(v.r, l = []); l.push(v); }
   for (const [r, l] of byR) { l.sort((a, b) => a.s - b.s); for (let i = 0; i < l.length; i++) l[i].lead = l[i + 1] || null; }
   for (const v of RVEH) { const r = v.r; let target = v.cruise; v._wt = v.v < 0.3 && v.s >= 0 ? (v._wt || 0) + dt : 0; if (v._wt > 8 && !(v.free > 0)) { v.free = 2.5; v._wt = 0; FREEN.r++; } if (v.free > 0) v.free -= dt; // stuck 8 s by a crossing vehicle that waits too (deadlock): it moves off for 2.5 s
-    if (v.lead) { const gap = v.lead.s - v.s; if (gap < 40) target = Math.min(target, Math.max(0, (gap - (v.truck ? 12 : 8)) * 0.9)); } // safety distance, progressive
+    if (v.lead) { const gap = v.lead.s - v.s; if (gap < 40) target = Math.min(target, Math.max(0, (gap - (v.truck ? 12 : 8)) * 0.9)); } // safety distance, progressive if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('// safety di' + ':' + target);
     for (const g of r.gates) { const d = g.s - v.s; if (g.gt.npcBy === v && (d < -5 || d > 40)) g.gt.npcBy = null; // through (or gone): the arm comes down behind it
       if (d > -6 && d < 30) { if (d > 0 && !g.gt.npcBy && !g.gt.paid) { if (d < 5.5) { v.wait = (v.wait || 0) + dt; target = 0; if (v.wait > 1.5) { g.gt.npcBy = v; v.wait = 0; } } else target = Math.min(target, Math.max(0, (d - 5) * 0.8)); } else if (g.gt.npcBy && g.gt.npcBy !== v && d > 0) target = Math.min(target, Math.max(0, (d - 5.5) * 0.8)); if (g.gt.npcBy === v && d < -5) g.gt.npcBy = null; } }
+    if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('gates:' + target);
+    if (v === window.DBGV) { const [x0, z0] = routeAt(r, v.s); window.DBGS.push('kind:' + r.kind + ' pcars20=' + PCARS.filter(q => Math.hypot(q.x - x0, q.z - z0) < 20).length + ' at ' + x0.toFixed(0) + ',' + z0.toFixed(0) + ' vpos ' + v.o.position.x.toFixed(0) + ',' + v.o.position.z.toFixed(0)); }
     const [x, z, h] = routeAt(r, v.s);
-    for (const q of PCARS) { const rx = q.x - x, rz = q.z - z; if (rx * rx + rz * rz > 400) continue; const fx = Math.sin(h), fz = Math.cos(h), al = rx * fx + rz * fz, lat = Math.abs(rx * fz - rz * fx); if (al > 0 && al < 18 && lat < 2.4) target = Math.min(target, Math.max(0, (al - 7) * 1.1)); } // the player's cars, driven or left on the road (the impound tows a parked one away after 2 minutes)
+    for (const q of PCARS) { const rx = q.x - x, rz = q.z - z; if (rx * rx + rz * rz > 400) continue; const fx = Math.sin(h), fz = Math.cos(h), al = rx * fx + rz * fz, lat = Math.abs(rx * fz - rz * fx); if (al > 0 && al < 18 && lat < 2.4) target = Math.min(target, Math.max(0, (al - 7) * 1.1)); } // the player's cars, driven or left on the road if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('// the playe' + ':' + target); (the impound tows a parked one away after 2 minutes)
     if (r.kind === 'ic' || r.kind === 'hw' || r.kind === 'road') for (const o of (r.kind === 'ic' ? RVEH : RVIC)) { if (o === v || o.r === r || o.s < 0 || o.o.position.distanceToSquared(v.o.position) > 1700 || Math.abs(o.o.position.y - v.o.position.y) > 2.5) continue; const fx = Math.sin(h), fz = Math.cos(h), ox = o.o.position.x - x, oz = o.o.position.z - z, al = ox * fx + oz * fz, lat = Math.abs(ox * fz - oz * fx), dh = Math.abs(Math.atan2(Math.sin(h - o.o.rotation.y + Math.PI), Math.cos(h - o.o.rotation.y + Math.PI)));
       if (dh < 0.5) { if (al > 0 && al < 40 && lat < 2.6) target = Math.min(target, Math.max(0, (al - 8) * 0.9)); } /* same direction, ahead in my lane: keep the distance */
-      else if (dh < 2.6 && !(v.free > 0) && Math.hypot(ox, oz) < 11 && al > -1 && v.uid > o.uid) target = 0; } /* oncoming traffic in the other lane is no conflict */ /* paths crossing / merging at an angle: the newer vehicle waits, the older one goes */
-    if (r.kind === 'town') for (const o of RVEH) { if (o === v || o.r === r || o.r.kind !== 'town') continue; const ox = o.o.position.x - x, oz = o.o.position.z - z; if (ox * ox + oz * oz > 260) continue; const fx = Math.sin(h), fz = Math.cos(h), al = ox * fx + oz * fz, lat = Math.abs(ox * fz - oz * fx); if (al > 0 && al < 14 && lat < 2.4 && !(v.uid < o.uid && al > 2.5) && !(v.free > 0 && o.r !== r)) target = Math.min(target, Math.max(0, (al - 6) * 1.1)); } // crossing streets: priority to the older car
+      else if (dh < 2.6 && !(v.free > 0) && Math.hypot(ox, oz) < 11 && al > -1 && v.uid > o.uid) target = 0; } /* oncoming traffic in the other lane is no conflict */ /* paths crossing / merging at an angle: the newer vehicle waits, the older one goes */ if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('/* paths cro' + ':' + target);
+    if (r.kind === 'town') for (const o of RVEH) { if (o === v || o.r === r || o.r.kind !== 'town') continue; const ox = o.o.position.x - x, oz = o.o.position.z - z; if (ox * ox + oz * oz > 260) continue; const fx = Math.sin(h), fz = Math.cos(h), al = ox * fx + oz * fz, lat = Math.abs(ox * fz - oz * fx); if (al > 0 && al < 14 && lat < 2.4 && !(v.uid < o.uid && al > 2.5) && !(v.free > 0 && o.r !== r)) target = Math.min(target, Math.max(0, (al - 6) * 1.1)); } // crossing streets: priority to the older car if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('// crossing ' + ':' + target);
     if (r.vm) { let i = 1; while (i < r.cum.length - 1 && r.cum[i] < v.s + 25) i++; let m = 99; for (let j = Math.max(0, i - 4); j <= i; j++) m = Math.min(m, r.vm[j]); target = Math.min(target * 0 + Math.min(target === v.cruise ? 99 : target, m), m); }
+    if (v === window.DBGV) console.log('DBGV stages=' + (window.DBGS || []).join(' ') + ' target=' + target + ' v=' + v.v + ' s=' + v.s + ' lead=' + (v.lead ? (v.lead.s - v.s).toFixed(1) : '-') + ' r.len=' + r.len + ' n=' + RVEH.filter(o => o.r === r).length);
     v.v += (target - v.v) * Math.min(1, dt * (target < v.v ? 3 : 0.8)); v.s += v.v * dt;
     if (v.s > r.len - 2) { for (const g of r.gates) if (g.gt.npcBy === v) g.gt.npcBy = null; v.s = 0; v.r = r; if (v.lead && v.lead.s < 20) v.s = -10; if (r.kind === 'ic') { const [sx, sz] = r.p[0]; if (RVEH.some(o => o !== v && o.s >= 0 && Math.hypot(o.o.position.x - sx, o.o.position.z - sz) < 30)) v.s = -15; } } // end of the road (town grid / site): the vehicle comes back from the other end
     const [x2, z2, h2] = routeAt(v.r, Math.max(0, v.s)); let y2 = r.y; if (v.r.ys) { const R = v.r, ss = Math.max(0, v.s); let i = 1; while (i < R.cum.length - 1 && R.cum[i] < ss) i++; const f = Math.max(0, Math.min(1, (ss - R.cum[i - 1]) / ((R.cum[i] - R.cum[i - 1]) || 1))); y2 = R.ys[i - 1] + (R.ys[i] - R.ys[i - 1]) * f; } v.o.position.set(x2, y2, z2); v.o.rotation.y = h2 + Math.PI; v.o.visible = Math.abs(x2 - PX) < 700 && Math.abs(z2 - PZ) < 700 && v.s >= 0;
@@ -2950,6 +2985,18 @@ function protoFromS(name, root, sx, sy, sz) { const w = new THREE.Group(); w.add
 async function loadX3() {
   const gl = new GLTFLoader();
   const job = [];
+  // PLUS Modular Roads – Highway (user pack): motorway cross-section and country-road tiles assembled from the pack pieces (one shared texture)
+  job.push(Promise.all(['Segment_Median_1', 'Segment_Shoulder_1_R', 'Barrier_1_A', 'Segment_Middle_Half_R', 'Segment_Middle_Half_L', 'Intersection_Segment_2_E'].map(n => gl.loadAsync(BASE + 'hwy/Highway_1_' + n + '.glb').then(g => g.scene))).then(([med, sh, bar, half, halfL, blank]) => {
+    let mat0 = null; for (const r of [med, sh, bar, half, halfL, blank]) r.traverse(o => { if (o.isMesh) { if (!mat0) mat0 = o.material; else o.material = mat0; } });
+    const piece = (src, x, z, rot, sx, sy, sz) => { const c = src.clone(true); c.scale.set(sx, sy, sz); c.rotation.y = rot; c.position.set(x, 0, z); return c; };
+    const M = new THREE.Group(), s = 0.5; // motorway: 2 x 12 m carriageways (2 lanes of 3 m, hard shoulder, central barrier), 6 m long
+    M.add(piece(med, 0, 6 * s, 0, s, s, s), piece(sh, 12 * s, 6 * s, 0, s, s, s), piece(med, 0, -6 * s, Math.PI, s, s, s), piece(sh, -12 * s, -6 * s, Math.PI, s, s, s));
+    const bb = new THREE.Box3().setFromObject(bar), bc = bb.getCenter(new THREE.Vector3()); const B = piece(bar, -bc.x, 6 * s - (bc.z + 6) * s * 0 , 0, 1, 1, s); B.position.z = -bc.z * s; M.add(B);
+    protoFrom('HW_MOTORWAY', M, 1, null);
+    const N = new THREE.Group(), t = 2 / 3; // country road: 2 lanes of 4 m, dashed centre line, 8 m long (same footprint as the former tile)
+    N.add(piece(half, 0, 6 * t, 0, t, t, t), piece(halfL, -6 * t, 6 * t, 0, t, t, t)); protoFrom('HW_COUNTRY', N, 1, null); const Bk = new THREE.Group(); Bk.add(piece(blank, -6 * t, 6 * t, 0, t, t, t)); protoFrom('HW_BLANK', Bk, 1, null); // plain 8 m square: corners and junctions of the country roads // left half with its dashes on its right edge: both halves draw the same centre line
+  }).catch(e => console.warn('highway pack', e)));
+  for (const n of ['Road1Ramp1', 'Bridge4', 'Highway_Pillar_1_A', 'Road1_Parking1', 'ParkingMachine1', 'WasteBin1', 'Tree3', 'Tree4', 'Road2_T_Parking_Entrance']) job.push(gl.loadAsync(BASE + 'hwy/PK_' + n + '.glb').then(g => protoFrom('PK_' + n, g.scene, 1, null)).catch(e => console.warn('modular piece', n, e)));
   for (const n of KN) job.push(gl.loadAsync(BASE + 'kenney/' + n + '.glb').then(g => { let r2 = null; if (/^road-(straight|slant)/.test(n)) { r2 = g.scene.clone(true); r2.traverse(o => { if (o.isMesh) o.geometry = o.geometry.clone(); }); } // own geometry: merging bakes transforms
     protoFromS('K_' + n, g.scene, KS, /^sign|pillar/.test(n) ? KS : KY, KS);
     if (r2) { r2.rotation.y = -Math.PI / 2; const w0 = new THREE.Group(); w0.add(r2); protoFromS('K_' + n + '-z', w0, KS, KY, KS); } }).catch(() => console.warn('missing kenney', n))); // '-z' copies: the road runs along z (stretchable with put._sz)
@@ -7494,6 +7541,7 @@ function inPaid(x, z) { return x > PAID.x0 && x < PAID.x1 && z > PAID.z0 && z < 
 function gameNow() { return GT.day * 1440 + GT.min; }
 // ---- impound (fourrière): a player car left badly parked for 2 minutes gets a fine and is towed; it is given back at a police station once the fine is paid
 const IMPOUND_FINE = 75, IMPOUND_DELAY = 120; let BAYS = null;
+function PCARSDBG(v) { return parkedPlayerCars.map(c => c.obj.position.distanceTo(v.o.position).toFixed(1)).join('/'); }
 function onRoadway(x, z) { for (const r of WORLD_ROADS) { if (r.rail || !r.w) continue; const P = r.closed ? r.pts.concat([r.pts[0]]) : r.pts, hw = r.w / 2 - 0.3;
     for (let k = 0; k + 1 < P.length; k++) { const [ax, az] = P[k], [bx, bz] = P[k + 1]; if (x < Math.min(ax, bx) - hw || x > Math.max(ax, bx) + hw || z < Math.min(az, bz) - hw || z > Math.max(az, bz) + hw) continue; const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)); if (Math.hypot(x - ax - dx * t, z - az - dz * t) < hw) return true; } } return false; }
 function badlyParked(car) {
@@ -8432,7 +8480,7 @@ function start() {
         { const ic = ICS[0], H = (t, w) => { const [x, z] = icPath(ic, 1, [[t, w]])[0]; return +(worldH(x, z) - IC.Y0).toFixed(2); }; console.log('ICH exitC ' + H(-112, 70) + ' entryC ' + H(102, 70) + ' leg ' + H(108, 45) + ' row ' + H(50, 76)); }
         for (const o of out) console.log('ICC ' + o);
       } else if (auto === 'icramp') { // the player drives: motorway right lane → exit taper → ramp → junction → entry ramp → merge back onto the motorway
-        const res = []; for (const ic of ICS) for (const q of [1, -1]) { const rp = icRamps(), P = icPath(ic, q, [[-240, 6.55], ...rp.exit, ...rp.entry, [240, 6.55]]); let o = (player.inCar && player.inCar.obj); if (!o) { o = makeObject('Car_1_A'); scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 100, hp: 100, name: 'T' }; parkedPlayerCars.push(car); player.pos.set(P[0][0] + 3, 0, P[0][1]); step(); toggleCar(); if (!player.inCar) player.inCar = car; }
+        const res = []; for (const ic of ICS) for (const q of [1, -1]) { const rp = icRamps(), P = icPath(ic, q, [[-240, HW.lanes[1]], ...rp.exit, ...rp.entry, [240, HW.lanes[1]]]); let o = (player.inCar && player.inCar.obj); if (!o) { o = makeObject('Car_1_A'); scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 100, hp: 100, name: 'T' }; parkedPlayerCars.push(car); player.pos.set(P[0][0] + 3, 0, P[0][1]); step(); toggleCar(); if (!player.inCar) player.inCar = car; }
           if (!player.inCar) { res.push(ic.n.slice(-6) + ' q' + q + ' CRASH/DEAD at ' + JSON.stringify(window._lastIC)); continue; } const car = player.inCar; o = car.obj; o.position.set(P[0][0], RT + 0.24, P[0][1]); o.rotation.y = Math.atan2(-(P[1][0] - P[0][0]), -(P[1][1] - P[0][1])); car.speed = 0; car.fuel = 100; car.hp = 100; let seg = 1, maxDev = 0, stuck = 0, steps = 0;
           for (; steps < 3000 && seg < P.length; steps++) { const c = o.position; while (seg < P.length - 1 && Math.hypot(P[seg][0] - c.x, P[seg][1] - c.z) < 4.5) seg++; const [tx, tz] = P[seg], fx = -Math.sin(o.rotation.y), fz = -Math.cos(o.rotation.y), dx = tx - c.x, dz = tz - c.z, cr = fx * dz - fz * dx;
             keys.clear(); keys.add('KeyW'); if (Math.abs(car.speed) * 3.6 > 32) { keys.delete('KeyW'); keys.add('KeyS'); } if (cr > 0.08 * Math.hypot(dx, dz)) keys.add('KeyD'); else if (cr < -0.08 * Math.hypot(dx, dz)) keys.add('KeyA');
@@ -8876,7 +8924,7 @@ function start() {
           const chains = {}; for (const c of cars) if (c._st > 30) { let x = c, seen = new Set(), path = []; while (x && typeof x === 'object' && !seen.has(x)) { seen.add(x); path.push((x.mode || '?') + (x.waitLock ? 'L' : '')); x = x.blk; } const end = x && typeof x === 'object' ? 'CYCLE' + path.length : (x || 'libre'); chains[end] = (chains[end] || 0) + 1; } console.log('JAMCHAIN ' + JSON.stringify(chains)); { const dbg = []; for (const c of cars) { if (c.blk !== 'sortie' || dbg.length > 6) continue; const L2 = laneEnds(c.b, c.nx), ll = L2.s.distanceTo(L2.e); const o = cars.find(o => o !== c && ((o.mode === 'lane' && o.a[0] === c.b[0] && o.a[1] === c.b[1] && o.b[0] === c.nx[0] && o.b[1] === c.nx[1] && o.t * ll < 9) || (o.mode === 'turn' && o.b[0] === c.nx[0] && o.b[1] === c.nx[1] && o.a[0] === c.b[0] && o.a[1] === c.b[1]))); if (o) dbg.push(o.mode + ' t' + (o.t * ll).toFixed(1) + '/' + ll.toFixed(0) + ' v' + o.v.toFixed(2) + ' blk=' + (typeof o.blk === 'object' && o.blk ? 'car:' + o.blk.mode + (o.blk === c ? '(moi)' : '') : o.blk) + ' route=' + !!o.route); } console.log('JAMSORTIE ' + dbg.join(' | ')); }
           const rwhy = {}; for (const v of RVEH) if (v._st > 30) { const k = v.r.kind + (v.lead && v.lead.s - v.s < 14 ? '-file' : '-tete'); rwhy[k] = (rwhy[k] || 0) + 1; }
           const heads = RVEH.filter(v => v._st > 30 && !(v.lead && v.lead.s - v.s < 14)).slice(0, 8).map(v => v.r.kind + '@' + Math.round(v.o.position.x) + ',' + Math.round(v.o.position.z) + ' s' + Math.round(v.s) + '/' + Math.round(v.r.len) + ' st' + Math.round(v._st));
-          console.log('JAM ' + out.join(' | ')); console.log('JAMEND ' + out.slice(-3).join(' | ') + ' FREE ' + JSON.stringify(FREEN) + ' overlaps ' + FRE.ov + ' maxStuck city=' + Math.round(Math.max(0, ...cars.map(c => c._st || 0))) + 's route=' + Math.round(Math.max(0, ...RVEH.map(v => v._st || 0))) + 's'); console.log('JAMWHY ' + JSON.stringify(why) + ' ' + JSON.stringify(rwhy)); console.log('JAMPOS ' + JSON.stringify(Object.entries(pos).sort((a, b) => b[1] - a[1]).slice(0, 10))); console.log('JAMHEAD ' + heads.join(' | '));
+          console.log('JAM ' + out.join(' | ')); console.log('JAMEND ' + out.slice(-3).join(' | ') + ' FREE ' + JSON.stringify(FREEN) + ' overlaps ' + FRE.ov + ' maxStuck city=' + Math.round(Math.max(0, ...cars.map(c => c._st || 0))) + 's route=' + Math.round(Math.max(0, ...RVEH.map(v => v._st || 0))) + 's'); console.log('JAMWHY ' + JSON.stringify(why) + ' ' + JSON.stringify(rwhy)); console.log('JAMPOS ' + JSON.stringify(Object.entries(pos).sort((a, b) => b[1] - a[1]).slice(0, 10))); console.log('JAMHEAD ' + heads.join(' | ')); window.DBGV = RVEH.find(v => v._st > 30); updateRouteTraffic(0.1); window.DBGV = null; for (const v of RVEH.filter(v => v._st > 30).slice(0, 3)) { const r = v.r; let i = 1; while (i < r.cum.length - 1 && r.cum[i] < v.s + 25) i++; const vm = r.vm ? Math.min(...r.vm.slice(Math.max(0, i - 4), i + 1)) : null; const near = RVEH.filter(o => o !== v && o.o.position.distanceTo(v.o.position) < 16).map(o => o.r.kind + ' d' + o.o.position.distanceTo(v.o.position).toFixed(1) + ' v' + o.v.toFixed(1) + ' st' + Math.round(o._st || 0)); console.log('JAMDBG vm=' + vm + ' gates=' + r.gates.length + ' cruise=' + v.cruise.toFixed(1) + ' free=' + (v.free || 0).toFixed(1) + ' near=' + near.join(',') + ' pc=' + PCARSDBG(v)); }
           const cl = Object.entries(pos).sort((a, b) => b[1] - a[1])[0]; if (cl) { const [x, z] = cl[0].split(',').map(Number); window.JAMAT = [x, z]; setFreeCam(true); camera.position.set(x + 30, 40, z + 30); controls.target.set(x, 0, z); controls.update(); } })();
       } else if (auto === 'blockhw') { window.PENDING = (async () => { for (let k = 0; k < 200 && !RVEH.length; k++) await new Promise(r => setTimeout(r, 100)); game.on = true; const v0 = RVEH.find(v => v.r.kind === 'hw' && v.s > 300); const [x, z, h] = routeAt(v0.r, v0.s + 60);
           const o = makeObject('Car_1_A'); o.position.set(x, RT + 0.24, z); o.rotation.y = h + Math.PI; scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 100, hp: 100, name: 'Test' }; parkedPlayerCars.push(car); L.owned.push(car); player.pos.set(x + 40, 0, z + 40);
@@ -8897,6 +8945,9 @@ function start() {
           YANIM.length = 0; yardTruck(F, 'in', 'V_Truck_030', 999); const a = YANIM[0]; for (let i = 0; i < +(Q.get('t') || 22); i++) { updateYardTrucks(0.1); updateGates(0.1); } setFreeCam(true); camera.position.set(F.cx + 25, 28, F.cz + 48); controls.target.set(F.cx + 3, 0, F.cz + 8); controls.update(); })();
       } else if (auto === 'menushot') { game.on = true; window.PENDING = (async () => { initWarehouses(); const m = Q.get('m'); if (m === 'warehouse') warehouseMenu(WH.list[0]); else if (m === 'depot') depotMenu(depots[0]); else if (m === 'comptoir') openMenu('📦 Comptoir général de stockage', comptoirRows()); else { const d = doors.find(d => d.service === m); serviceMenu(d); } })();
       } else if (auto === 'hotelbath') { game.on = true; window.PENDING = (async () => { const d = hotelRoomDoor(doors.find(x => x.service === 'hotel')); L.hotel = { until: gameNow() + 600, door: d.id }; L.eau = false; L.needs.hygiene = 20; await enterDoor(d); const sp = inside.room.spots.bath; player.pos.set(sp.x, player.pos.y, sp.z); step(); const pr = lifePrompt(); const ok = lifeAction(); console.log('HOTELBATH ' + JSON.stringify({ prompt: pr, ok, hyg: Math.round(L.needs.hygiene), home: !!homeRoom() })); })().catch(e => console.log('ERR ' + e.stack));
+      } else if (auto === 'pview') { const [x, z] = Q.get('p').split(',').map(Number), o = (Q.get('o') || '40,45,40').split(',').map(Number); game.on = true; player.pos.set(x + 60, RT, z + 60); for (let i = 0; i < 30; i++) step(); setFreeCam(true); camera.position.set(x + o[0], o[1], z + o[2]); controls.target.set(x, 0, z); controls.update();
+      } else if (auto === 'aview') { const A = WORLD.aires[+(Q.get('i') || 0)], o = (Q.get('o') || '60,90,60').split(',').map(Number); game.on = true; player.pos.set(A.x + 70, RT, A.z + 70); for (let i = 0; i < 30; i++) step(); setFreeCam(true); camera.position.set(A.x + o[0], o[1], A.z + o[2]); controls.target.set(A.x, 0, A.z); controls.update(); console.log('AV pumps=' + pumpSpots.filter(p => p.hw).length);
+      } else if (auto === 'icview') { const ic = ICS[+(Q.get('i') || 0)], o = (Q.get('o') || '0,140,0.1').split(',').map(Number), off = +(Q.get('u') || 0); game.on = true; const x = ic.x + ic.ux * off, z = ic.z + ic.uz * off; player.pos.set(x + 60, RT, z + 60); for (let i = 0; i < 30; i++) step(); setFreeCam(true); camera.position.set(x + o[0], o[1], z + o[2]); controls.target.set(x, 0, z); controls.update(); console.log('PUTN HWC=' + PUTLOG.filter(p => p[0] === 'HW_COUNTRY').length + ' RA2=' + PUTLOG.filter(p => p[0] === 'Road_A_2').length + ' HWM=' + PUTLOG.filter(p => p[0] === 'HW_MOTORWAY').length + ' proto=' + !!proto.HW_COUNTRY); console.log('RDMID ' + RDEFER.slice(0, 12).map(r => { const P = r.pts, a = P[Math.floor(P.length / 2) - (P.length > 1 ? 1 : 0)], b = P[Math.floor(P.length / 2)]; return Math.round((a[0] + b[0]) / 2) + ',' + Math.round((a[1] + b[1]) / 2); }).join(' ')); console.log('TOLLS ' + JSON.stringify(WORLD.tolls.map(t => [Math.round(t[0] ?? t.x), Math.round(t[1] ?? t.z)])) + ' AIRES ' + JSON.stringify((WORLD.aires || []).map(a => [Math.round(a.x || 0), Math.round(a.z || 0)])) + ' TOLL_AT ' + JSON.stringify(TOLL_AT.map(t => t.map(Math.round)))); console.log('ICV ' + ICS.map(c => c.n + '@' + Math.round(c.x) + ',' + Math.round(c.z)).join(' | '));
       } else if (auto === 'whlshot') { window.PENDING = (async () => { const L2 = Q.get('only').split(','); setFreeCam(true); let k = 0;
           for (const n of L2) { if (/^V_/.test(n)) await loadVeh(n.slice(2)).catch(() => {}); if (!proto[n]) continue; const o = makeObject(n), x = 3000 + (k % 4) * 7, z = 3000 + Math.floor(k / 4) * 8; o.position.set(x, 300, z); o.rotation.y = Math.PI / 2; scene.add(o); spinWheels(o, 3, 0.37);
             for (const w of o.userData.wheels || []) w.pv.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(0xff2020); } }); k++; }
