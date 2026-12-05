@@ -45,7 +45,6 @@ const DEALER = [
   ['C_Rammer', 'Rammer', 480, 'Robuste et facile à garer.', 110, 7.2, 5, 420],
   ['C_Mascuilo', 'Mascuilo (scooter)', 250, 'Scooter économique, se faufile partout.', 15, 2.4, 2, 30],
   ['C_Femintine', 'Femintine (scooter)', 250, 'Scooter urbain au look rétro.', 15, 2.4, 2, 30],
-  ['C_car3', 'Classique V3', 380, 'Petite citadine increvable.', 90, 5.5, 4, 260],
   ['SportCar_1', 'Voiture de sport', 600, 'Deux portes, beaucoup de chevaux.', 210, 9.8, 2, 180],
   ['SportCar_7', 'Sportive rouge', 650, 'Coupé sport au freinage précis.', 230, 10.2, 2, 160],
   ['PickUp_2', 'Pick-up', 450, 'Benne pour transporter du matériel.', 150, 9.5, 3, 900],

@@ -349,11 +349,13 @@ export function newOrder(co, nowMin, rnd = Math.random) {
   const cl = CLIENTS[co.factory]; const client = cl[Math.floor(rnd() * cl.length)];
   return { id: 'o' + nowMin.toString(36) + '_' + (++ORDER_SEQ) + Math.floor(rnd() * 1e6).toString(36), client, pid, qty, amount, deadline, dest: client, state: 'offre' };
 }
+export const AD_EXTRA_OFFERS = 3;
 export function refreshOrders(co, nowMin, rnd = Math.random) { // garde jusqu'à 4 offres ; les commandes acceptées dépassées échouent
   co.orders = co.orders || []; const ev = [];
   for (const o of co.orders) if (o.state === 'acceptée' && nowMin > o.deadline) { o.state = 'échouée'; repDown(co); ev.push({ type: 'fail', o }); }
   co.orders = co.orders.filter(o => !(o.state === 'offre' && nowMin > o.deadline - 120));
-  while (co.orders.filter(o => o.state === 'offre').length < 4) co.orders.push(newOrder(co, nowMin, rnd));
+  const cap = 4 + ((co.adUntil || 0) > nowMin ? AD_EXTRA_OFFERS : 0); // une campagne de publicité en cours amène plus de demandes
+  while (co.orders.filter(o => o.state === 'offre').length < cap) co.orders.push(newOrder(co, nowMin, rnd));
   const done = co.orders.filter(o => ['livrée', 'échouée', 'refusée', 'abandonnée'].includes(o.state)); if (done.length > 12) co.orders = co.orders.filter(o => !done.slice(0, done.length - 12).includes(o));
   return ev;
 }

@@ -66,8 +66,7 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff4e0, 2.6);
 sun.castShadow = !!SHOT || QS.shadow > 0;
 sun.shadow.mapSize.set(SHOT ? 4096 : Math.max(512, QS.shadow), SHOT ? 4096 : Math.max(512, QS.shadow));
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.04;
+{ const k = Math.min(4, 4096 / (SHOT ? 4096 : Math.max(512, QS.shadow))); sun.shadow.bias = -0.0004 * k; sun.shadow.normalBias = 0.04 * k; } // small shadow maps (low quality): larger bias, no self-shadowing pattern on the floors
 const SUN_DIR = new THREE.Vector3(-0.55, 1, 0.35).normalize();
 scene.add(sun, sun.target);
 
@@ -215,8 +214,8 @@ async function loadExtras() {
     const o = await get(f); if (!o) continue;
     const w = normalize(o, sc, 0, false); proto['X_' + f] = { parts: fbxToParts(w, 'x_buildings'), bb: new THREE.Box3().setFromObject(w) };
   }
-  const c3 = await get('car3_new');
-  if (c3) { const w = normalize(c3, 0.012, 0.24, false); proto.C_car3 = { parts: fbxToParts(w, 'x_car3'), bb: new THREE.Box3().setFromObject(w) }; }
+
+  /* car3_new: its texture does not match the model (multicolour stripes, no real texture) — taken out of the game */
   const cs = await get('Carss');
   if (cs) {
     cs.updateMatrixWorld(true);
@@ -393,7 +392,7 @@ function put(name, x, y, z, rot = 0, sc = 1, sy) {
 const HIDDEN = new Set(); // hidden merged instances, re-applied when a streamed chunk is (re)built
 function zeroRange(me, vo, vc) { const p = me.geometry.attributes.position; for (let i = vo; i < vo + vc; i++) p.setXYZ(i, 0, -50, 0); p.needsUpdate = true; }
 function hideInstance(h) {
-  HIDDEN.add(h.key + '#' + h.idx); { const b0 = buckets.get(h.key); if (b0 && b0.mats[h.idx] && !b0.merged) b0.mats[h.idx] = new THREE.Matrix4().makeScale(0, 0, 0); } /* not merged yet: the merge skips it */ if (h.key + '#' + h.idx in LAZYHK) return;
+  HIDDEN.add(h.key + '#' + h.idx); { const b0 = buckets.get(h.key); if (b0 && b0.mats[h.idx] && !b0.merged) b0.mats[h.idx] = new THREE.Matrix4().makeScale(0, 0, 0); } /* not merged yet: the merge skips it */ { const z = LAZYHK[h.key + '#' + h.idx]; if (z) { if (z.L.me && z.it.vc) zeroRange(z.L.me, z.it.vo, z.it.vc); return; } } /* streamed chunk: hidden now if it is already built (it was left visible: the car taken by the player stayed drawn), else when it is built */
   const r = MRANGE[h.key + '#' + h.idx]; if (r) { for (const [me, vo, vc] of r) { const p = me.geometry.attributes.position; for (let i = vo; i < vo + vc; i++) p.setXYZ(i, 0, -50, 0); p.needsUpdate = true; } return; }
   const b = buckets.get(h.key); if (!b || !b.meshes) return;
   _m.makeScale(0, 0, 0);
@@ -412,6 +411,7 @@ function propCollider(name, x, z, rot, sc) {
     const r = /^Tree_[A-F]/.test(name) ? 0.32 * sc : 0.22;
     propCols.push([x - r, z - r, x + r, z + r]);
     if (/^Tree_[A-F]/.test(name) && name !== 'Tree_A_8') camCols.push({ x, z, r: 1.7 * sc, y0: 1.6 * sc, y1: 6.5 * sc });
+    if (/^Parasol_/.test(name)) camCols.push({ x, z, r: 1.6 * sc, y0: y + 1.6, y1: y + 3.2 * sc }); // café parasols: the camera stops in front of the canopy instead of entering it
     return;
   }
   if (name === 'SignHolder_4_A') { // two legs of the gantry
@@ -558,9 +558,9 @@ function buildInstances() {
     for (let s = 0; s < g.items.length;) { // keep each merged mesh under ~1M vertices
       let nv = 0, e = s; while (e < g.items.length && nv < 1e6) { nv += g.items[e].geo.attributes.position.count; e++; }
       const sl = g.items.slice(s, e); if (QUAL === 'bas') g.cast = false;
-      if (LAZY_ON) { for (const it of sl) if (it.hk) LAZYHK[it.hk] = 1; // streamed chunk: only its bounds now, the geometry when the camera comes near
+      if (LAZY_ON) { const LE = { items: sl, mat: g.mat, cast: g.cast, small: g.small, sph: null, me: null }; for (const it of sl) if (it.hk) LAZYHK[it.hk] = { L: LE, it }; // streamed chunk: only its bounds now, the geometry when the camera comes near
         const bb = new THREE.Box3(), v3 = new THREE.Vector3(); for (const it of sl) { const S0 = it.geo.boundingSphere || (it.geo.computeBoundingSphere(), it.geo.boundingSphere); v3.copy(S0.center).applyMatrix4(it.m); const r = S0.radius * it.m.getMaxScaleOnAxis(); bb.expandByPoint(v3.set(v3.x - r, v3.y - r, v3.z - r)); bb.expandByPoint(v3.set(v3.x + 2 * r, v3.y + 2 * r, v3.z + 2 * r)); } // bounds from each part's sphere (no box clone per instance)
-        const sp = bb.getBoundingSphere(new THREE.Sphere()); LAZY.push({ items: sl, mat: g.mat, cast: g.cast, small: g.small, sph: sp, me: null }); s = e; continue; }
+        LE.sph = bb.getBoundingSphere(new THREE.Sphere()); LAZY.push(LE); s = e; continue; }
       const me = new THREE.Mesh(mergeStatic(sl), g.mat); if (g.small) { me.userData.small = 1; }
       for (const it of sl) if (it.hk) (MRANGE[it.hk] || (MRANGE[it.hk] = [])).push([me, it.vo, it.vc]); me.castShadow = g.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix();
       scene.add(me); CHUNKS.push(me); draws++; s = e;
@@ -633,9 +633,10 @@ const CITY_OFF = [];
 function cityDetach(off) {
   if (off && !CITY_OFF.length) { for (const o of scene.children.slice()) { if (o.isLight || o === player.ch?.o || o.isCamera || (o.target && o.isObject3D && o.isLight)) continue; let x;
       if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); x = o.boundingSphere ? o.boundingSphere.center.x : 0; } else if (o.isMesh && o.geometry) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); x = o.geometry.boundingSphere.center.x + o.position.x; } else x = o.position.x;
-      if (x < 5100 && !o.userData.keepIn) { CITY_OFF.push(o); scene.remove(o); } } }
+      if (x < 5100 && !o.userData.keepIn && !o.userData.room) { CITY_OFF.push(o); scene.remove(o); } } }
   else if (!off && CITY_OFF.length) { for (const o of CITY_OFF) scene.add(o); CITY_OFF.length = 0; } }
 function cullCity(dt) {
+  if (inside && player.pos.x < 5100) { inside = null; cullT = 0; } // left a building by another way than its door: back to the street (the city was left detached: the player stood in the void)
   cityDetach(!!inside && (!SHOT || !!Q.get('detach')));
   cullT -= dt; if (cullT > 0) return; cullT = 0.25;
   const R = QS.view || 1e9, cx = camera.position.x, cz = camera.position.z;
@@ -993,6 +994,14 @@ function blockBasket(cx, cz, bi, bj) {
 }
 
 // a whole block for a service whose reserved model is too big for a street lot: the reserved model at the back, its own car park in front (exhibited cars / customers), door on the street
+// ---- car park surface: asphalt with white bay lines (it was paving tiles: the cars stood on a pavement); map(a, w) -> [x, z] in the lot frame
+const LOT_MAT = new THREE.MeshStandardMaterial({ color: 0x4b4c52, roughness: 0.95 }), LOT_LINE = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.8 });
+function lotSurface(map, a0, a1, w0, w1, bays, yOf) { // bays: [[w centre, a first, a last, step]] — a line on each side of every bay
+  const Y = yOf || ((x, z) => worldH(x, z) + 0.04), quad = (pos, a, b, c, d, dy) => { for (const q of [a, b, c, a, c, d]) pos.push(q[0], Y(q[0], q[1]) + dy, q[1]); };
+  const P = []; quad(P, map(a0, w0), map(a0, w1), map(a1, w1), map(a1, w0), 0); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); if (g.attributes.normal.getY(0) < 0) { const n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); }
+  const me = new THREE.Mesh(g, LOT_MAT); me.receiveShadow = true; scene.add(me);
+  const L = []; for (const [w, af, al, st] of bays || []) for (let a = af - st / 2; a <= al + st / 2 + 0.01; a += st) quad(L, map(a - 0.08, w - 2.4), map(a - 0.08, w + 2.4), map(a + 0.08, w + 2.4), map(a + 0.08, w - 2.4), 0.012);
+  if (L.length) { const gl = new THREE.BufferGeometry(); gl.setAttribute('position', new THREE.Float32BufferAttribute(L, 3)); gl.computeVertexNormals(); if (gl.attributes.normal.getY(0) < 0) { const n = gl.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); } scene.add(new THREE.Mesh(gl, LOT_LINE)); } }
 function blockService(cx, cz, bi, bj, kind) {
   const nm = desigModel(kind); if (!nm) { console.log('SVC missing model ' + kind); return; }
   blockBase(cx, cz, { interior: 'StreetTile_1_A_1' }); jobLots.push({ cx, cz });
@@ -1002,6 +1011,7 @@ function blockService(cx, cz, bi, bj, kind) {
   const id = doors.length; doors.push({ id, x: cx, z: z0 + d + 0.6, out: [0, 1], type: (SERVICES[kind] && SERVICES[kind].interior) || 'service', service: kind, built: null, block: true });
   const front = z0 + d + 2.5, rows = []; for (let z = front + 2.5; z < cz + 17; z += 6) rows.push(z);
   const show = kind === 'concession', PRIV = CARS.filter(n => !/Police|Ambul|Taxi|SWAT|SMAT|S_M_A_T|Fire|Truck|Post|Van|Bus|Tow|Garbage|Army|Tractor|Ice|Food|Mail/i.test(n)), POOL = PRIV.length ? PRIV : CARS; // private cars only (no service vehicles) on show and in the customer car park
+  if (rows.length) { const zl0 = rows[0] - 3, zl1 = Math.min(cz + 19.5, rows[rows.length - 1] + 3.5); lotSurface((a, w) => [cx + a, w], -19, 19, zl0, zl1, rows.flatMap(z => [[z, -17, -7.4, 3.2], [z, 5.4, 15.0, 3.2]]), () => SW + 0.02); }
   for (const z of rows) for (let x = -17; x <= 17.01; x += 3.2) { if (Math.abs(x) < 4.5) continue; if (show || chance(0.55)) parkCar(pick(POOL), cx + x, z, Math.PI); }
   console.log('SVC ' + kind + ' ' + nm + ' ' + w.toFixed(1) + 'x' + d.toFixed(1) + ' rows=' + rows.length);
 }
@@ -1178,13 +1188,13 @@ function railStation(c, x, z, rot) { // freight station of an industrial zone: s
   // station forecourt: car park in front of the station, a service road along the track joined to the town grid, the town's reserved dealership model with its own car park
   const T0 = Object.values(WORLD.cities).reduce((b, q) => Math.hypot(q[0] - x, q[1] - z) < Math.hypot(b[0] - x, b[1] - z) ? q : b), TH0 = WORLD.townN * P / 2;
   let wEdge = 40; while (wEdge < 200) { const [qx, qz] = at(0, wEdge); if (Math.abs(qx - T0[0]) < TH0 && Math.abs(qz - T0[1]) < TH0) break; wEdge += 1; }
-  const pave = (a0, a1, w0, w1) => { put._raw = 1; for (let a = a0 + 1; a < a1; a += 2) for (let w = w0 + 1; w < w1; w += 2) { const [px, pz] = at(a, w); put('StreetTile_1_A_1', px, worldH(px, pz) + 0.02, pz, rot); } put._raw = 0;
+  const pave = (a0, a1, w0, w1, bays) => { lotSurface(at, a0, a1, w0, w1, bays);
     const P4 = [at(a0, w0), at(a1, w1)]; NOGREEN.push([Math.min(P4[0][0], P4[1][0]) - 2, Math.min(P4[0][1], P4[1][1]) - 2, Math.max(P4[0][0], P4[1][0]) + 2, Math.max(P4[0][1], P4[1][1]) + 2]); };
   const PRIV = CARS.filter(n => !/Police|Ambul|Taxi|SWAT|SMAT|S_M_A_T|Fire|Truck|Post|Van|Bus|Tow|Garbage|Army|Tractor|Ice|Food|Mail/i.test(n)), POOL = PRIV.length ? PRIV : CARS;
-  pave(-14, 14, 26, 37); for (const w of [28.5, 34.5]) for (let a = -12; a <= 12.01; a += 3.2) if (chance(0.6)) { const [px, pz] = at(a, w); parkCar(pick(POOL), px, pz, rot + (w < 30 ? Math.PI : 0), worldH(px, pz) + 0.37); } // station car park
+  pave(-14, 14, 26, 37, [[28.5, -12, 12, 3.2], [34.5, -12, 12, 3.2]]); for (const w of [28.5, 34.5]) for (let a = -12; a <= 12.01; a += 3.2) if (chance(0.6)) { const [px, pz] = at(a, w); parkCar(pick(POOL), px, pz, rot + (w < 30 ? Math.PI : 0), worldH(px, pz) + 0.37); } // station car park
   road([at(-58, 41), at(0, 41)]); PARK_ENDS.push(at(-58, 41)); road([at(0, 41), at(0, wEdge + 3)]); // service road + access from the town
   { const DM = desigModel('concession'); if (DM) { const r = faceRot(DM, rot), [bx, bz] = at(-40, 29.4); putC(DM, bx, bz, 0, r); const f = footprint(DM, r), hw = (f.maxx - f.minx) / 2, hd = (f.maxz - f.minz) / 2; placed.push({ nm: DM, x0: bx - hw, z0: bz - hd, x1: bx + hw, z1: bz + hd }); extraCols.push([bx - hw, bz - hd, bx + hw, bz + hd]); }
-    pave(-90, -57, 20, 39); for (const w of [23, 29, 35]) for (let a = -88; a <= -59; a += 3.2) { const [px, pz] = at(a, w); parkCar(pick(POOL), px, pz, rot, worldH(px, pz) + 0.37); } // cars on show
+    pave(-90, -57, 20, 39, [[23, -88, -59.2, 3.2], [29, -88, -59.2, 3.2], [35, -88, -59.2, 3.2]]); for (const w of [23, 29, 35]) for (let a = -88; a <= -59; a += 3.2) { const [px, pz] = at(a, w); parkCar(pick(POOL), px, pz, rot, worldH(px, pz) + 0.37); } // cars on show
     const [mx, mz] = at(-40, 40.2), pos = new THREE.Vector3(mx, SW, mz), mk = makeMarker(0xc62828, 4); mk.position.copy(pos);
     const [dx2, dz2] = at(-73, 37); jobSpots.push({ kind: 'dealer', def: { label: '🚗 Concession de la gare · ' + c }, pos, mk, door: { x: dx2, z: dz2, out: [-s, -co], service: 'concession' } });
   }
@@ -1365,13 +1375,13 @@ function projOn(pts, x, z) { let best = { d: 1e9 }, acc = 0; for (let i = 0; i +
 // ================================================================ DIAMOND INTERCHANGES (Kenney pieces): ramps, bridge over the motorway, junctions, signs
 // local frame: û = motorway direction, v̂ = right(û); on side q (=±1) traffic runs along q·û. In the side frame: t = q·u (travel direction), w = q·v (outwards)
 const ICS = []; let ICY = -1, COLY = -1; // ICY: height hint of the vehicle being placed (above the deck → bridge, else the ground under it)
-const IC = { H: 0, Y0: 0, R1: 13, ROW: 76, J: 72, SL: 16 }; // H / Y0 set when the first interchange is built (RT, KY known)
+const IC = { H: 0, Y0: 0, R1: 12.3, ROW: 76, J: 72, SL: 16 }; // H / Y0 set when the first interchange is built (RT, KY known)
 function icPath(ic, q, pts) { return pts.map(([t, w]) => { const u = q * t, v = q * w; return [ic.x + ic.ux * u + ic.vx * v, ic.z + ic.uz * u + ic.vz * v]; }); }
 function icArc(t0, w0, ct, cw, a0, a1, n = 6) { const r = Math.hypot(t0 - ct, w0 - cw), out = []; for (let k = 1; k <= n; k++) { const a = a0 + (a1 - a0) * k / n; out.push([ct + Math.cos(a) * r, cw + Math.sin(a) * r]); } return out; }
 // the ramp polylines of one side (in its t,w frame)
 function icRamps() { const R1 = IC.R1, ROW = IC.ROW;
-  const exit = [[-200, 6.55], [-192, 6.55], [-152, R1], [-120, R1], ...icArc(-120, R1, -120, 25, -Math.PI / 2, 0), [-108, 64], ...icArc(-108, 64, -96, 64, Math.PI, Math.PI / 2), [-4, ROW]];
-  const entry = [[4, ROW], [96, ROW], ...icArc(96, ROW, 96, 64, Math.PI / 2, 0), [108, 25], ...icArc(108, 25, 120, 25, Math.PI, Math.PI * 1.5), [152, R1], [192, 6.55], [200, 6.55]];
+  const exit = [[-200, 6.55], [-196, 6.55], [-178, R1], [-120, R1], ...icArc(-120, R1, -120, 25, -Math.PI / 2, 0), [-108, 64], ...icArc(-108, 64, -96, 64, Math.PI, Math.PI / 2), [-4, ROW]];
+  const entry = [[4, ROW], [96, ROW], ...icArc(96, ROW, 96, 64, Math.PI / 2, 0), [108, 25], ...icArc(108, 25, 120, 25, Math.PI, Math.PI * 1.5), [178, R1], [196, 6.55], [200, 6.55]];
   return { exit, entry }; }
 function icKeepOnDeck(car, o) { // on the elevated part the car cannot leave the deck sideways
   if (o.position.y < RT + 1.5) return; for (const ic of ICS) { const dx = o.position.x - ic.x, dz = o.position.z - ic.z, u = dx * ic.ux + dz * ic.uz, v = dx * ic.vx + dz * ic.vz; if (Math.abs(v) > IC.J || Math.abs(u) > 7) continue;
@@ -1385,20 +1395,19 @@ function buildInterchange(ic) {
   const KP = (n) => proto['K_' + n] ? 'K_' + n : null; if (!KP('road-straight-z') || !KP('road-curve') || !KP('road-bridge')) { console.log('IC missing kenney pieces'); return; }
   const W = (u, v) => [ic.x + ic.ux * u + ic.vx * v, ic.z + ic.uz * u + ic.vz * v], rotX = (dx, dz) => Math.atan2(-dz, dx), rotZ = (dx, dz) => Math.atan2(dx, dz); // native +x / +z towards (dx,dz)
   const Y0 = IC.Y0; put._raw = 1;
-  const straight = (u0, v0, u1, v1) => { const L = Math.hypot(u1 - u0, v1 - v0), n = Math.max(1, Math.round(L / 8)), st = L / n, [ax, az] = W(u0, v0), [bx, bz] = W(u1, v1), dx = (bx - ax) / L, dz = (bz - az) / L; put._sz = st / 8 + 0.004;
-    for (let k = 0; k < n; k++) { const f = (k + 0.5) * st; put('K_road-straight-z', ax + dx * f, Y0, az + dz * f, rotZ(dx, dz)); } put._sz = 0; };
+  const straight = (u0, v0, u1, v1, bar) => { const L = Math.hypot(u1 - u0, v1 - v0), n = Math.max(1, Math.round(L / 8)), st = L / n, [ax, az] = W(u0, v0), [bx, bz] = W(u1, v1), dx = (bx - ax) / L, dz = (bz - az) / L; put._sz = st / 8 + 0.004;
+    for (let k = 0; k < n; k++) { const f = (k + 0.5) * st; put('K_road-straight-z', ax + dx * f, Y0, az + dz * f, rotZ(dx, dz)); if (bar && KP('road-straight-barrier')) put('K_road-straight-barrier', ax + dx * f, Y0, az + dz * f, rotZ(dx, dz)); } put._sz = 0; };
   for (const q of [1, -1]) { const S = (t, w) => [q * t, q * w], Wq = (t, w) => W(...S(t, w)), dirq = (dt, dw) => { const [u, v] = S(dt, dw); return [ic.ux * u + ic.vx * v, ic.uz * u + ic.vz * v]; };
     // parallel lanes along the motorway (diverge / merge), then the curves, the outward legs and the junction rows
     straight(...S(-152, IC.R1), ...S(-120, IC.R1)); straight(...S(120, IC.R1), ...S(152, IC.R1));
-    { const taper = (t0, w0, t1, w1) => { const L = Math.hypot(t1 - t0, w1 - w0), n = Math.round(L / 8), [ax, az] = Wq(t0, w0), [bx, bz] = Wq(t1, w1), dx = (bx - ax) / L, dz = (bz - az) / L; put._sz = L / n / 8 + 0.01; for (let k = 0; k < n; k++) { const f = (k + 0.5) * L / n; put('K_road-straight-z', ax + dx * f, Y0 + 0.03, az + dz * f, rotZ(dx, dz)); } put._sz = 0; };
-      taper(-192, 6.55, -152, IC.R1); taper(152, IC.R1, 192, 6.55); } // diverge / merge taper: the ramp lane leaves / joins the right-hand motorway lane (no kerb, rail open)
-    const curve = (et, ew, h, rightTurn) => { // h: heading (t,w) at the entry point (et, ew); right turn: native west→south, left turn: native south→west
+    straight(...S(-192, IC.R1), ...S(-152, IC.R1)); straight(...S(152, IC.R1), ...S(192, IC.R1)); // the deceleration / acceleration lane runs alongside the right-hand motorway lane (no piece laid across the motorway: its markings crossed the lanes)
+    const curve = (et, ew, h, rightTurn, bar = true) => { // h: heading (t,w) at the entry point (et, ew); right turn: native west→south, left turn: native south→west
       const H2 = dirq(...h), Rr = [-H2[1], H2[0]]; // right of the heading (world)
       let nx, nz, ex, ez; const [px, pz] = Wq(et, ew);
       if (rightTurn) { nx = H2; nz = Rr; ex = -8; ez = -4; } else { nx = Rr; nz = [-H2[0], -H2[1]]; ex = 4; ez = 8; } // left turn: exits along g = left of the heading
-      const cx = px - (ex * nx[0] + ez * nz[0]), cz = pz - (ex * nx[1] + ez * nz[1]); put('K_road-curve', cx, Y0, cz, rotX(nx[0], nx[1])); };
-    curve(-120, IC.R1, [1, 0], true); straight(...S(-108, 25), ...S(-108, 64)); curve(-108, 64, [0, 1], false); straight(...S(-96, IC.ROW), ...S(-4, IC.ROW));
-    straight(...S(4, IC.ROW), ...S(96, IC.ROW)); curve(96, IC.ROW, [1, 0], false); straight(...S(108, 64), ...S(108, 25)); curve(108, 25, [0, -1], true);
+      const cx = px - (ex * nx[0] + ez * nz[0]), cz = pz - (ex * nx[1] + ez * nz[1]); put('K_road-curve', cx, Y0, cz, rotX(nx[0], nx[1])); if (bar && KP('road-curve-barrier')) put('K_road-curve-barrier', cx, Y0, cz, rotX(nx[0], nx[1])); };
+    curve(-120, IC.R1, [1, 0], true); straight(...S(-108, 25), ...S(-108, 64), 1); curve(-108, 64, [0, 1], false); straight(...S(-96, IC.ROW), ...S(-4, IC.ROW), 1);
+    straight(...S(4, IC.ROW), ...S(96, IC.ROW), 1); curve(96, IC.ROW, [1, 0], false); straight(...S(108, 64), ...S(108, 25), 1); curve(108, 25, [0, -1], true);
     // junction: the village side gets a crossroads (village road continues outwards), the far side a T (stem = bridge)
     const [jx, jz] = Wq(0, IC.ROW); if (q === ic.sv && KP('road-crossroad')) put('K_road-crossroad', jx, Y0, jz, rotX(...dirq(1, 0)));
     else { const g = dirq(-1, 0); put('K_road-intersection', jx, Y0, jz, rotX(g[0], g[1])); }
@@ -1406,6 +1415,8 @@ function buildInterchange(ic) {
     const up = dirq(0, -1); for (const n of ['road-slant-high-z', 'road-slant-high-barrier-z']) { const nm = KP(n); if (!nm) continue; const [x0, z0] = Wq(0, (IC.J + IC.SL) / 2); put._sz = (IC.J - IC.SL) / 8; put(nm, x0, Y0, z0, rotZ(up[0], up[1])); put._sz = 0; } // one piece: 0 -> deck height (5.5 m) over 56 m; barrier mesh has no road surface
     // the sides of the slopes are solid (no driving onto them from the grass); the bridge span itself stays open over the motorway
     for (let w = 11; w < IC.J; w += 2) for (const sd of [-1, 1]) { const [cx, cz] = W(q * 0 + sd * 4.4, q * w); propCols.push([cx - 0.4, cz - 0.4, cx + 0.4, cz + 0.4]); }
+    { const rp2 = icRamps(); for (const pl of [rp2.exit, rp2.entry]) for (let i = 1; i < pl.length; i++) { const [t0, w0] = pl[i - 1], [t1, w1] = pl[i], L = Math.hypot(t1 - t0, w1 - w0); if (!L) continue; const nt = -(w1 - w0) / L, nw = (t1 - t0) / L;
+        for (let f = 0; f <= L; f += 1.5) { const t = t0 + (t1 - t0) * f / L, w = w0 + (w1 - w0) * f / L; if (w < 20 || Math.abs(t) < 9) continue; for (const sd of [-1, 1]) { const [cx, cz] = Wq(t + nt * 4.15 * sd, w + nw * 4.15 * sd); propCols.push([cx - 0.35, cz - 0.35, cx + 0.35, cz + 0.35]); } } } } // the barriers of the ramps are solid, exactly where they are drawn
     // gantry sign before the exit
     if (KP('sign-highway')) { const [gx, gz] = Wq(-260, 5.5), acr = dirq(0, 1); put('K_sign-highway', gx, worldH(gx, gz), gz, rotZ(acr[0], acr[1])); const pl = textPlaque('Sortie · ' + ic.n, '#1b5e20', 4.4); const d2 = dirq(-1, 0); pl.position.set(gx + d2[0] * 0.4, worldH(gx, gz) + 4.6, gz + d2[1] * 0.4); pl.rotation.y = Math.atan2(d2[0], d2[1]); }
     // embankment + road graph (terrain under the ramps, connectivity test); traffic routes are added separately
@@ -1475,7 +1486,7 @@ function layHighway(h) { // dual carriageway from the pack only: Road_A_2L_1_1 (
   for (let s2 = s0 + 2; s2 < s1 - 2; s2 += 4) { const x = ax + ux * s2, z = az + uz * s2; if (busy(s2) || TOLL_AT.some(([tx, tz]) => { const al = Math.abs((tx - x) * ux + (tz - z) * uz); return Math.hypot(tx - x, tz - z) < 9 && al > 1.6 && al < 6.4; })) continue; // only the toll booths and the exit junctions open the median
     put('RoadMid_1_A', x, TILE_Y - 0.1, z, rot); const hx = Math.abs(ux) * 2 + Math.abs(uz) * 1.5, hz = Math.abs(uz) * 2 + Math.abs(ux) * 1.5; propCols.push([x - hx, z - hz, x + hx, z + hz]); }
   for (let s2 = s0 + 3; s2 < s1 - 3; s2 += 6) for (const sd of [-1, 1]) { const x = ax + ux * s2 + uz * HW.rail * sd, z = az + uz * s2 - ux * HW.rail * sd;
-    if ((h.ics || []).some(ic => { const tt = (s2 - ic.s) * (ux * ic.ux + uz * ic.uz), qq = sd === 1 ? -1 : 1, rs = Math.sign(-uz * ic.vx * 0 + (uz * ic.vx - ux * ic.vz)) || 1; const q = (sd * rs); return Math.abs(Math.abs(tt) - 150) < 46; })) continue; /* ramp taper + parallel lane: the rail opens there */ if (TOLL_AT.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 13)) continue; put('RoadBarier_2_A_1', x, 0, z, rot); propCols.push([x - 0.3, z - 0.3, x + 0.3, z + 0.3]); }
+    if ((h.ics || []).some(ic => { const tt = (s2 - ic.s) * (ux * ic.ux + uz * ic.uz), qq = sd === 1 ? -1 : 1, rs = Math.sign(-uz * ic.vx * 0 + (uz * ic.vx - ux * ic.vz)) || 1; const q = (sd * rs); return Math.abs(Math.abs(tt) - 150) < 46; })) continue; /* ramp taper + parallel lane: the rail opens there */ if (TOLL_AT.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 13)) continue; put('RoadBarier_2_A_1', x, 0, z, rot); for (let k = -2; k <= 2; k++) { const bx = x + ux * k * 1.5, bz = z + uz * k * 1.5; propCols.push([bx - 0.35, bz - 0.35, bx + 0.35, bz + 0.35]); } } /* the whole 6 m rail is solid (it was only the post: cars went through the rail and hit invisible blocks) */
   put._raw = 0;
 }
 const curve = (ctrl, n = 12) => { const out = []; for (let i = 0; i + 1 < ctrl.length; i++) { const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(ctrl.length - 1, i + 2)]; for (let k = 0; k < n; k++) { const s = k / n, s2 = s * s, s3 = s2 * s; out.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * s + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * s2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * s3))); } } out.push(ctrl[ctrl.length - 1]); return out; };
@@ -1923,12 +1934,12 @@ let skyReady = false;
 const CARS = [], NPC_VANS = [];
 const cars = [];
 function initCarsList() {
-  for (const n of Object.keys(proto)) if (/^(C_(Femintine|Mascuilo|car3)|SportCar_\d+|PickUp_\d+|PostCar_\d+|Van_\d+|Ambulance|IceCreamTruck_\d|PoliceCar|SMAT|Taxi|Car_\d+_[A-Z]+|Taxi_\d|Car_Police_\d_A_1|Ambulance_2_A|PostCar_1_A|IceTruck_1_A|Truck_A|RVCar_A|Car_3_1_A|Car_4_1_A)$/.test(n)) CARS.push(n);
+  for (const n of Object.keys(proto)) if (/^(C_(Femintine|Mascuilo)|SportCar_\d+|PickUp_\d+|PostCar_\d+|Van_\d+|Ambulance|IceCreamTruck_\d|PoliceCar|SMAT|Taxi|Car_\d+_[A-Z]+|Taxi_\d|Car_Police_\d_A_1|Ambulance_2_A|PostCar_1_A|IceTruck_1_A|Truck_A|RVCar_A|Car_3_1_A|Car_4_1_A)$/.test(n)) CARS.push(n);
 }
 // ---- exact wheel cut (every vehicle model): the meshes are split into their connected pieces (vertices welded at 0.1 mm); only round,
 // thin pieces touching the ground with their axle across the car are wheels — rims / hubs inside a tyre join that tyre; everything else stays body.
 // Each wheel gets its pivot at its own centre, so it turns on its axle and nothing of the body turns with it.
-const VEH_RE = /^(V_|Bus_|RVCar_|Truck|SportCar_|PickUp_|PostCar_|Van_|Ambulance|IceCreamTruck_|IceTruck_|PoliceCar|Car_|Taxi|SMAT|C_(Femintine|Mascuilo|car3))/;
+const VEH_RE = /^(V_|Bus_|RVCar_|Truck|SportCar_|PickUp_|PostCar_|Van_|Ambulance|IceCreamTruck_|IceTruck_|PoliceCar|Car_|Taxi|SMAT|C_(Femintine|Mascuilo))/;
 function splitWheels(parts) {
   const tris = []; // [part index, a, b, c] with positions in model space
   const P = parts.map(p => { const g = p.geo, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, idx = g.index ? g.index.array : null, n = idx ? idx.length : pos.count;
@@ -3265,7 +3276,7 @@ async function preloadAll() { const st = (p, t) => { try { loadProgress(p, t); }
   st(95, 'Chargement des aéroports'); await loadLateAirport().catch(() => {});
   st(97, 'Préparation de la ville'); { const p = player.pos; let n = 0; for (const L of LAZY) { if (L.me) continue; const d = Math.hypot(L.sph.center.x - p.x, L.sph.center.z - p.z) - L.sph.radius; if (d > (MOBILE ? 60 : (QS.view || 400) + 40)) continue; /* phones: only what is around the spawn (memory) */ const g = mergeStatic(L.items); const me = new THREE.Mesh(g, L.mat); for (const it of L.items) if (it.hk && HIDDEN.has(it.hk)) zeroRange(me, it.vo, it.vc); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; if (++n % 12 === 0) await new Promise(r => setTimeout(r, 0)); } lazyAt = [p.x, p.z]; }
   st(99, 'Préparation des effets'); try { await (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve(renderer.compile(scene, camera))); } catch (e) {} }
-function onWorldReady() { setTimeout(() => { try { placeAdBoards(); placeWallAds(); logoNpcVans(); } catch (e) { console.warn('ads', e); } }, 2500); setTimeout(() => { const co = myCompany(); if (co && co.logo) applyLogo(co); }, 2000); // saved logo back on the billboards after a reload
+function onWorldReady() { setTimeout(() => { try { addAdSites(); placeAdBoards(); placeWallAds(); logoNpcVans(); } catch (e) { console.warn('ads', e); } }, 2500); setTimeout(() => { const co = myCompany(); if (co && co.logo) applyLogo(co); }, 2000); // saved logo back on the billboards after a reload
   prof('ready'); if (REC) { const all = Object.keys(INDEX || {}); const used = all.filter(n => REC.has(n) || /^(Character_|Characters_1_Animations|PoliceMan)/.test(n)); console.log('RECN ' + used.length + ' / ' + all.length); for (let i = 0; i < used.length; i += 80) console.log('RECL ' + used.slice(i, i + 80).join(' ')); window.RECLIST = used; } WORLD_READY = true; loadProgress(100, 'Ville prête'); const ld = document.getElementById('ld'); if (ld) setTimeout(() => ld.classList.add('done'), 800);
   if (CHAR && CHAR.model) setPlayerModel(skinned[CHAR.model] ? CHAR.model : (Object.keys(skinned).find(n => n.startsWith(CHAR.model.split('_').slice(0, 3).join('_') + '_')) || CHAR.model), CHAR.colors); // saved style not here yet: same body/outfit family until the second pack arrives
   READY_ALL = SHOT && !Q.get('preload') ? Promise.resolve() : preloadAll(); prof('preload-start'); READY_ALL.then(() => { prof('preload-done'); console.log('PRELOADMEM ' + (lazyMem / 1e6).toFixed(2) + 'M verts ~' + (lazyMem * 32 / 1e6).toFixed(0) + 'MB'); console.log('PRELOAD built=' + LAZY.filter(L => L.me).length + '/' + LAZY.length + ' skinned=' + Object.keys(skinned).length + ' ap=' + AP_STATE); }); READY_ALL.then(() => { READY_ALL.done = true; });
@@ -4376,13 +4387,7 @@ function serviceMenu(d) {
       r.push({ t: '💼 Employé de bureau — GPS vers des bureaux', fn: () => gpsTo('bureaux', 'Bureaux') }, { t: '🏭 Ouvrier d’usine — GPS', fn: () => { const s = nearestSpot('factory'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Usine'; } } }, { t: '📦 Manutention en entrepôt — GPS', fn: () => { const s = nearestSpot('warehouse'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Entrepôt'; } } });
       return openMenu(T, r, 'Choisis un métier : le GPS t’y emmène (cercle blanc sur la minicarte).');
     }
-    if (kind === 'pub') { const co = myCompany(), now = gameNow(), act = (L.ads || []).filter(a => a.until > now);
-      const r = [{ sep: act.length ? 'Tes publicités en cours : ' + act.map(a => 'modèle ' + (a.model + 1) + ' (' + Math.ceil((a.until - now) / 1440) + ' j)').join(', ') : 'Aucune publicité en cours' }];
-      if (!co) return openMenu(T, [...r, { sep: 'Il te faut une entreprise (créée à la mairie) avec son logo.' }]);
-      r.push({ sep: 'Choisis le modèle d’affiche puis la durée — affichée sur les panneaux publicitaires de la ville' });
-      for (let m = 0; m < 4; m++) r.push({ t: 'Modèle ' + (m + 1) + ' · ' + AD_MODELS[m], fn: () => { L.adPick = m; menu(() => serviceMenu(d)); } });
-      if (L.adPick != null) for (const [days, price] of AD_PRICES) r.push({ t: '📣 Modèle ' + (L.adPick + 1) + ' pendant ' + days + ' jour' + (days > 1 ? 's' : '') + ' — ' + price + ' $', fn: () => { if (!payMoney(price)) return; L.ads = (L.ads || []).filter(a => a.until > now); L.ads.push({ model: L.adPick, until: now + days * 1440 }); L.adPick = null; adsRefresh(true); banner('📣 Publicité en ligne sur les panneaux', 1800); phoneNotify('📣 Publicité', days + ' j de campagne : +' + price + ' $ payés'); }, keep: false });
-      return openMenu(T, r, 'Les panneaux font défiler les publicités des entreprises de la ville et la tienne.'); }
+    if (kind === 'pub') { closeMenu(); FAC.adv = {}; openFactory(); return; } // advertising agency: the campaign set-up screen
     const here = inside && inside.door ? { x: inside.door.x, z: inside.door.z } : player.pos; // distances from the agency itself, not from the interior
     if (kind === 'immobilier') {
       const blds = doors.filter(x => x.type === 'appart' && !x.unit && !x.service).map(x => ({ x, d: Math.hypot(x.x - here.x, x.z - here.z) })).sort((a, b) => a.d - b.d).slice(0, 6);
@@ -4404,7 +4409,7 @@ function serviceMenu(d) {
     if (kind === 'police') return openMenu(T, [{ sep: 'Amendes impayées : ' + L.fines + ' $ (feux rouges grillés)' }, { t: 'Payer mes amendes', dis: !L.fines, fn: () => { if (payMoney(L.fines)) { L.fines = 0; banner('Amendes payées', 1200); } } }, { t: '🚓 Emprunter une voiture de patrouille (devant)', fn: () => banner('Monte dans la voiture de police garée devant (E)', 1600), keep: false }]);
     if (kind === 'bureaux') return openMenu(T, [{ t: '💼 Travailler 20 s au bureau (+45 $)', fn: () => { closeMenu(); work(20, 45, 'Travail de bureau'); }, keep: false }]);
     if (kind === 'concession') {
-      const cat = [['C_Thunderball', 'Thunderball', 700], ['C_car3', 'Classique V3 (familiale)', 380], ['C_Galacci', 'Galacci', 520], ['C_Rammer', 'Rammer', 480], ['C_Mascuilo', 'Mascuilo (mini)', 250], ['C_car3', 'Classique V3', 380], ['SportCar_1', 'Voiture de sport', 600], ['SportCar_7', 'Sportive rouge', 650], ['PickUp_2', 'Pick-up', 450], ['Van_2', 'Utilitaire', 400], ['Car_5_A', 'Citadine', 300], ['Taxi', 'Berline taxi', 350]].filter(c => proto[c[0]]);
+      const cat = [['C_Thunderball', 'Thunderball', 700], ['C_Galacci', 'Galacci', 520], ['C_Rammer', 'Rammer', 480], ['C_Mascuilo', 'Mascuilo (mini)', 250], ['SportCar_1', 'Voiture de sport', 600], ['SportCar_7', 'Sportive rouge', 650], ['PickUp_2', 'Pick-up', 450], ['Van_2', 'Utilitaire', 400], ['Car_5_A', 'Citadine', 300], ['Taxi', 'Berline taxi', 350]].filter(c => proto[c[0]]);
       const r = cat.map(([m, n, p]) => ({ t: n + ' — ' + p + ' $', dis: !L.permis, fn: () => { if (!payMoney(p)) return; const o = makeObject(m); o.position.set(d.x + d.out[0] * 3 + d.out[1] * 5, SW + 0.24, d.z + d.out[1] * 3 + d.out[0] * 5); o.rotation.y = Math.atan2(d.out[1], -d.out[0]); scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 100, hp: 100, name: n }; parkedPlayerCars.push(car); L.owned.push(car); banner('🚗 ' + n + ' achetée, garée devant', 1600); } }));
       if (myCompany()) { r.push({ sep: '🚚 Camion de l’entreprise (avec ton logo)' + (L.truck ? ' · tu en as déjà un' : '') }); r.push({ t: 'Acheter — ' + TRUCK_PRICE.toLocaleString('fr-FR') + ' $', dis: !L.permis || !!L.truck, fn: () => { if (!payMoney(TRUCK_PRICE)) return; L.truck = 'own'; companyTruck(); phoneNotify('🚚 Camion', 'Camion acheté : il t’attend devant ton usine'); }, keep: false }, { t: 'Louer — ' + TRUCK_RENT.toLocaleString('fr-FR') + ' $ / mois', dis: !L.permis || !!L.truck, fn: () => { if (!payMoney(TRUCK_RENT)) return; L.truck = 'rent'; L.truckDay = GT.day; companyTruck(); phoneNotify('🚚 Camion', 'Camion loué : il t’attend devant ton usine'); }, keep: false }); }
       if (myCompany() && L.truck) { const X = L.trucksX = L.trucksX || []; r.push({ sep: '🚚 Camions supplémentaires (1 chauffeur par camion) · tu as ' + truckCount() + ' camion(s)' }, { t: 'Acheter un camion de plus — ' + TRUCK_PRICE.toLocaleString('fr-FR') + ' $', dis: !L.permis, fn: () => { if (!payMoney(TRUCK_PRICE)) return; X.push({ mode: 'own', day: GT.day }); phoneNotify('🚚 Camion', 'Camion supplémentaire acheté (' + truckCount() + ' au total)'); }, keep: false }, { t: 'Louer un camion de plus — ' + TRUCK_RENT.toLocaleString('fr-FR') + ' $ / mois', dis: !L.permis, fn: () => { if (!payMoney(TRUCK_RENT)) return; X.push({ mode: 'rent', day: GT.day }); phoneNotify('🚚 Camion', 'Camion supplémentaire loué (' + truckCount() + ' au total)'); }, keep: false }); }
@@ -4829,10 +4834,10 @@ function iputOn(baseName, items, x, z, rot, n = 4, spread = 0.5, sc = 1) {
 }
 // room shell: W x D tiles of 2.5 m, door gap on the south wall at tile doorI
 // storage: boxes lined up and stacked (no random scatter): rows along the area, same orientation, 2-3 high depending on their size
-function stockPile(list, x0, z0, x1, z1, n) { const L = list.filter(k => proto[k]); if (!L.length) return; let placed = 0, x = x0, z = z0, rowD = 0;
+function stockPile(list, x0, z0, x1, z1, n, solid) { const L = list.filter(k => proto[k]); if (!L.length) return; let placed = 0, x = x0, z = z0, rowD = 0;
   while (placed < n) { const nm = L[placed % L.length], f = footprint(nm, 0), w = f.maxx - f.minx, d = f.maxz - f.minz, h = proto[nm].bb.max.y - proto[nm].bb.min.y;
     if (x + w > x1) { x = x0; z += rowD + 0.15; rowD = 0; } if (z + d > z1) break; const lv = Math.max(1, Math.min(3, Math.floor(1.3 / Math.max(0.2, h))));
-    for (let k = 0; k < lv && placed < n; k++, placed++) iput(nm, x + w / 2 - (f.minx + f.maxx) / 2, z + d / 2 - (f.minz + f.maxz) / 2, 0, k * h, false);
+    for (let k = 0; k < lv && placed < n; k++, placed++) iput(nm, x + w / 2 - (f.minx + f.maxx) / 2, z + d / 2 - (f.minz + f.maxz) / 2, 0, k * h, !!solid && k === 0);
     x += w + 0.1; rowD = Math.max(rowD, d); } }
 function shell(W, D, floor, wall, doorI) {
   const r = curRoom, T = 2.5;
@@ -5036,7 +5041,7 @@ async function buildInterior(door) {
   if (door.type === 'jouets') extra = await loadFbxSet('toys');
   if (!interiors.length) { const g = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a9a7a, roughness: 1 })); g.position.set(6250, -0.2, 900); g.visible = false; scene.add(g); }
   const k = interiors.length;
-  curRoom = { door, group: new THREE.Group(), cols: [], npcs: [], ox: 6000 + (k % 12) * 40, oz: 600 + Math.floor(k / 12) * 40 };
+  curRoom = { door, group: new THREE.Group(), cols: [], npcs: [], ox: 6000 + (k % 12) * 40, oz: 600 + Math.floor(k / 12) * 40 }; curRoom.group.userData.keepIn = true; curRoom.group.userData.room = true;
   scene.add(curRoom.group);
   const saved = seed; seed = 1000 + door.id * 7919;
   ({ service: () => buildService(door.service), appart: buildAppart, resto: buildRestoPlan, epicerie: () => buildEpicerie(extra), jouets: () => buildGym(extra), entrepot: buildEntrepot, hotelroom: buildHotelRoom, lobby: () => buildLobby(door) })[door.type]();
@@ -5880,7 +5885,7 @@ function placeLogoBoards() { // the logo on the 10 nearest street billboards (bo
 // ---- advertising: 4 poster layouts, shown in turn on the city billboards (player campaigns + NPC companies)
 const AD_MODELS = ['logo à gauche, nom et slogan', 'grand logo centré', 'bandeau couleur avec le nom', 'logo répété en motif'];
 const AD_PRICES = [[1, 150], [3, 400], [7, 800]];
-function adCanvas(co, model) { const W = 512, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), lg = co.logo || defaultLogo(co), lc = logoCanvas(lg, 256);
+function adCanvas(co, model, noBorder) { const W = 512, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), lg = co.logo || defaultLogo(co), lc = logoCanvas(lg, 256);
   const bg = lg.bg || '#1d2740', fg = lg.fg || '#fff'; g.fillStyle = model === 2 ? bg : '#ffffff'; g.fillRect(0, 0, W, H); g.textBaseline = 'middle';
   const txt = (s, x, y, size, col, al = 'left') => { g.fillStyle = col; g.textAlign = al; g.font = '900 ' + size + 'px system-ui,sans-serif'; let f = size; while (g.measureText(s).width > (al === 'center' ? W - 30 : W - x - 16) && f > 14) { f -= 2; g.font = '900 ' + f + 'px system-ui,sans-serif'; } g.fillText(s, x, y); };
   const slogan = co.slogan || 'Fabriqué dans notre ville';
@@ -5888,26 +5893,47 @@ function adCanvas(co, model) { const W = 512, H = 256, cv = document.createEleme
   else if (model === 1) { g.fillStyle = bg; g.fillRect(0, H - 56, W, 56); g.drawImage(lc, W / 2 - 90, 10, 180, 180); txt(co.name, W / 2, H - 28, 36, fg, 'center'); }
   else if (model === 2) { g.drawImage(lc, W - 150, 50, 140, 140); txt(co.name, 24, 100, 56, fg); txt(slogan, 24, 170, 24, fg); }
   else { for (let y = -20; y < H; y += 70) for (let x = (y / 70 % 2) * 35 - 20; x < W; x += 70) { g.globalAlpha = 0.18; g.drawImage(lc, x, y, 50, 50); } g.globalAlpha = 1; g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(40, 70, W - 80, 116); txt(co.name, W / 2, 112, 44, bg, 'center'); txt(slogan, W / 2, 160, 22, '#333', 'center'); }
-  g.strokeStyle = bg; g.lineWidth = 8; g.strokeRect(4, 4, W - 8, H - 8); return cv; }
-const ADS = { tex: [], boards: [], i: 0, t: null };
-function adsList() { const now = gameNow(), co = myCompany(), out = []; for (const a of (L.ads || [])) if (a.until > now && co) out.push({ co, model: a.model }); for (const [k, c] of NPC_COMPANIES.concat(bigCompanies()).entries()) out.push({ co: c, model: k % 4 }); return out; }
-// the poster face of each billboard model is found by casting rays at it (no guessing from the bounding box)
+  if (!noBorder) { g.strokeStyle = bg; g.lineWidth = 8; g.strokeRect(4, 4, W - 8, H - 8); } return cv; }
+const ADS = { tex: [], sets: new Map(), boards: [], i: 0, t: null, extra: [] };
+function adsList() { const now = gameNow(), co = myCompany(), out = []; for (const a of (L.ads || [])) if (a.until > now && co) out.push({ co, model: a.model, mine: true }); for (const [k, c] of NPC_COMPANIES.concat(bigCompanies()).entries()) out.push({ co: c, model: k % 4 }); return out; }
+// a poster drawn for the exact shape of each panel (it was one 2:1 picture stretched on every board: badly framed)
+function adPoster(co, model, aspect) { const base = adCanvas(co, model, true), W = 512, H = Math.max(64, Math.round(W / aspect)), cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), lg = co.logo || defaultLogo(co);
+  g.fillStyle = model === 2 ? (lg.bg || '#1d2740') : '#ffffff'; g.fillRect(0, 0, W, H); const k = Math.min(W / base.width, H / base.height); g.drawImage(base, (W - base.width * k) / 2, (H - base.height * k) / 2, base.width * k, base.height * k); g.strokeStyle = lg.bg || '#1d2740'; g.lineWidth = 8; g.strokeRect(4, 4, W - 8, H - 8); return cv; }
+function adTex(aspect, slot) { const key = Math.round(aspect * 4) / 4; if (!ADS.sets.has(key)) { const L3 = []; for (let k = 0; k < 3; k++) { const tx = new THREE.CanvasTexture(document.createElement('canvas')); tx.colorSpace = THREE.SRGBColorSpace; tx.userData.aspect = key; L3.push(tx); ADS.tex.push(tx); } ADS.sets.set(key, L3); } return ADS.sets.get(key)[slot % 3]; }
+// the poster face of each billboard model is found by casting rays at it: thin axis, then the real panel height and width (no guessing from the bounding box)
 const BOARD_FACE = {};
-function boardFace(name) { if (BOARD_FACE[name] !== undefined) return BOARD_FACE[name]; const o = makeObject(name); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), h = b.max.y - b.min.y, y = b.min.y + h * 0.7, rc = new THREE.Raycaster(), hit = (from, dir) => { rc.set(from, dir); const r = rc.intersectObject(o, true)[0]; return r ? r.point : null; };
-  const px = hit(new THREE.Vector3(b.max.x + 5, y, c.z), new THREE.Vector3(-1, 0, 0)), nx = hit(new THREE.Vector3(b.min.x - 5, y, c.z), new THREE.Vector3(1, 0, 0)), pz = hit(new THREE.Vector3(c.x, y, b.max.z + 5), new THREE.Vector3(0, 0, -1)), nz = hit(new THREE.Vector3(c.x, y, b.min.z - 5), new THREE.Vector3(0, 0, 1));
-  const tx = px && nx ? px.x - nx.x : 1e9, tz = pz && nz ? pz.z - nz.z : 1e9; let f = null;
-  if (tx < tz && px && nx) f = { axis: 'x', p: px.x + 0.03, n: nx.x - 0.03, c: c.z, w: b.max.z - b.min.z }; else if (pz && nz) f = { axis: 'z', p: pz.z + 0.03, n: nz.z - 0.03, c: c.x, w: b.max.x - b.min.x };
-  if (f) { // poster height: scan upward/downward from y along the face to find the panel
-    let top = y, bot = y; for (let yy = y; yy < b.max.y; yy += 0.1) { const q = f.axis === 'x' ? hit(new THREE.Vector3(b.max.x + 5, yy, c.z), new THREE.Vector3(-1, 0, 0)) : hit(new THREE.Vector3(c.x, yy, b.max.z + 5), new THREE.Vector3(0, 0, -1)); if (!q) break; top = yy; }
-    for (let yy = y; yy > b.min.y; yy -= 0.1) { const q = f.axis === 'x' ? hit(new THREE.Vector3(b.max.x + 5, yy, c.z), new THREE.Vector3(-1, 0, 0)) : hit(new THREE.Vector3(c.x, yy, b.max.z + 5), new THREE.Vector3(0, 0, -1)); if (!q) break; bot = yy; } f.y = (top + bot) / 2; f.h = Math.max(0.5, top - bot); }
+function boardFace(name) { if (BOARD_FACE[name] !== undefined) return BOARD_FACE[name]; const o = makeObject(name); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), h = b.max.y - b.min.y, rc = new THREE.Raycaster(), hit = (from, dir) => { rc.set(from, dir); const r = rc.intersectObject(o, true)[0]; return r ? r.point : null; };
+  let f = null;
+  for (const yf of [0.75, 0.7, 0.8, 0.6, 0.85]) { const y = b.min.y + h * yf; const px = hit(new THREE.Vector3(b.max.x + 5, y, c.z), new THREE.Vector3(-1, 0, 0)), nx = hit(new THREE.Vector3(b.min.x - 5, y, c.z), new THREE.Vector3(1, 0, 0)), pz = hit(new THREE.Vector3(c.x, y, b.max.z + 5), new THREE.Vector3(0, 0, -1)), nz = hit(new THREE.Vector3(c.x, y, b.min.z - 5), new THREE.Vector3(0, 0, 1));
+    const tx = px && nx ? px.x - nx.x : 1e9, tz = pz && nz ? pz.z - nz.z : 1e9; if (tx < tz && px && nx) f = { axis: 'x', p: px.x + 0.03, n: nx.x - 0.03, c: c.z, y }; else if (pz && nz) f = { axis: 'z', p: pz.z + 0.03, n: nz.z - 0.03, c: c.x, y }; if (f) break; }
+  if (f) { const ray = (yy, cc) => f.axis === 'x' ? hit(new THREE.Vector3(b.max.x + 5, yy, cc), new THREE.Vector3(-1, 0, 0)) : hit(new THREE.Vector3(cc, yy, b.max.z + 5), new THREE.Vector3(0, 0, -1)), depth = (q) => f.axis === 'x' ? q.x : q.z;
+    const lo = f.axis === 'x' ? b.min.z : b.min.x, hi = f.axis === 'x' ? b.max.z : b.max.x, span = (yy) => { const q0 = ray(yy, f.c); if (!q0) return null; const d0 = depth(q0), same = (q) => q && Math.abs(depth(q) - d0) < 0.12; let l = f.c, r = f.c; for (let cc = f.c; cc < hi; cc += 0.05) { if (!same(ray(yy, cc))) break; r = cc; } for (let cc = f.c; cc > lo; cc -= 0.05) { if (!same(ray(yy, cc))) break; l = cc; } return { l, r, d0 }; };
+    let best = null; for (let yf = 0.35; yf <= 0.96; yf += 0.05) { const yy = b.min.y + h * yf, sp = span(yy); if (sp && (!best || sp.r - sp.l > best.r - best.l + 0.2)) best = { ...sp, y: yy }; } // the poster panel is the widest flat part (not the post)
+    if (best) { const same = (q) => q && Math.abs(depth(q) - best.d0) < 0.12, cc = (best.l + best.r) / 2; let top = best.y, bot = best.y; for (let yy = best.y; yy < b.max.y; yy += 0.05) { if (!same(ray(yy, cc))) break; top = yy; } for (let yy = best.y; yy > b.min.y; yy -= 0.05) { if (!same(ray(yy, cc))) break; bot = yy; }
+      Object.assign(f, { y: (top + bot) / 2, h: Math.max(0.4, top - bot - 0.06), w: Math.max(0.6, best.r - best.l - 0.06), c: cc }); } }
   return BOARD_FACE[name] = f; }
-function placeAdBoards() { if (ADS.boards.length) return; const all = PUTLOG.filter(p => /^Bilboard_2_/.test(p[0]) && Math.abs(p[1]) < HALF + 400 && Math.abs(p[3]) < HALF + 400);
-  for (let k = 0; k < 3; k++) { const tx = new THREE.CanvasTexture(document.createElement('canvas')); tx.colorSpace = THREE.SRGBColorSpace; ADS.tex.push(tx); }
-  all.forEach((p, i) => { const f = boardFace(p[0]); if (!f) return; const w = Math.min(f.w * 0.92, f.h * 0.92 * 2), hh = w / 2; const g = new THREE.Group(); g.position.set(p[1], p[2], p[3]); g.rotation.y = p[4]; const mat = new THREE.MeshBasicMaterial({ map: ADS.tex[i % 3], polygonOffset: true, polygonOffsetFactor: -4 });
-    for (const sd of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), mat); if (f.axis === 'x') { m.position.set(sd > 0 ? f.p : f.n, f.y, f.c); m.rotation.y = sd * Math.PI / 2; } else { m.position.set(f.c, f.y, sd > 0 ? f.p : f.n); m.rotation.y = sd > 0 ? 0 : Math.PI; } g.add(m); }
-    scene.add(g); ADS.boards.push(g); });
+// overhead truss over the city streets (SignHolder_4_A): a panel on the top beam, centred over the road, readable from both directions
+const GANTRY_FACE = (name) => { if (BOARD_FACE['G_' + name]) return BOARD_FACE['G_' + name]; const bb = proto[name].bb, thinX = bb.max.x - bb.min.x < bb.max.z - bb.min.z, o = makeObject(name); o.updateMatrixWorld(true); const rc = new THREE.Raycaster(), lo = thinX ? bb.min.z : bb.min.x, hi = thinX ? bb.max.z : bb.max.x, mid = thinX ? (bb.min.x + bb.max.x) / 2 : (bb.min.z + bb.max.z) / 2; let a = null, b2 = null;
+  for (let t = lo; t <= hi; t += 0.1) { rc.set(thinX ? new THREE.Vector3(mid, bb.max.y + 2, t) : new THREE.Vector3(t, bb.max.y + 2, mid), new THREE.Vector3(0, -1, 0)); const h = rc.intersectObject(o, true)[0]; if (h && h.point.y > bb.max.y - 1.2) { if (a === null) a = t; b2 = t; } } // the top beam, end to end
+  const span = a !== null ? b2 - a : hi - lo, cc = 0, w = Math.min(6, span * 0.55); /* the gantry is put with its origin on the road axis: the panel is centred there, over the road */
+  return BOARD_FACE['G_' + name] = thinX ? { axis: 'x', p: bb.max.x + 0.06, n: bb.min.x - 0.06, c: cc, y: bb.max.y + 0.45, h: 1.4, w } : { axis: 'z', p: bb.max.z + 0.06, n: bb.min.z - 0.06, c: cc, y: bb.max.y + 0.45, h: 1.4, w }; };
+const _unusedG = (name) => { const bb = proto[name].bb, thinX = bb.max.x - bb.min.x < bb.max.z - bb.min.z; const w = Math.min(6, (thinX ? bb.max.z - bb.min.z : bb.max.x - bb.min.x) * 0.62);
+  return thinX ? { axis: 'x', p: bb.max.x + 0.06, n: bb.min.x - 0.06, c: (bb.min.z + bb.max.z) / 2, y: bb.max.y + 0.45, h: 1.4, w } : { axis: 'z', p: bb.max.z + 0.06, n: bb.min.z - 0.06, c: (bb.min.x + bb.max.x) / 2, y: bb.max.y + 0.45, h: 1.4, w }; }; // standing on the top beam, centred on the span
+const BIG_FACE = (name) => { const bb = proto[name].bb, sx = bb.max.x - bb.min.x, sz = bb.max.z - bb.min.z, h = bb.max.y - bb.min.y, thinX = sx < sz, w = (thinX ? sz : sx) * 0.9, ph = h * 0.48; // the pack's roadside board: panel = the upper half, the posts below
+  return thinX ? { axis: 'x', p: bb.max.x + 0.04, n: bb.min.x - 0.04, c: (bb.min.z + bb.max.z) / 2, y: bb.max.y - ph / 2 - h * 0.03, h: ph, w } : { axis: 'z', p: bb.max.z + 0.04, n: bb.min.z - 0.04, c: (bb.min.x + bb.max.x) / 2, y: bb.max.y - ph / 2 - h * 0.03, h: ph, w }; };
+function boardPanels(g, f, slot) { const tex = adTex(f.w / f.h, slot), mat = new THREE.MeshBasicMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -4 });
+  for (const sd of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(f.w, f.h), mat); if (f.axis === 'x') { m.position.set(sd > 0 ? f.p : f.n, f.y, f.c); m.rotation.y = sd * Math.PI / 2; } else { m.position.set(f.c, f.y, sd > 0 ? f.p : f.n); m.rotation.y = sd > 0 ? 0 : Math.PI; } g.add(m); } }
+function placeAdBoards() { if (ADS.boards.length) return; const all = PUTLOG.filter(p => /^(Bilboard_2_|SignHolder_4_A$)/.test(p[0])).concat(ADS.extra);
+  all.forEach((p, i) => { const f = p[0] === 'SignHolder_4_A' ? GANTRY_FACE(p[0]) : p[0] === 'BB_billboard' ? BIG_FACE(p[0]) : boardFace(p[0]); if (!f) return; const g = new THREE.Group(); g.position.set(p[1], p[2], p[3]); g.rotation.y = p[4]; if (p[5] && p[5] !== 1) g.scale.setScalar(p[5]); boardPanels(g, f, i); scene.add(g); ADS.boards.push(g); });
   adsRefresh(true); if (!ADS.t) ADS.t = setInterval(() => adsRefresh(false), 8000); }
-function adsRefresh(now) { if (!ADS.tex.length) return; const L2 = adsList(); if (!L2.length) return; if (!now) ADS.i++; ADS.tex.forEach((tx, k) => { const a = L2[(ADS.i + k * 3) % L2.length], mine = L2[0] && L2[0].co === myCompany() && (L.ads || []).length; tx.image = adCanvas((k === 0 && mine ? L2[0] : a).co, (k === 0 && mine ? L2[0] : a).model); tx.needsUpdate = true; }); }
+function adsRefresh(now) { if (!ADS.tex.length) return; const L2 = adsList(); if (!L2.length) return; if (!now) ADS.i++; const mine = L2.filter(a => a.mine);
+  for (const [asp, set] of ADS.sets) set.forEach((tx, k) => { const a = k === 0 && mine.length ? mine[ADS.i % mine.length] : L2[(ADS.i + k * 3) % L2.length]; tx.image = adPoster(a.co, a.model, asp); tx.needsUpdate = true; }); }
+// more boards: next to the bus stops (on the pavement, beside the shelter) and along the motorways (the pack billboard, set back behind the rail)
+function addAdSites() { if (ADS.extra.length) return; const near = (x, z, r) => doors.some(d => !d.unit && Math.hypot(d.x - x, d.z - z) < r) || PUTLOG.some(p => /^(Bilboard|BusStop|Kiosk|FoodCart|SignHolder|Lights_|StreetLamp|Tree_)/.test(p[0]) && Math.hypot(p[1] - x, p[3] - z) < 2.4);
+  if (proto.Bilboard_2_A) { const f = boardFace('Bilboard_2_A'); if (f) for (const st of busStops) { let dx = 0, dz = 0; if (st.edge === 'E' || st.edge === 'W') dz = 1; else dx = 1;
+      for (const sgn of [1, -1]) { const x = st.pos.x + dx * 6 * sgn, z = st.pos.z + dz * 6 * sgn; if (near(x, z, 4)) continue; const rot = Math.atan2(dx, dz) + (f.axis === 'x' ? Math.PI / 2 : 0); /* poster normal along the street: seen by the traffic both ways */ const o = makeObject('Bilboard_2_A'); o.position.set(x, SW, z); o.rotation.y = rot; scene.add(o); propCols.push([x - 0.6, z - 0.6, x + 0.6, z + 0.6]); ADS.extra.push(['Bilboard_2_A', x, SW, z, rot, 1]); break; } } }
+  if (proto.BB_billboard) { const f = BIG_FACE('BB_billboard'); if (f) for (const r of WORLD_ROADS) { if (!r.hw) continue; const P2 = r.pts; let acc = 300; for (let i = 1; i < P2.length; i++) { const [ax, az] = P2[i - 1], [bx, bz] = P2[i], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L; for (let t = acc; t < L - 200; t += 650) { const cx = ax + ux * t, cz = az + uz * t; if (ICS.some(ic => Math.hypot(ic.x - cx, ic.z - cz) < 330) || (WORLD.tolls || []).some(T => Math.hypot(T.x - cx, T.z - cz) < 200) || (Math.abs(cx) < HALF + 120 && Math.abs(cz) < HALF + 120) || TOWNS.some(T => Math.abs(cx - T.x) < T.h + 120 && Math.abs(cz - T.z) < T.h + 120)) continue;
+          for (const sd of [1, -1]) { const x = cx - uz * 19 * sd, z = cz + ux * 19 * sd, rot = Math.atan2(ux, uz) + (f.axis === 'x' ? Math.PI / 2 : 0) + sd * 0.45; /* turned towards the traffic coming on that side */ if (mountainH(x, z) > 0) continue; const y = worldH(x, z), o = makeObject('BB_billboard'); o.position.set(x, y, z); o.rotation.y = rot; scene.add(o); propCols.push([x - 1.2, z - 1.2, x + 1.2, z + 1.2]); ADS.extra.push(['BB_billboard', x, y, z, rot, 1]); } } acc = 0; } } } }
 // logo of any company on any vehicle of the pack (both flanks of the load area, proportioned to the vehicle)
 const CO_TEX = new Map();
 function coTex(co) { if (!CO_TEX.has(co)) { const tx = new THREE.CanvasTexture(logoCanvas(co.logo || defaultLogo(co))); tx.colorSpace = THREE.SRGBColorSpace; CO_TEX.set(co, tx); } return CO_TEX.get(co); }
@@ -5916,13 +5942,25 @@ function vehicleLogo(o, co) { if (o.userData.logo) return; o.updateMatrixWorld(t
   for (const sd of [-1, 1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), mat); if (along) { m.position.set(sd > 0 ? b.max.x + 0.02 : b.min.x - 0.02, b.min.y + h * 0.55, (b.min.z + b.max.z) / 2 + L0 * 0.12); m.rotation.y = sd * Math.PI / 2; } else { m.position.set((b.min.x + b.max.x) / 2 + L0 * 0.12, b.min.y + h * 0.55, sd > 0 ? b.max.z + 0.02 : b.min.z - 0.02); m.rotation.y = sd > 0 ? 0 : Math.PI; } o.add(m); }
   o.userData.logo = true; }
 function logoNpcVans() { const C = NPC_COMPANIES.concat(bigCompanies()); NPC_VANS.forEach((o, i) => vehicleLogo(o, C[i % C.length])); return NPC_VANS.length; }
-// building walls: large posters high on the street facade of tall buildings, showing the same rotating ads as the billboards
-const WALL_ADS = [];
-function placeWallAds() { if (WALL_ADS.length || !ADS.tex.length) return; const tall = doors.filter(d => !d.unit && d.bld && d.bld.h >= 16 && d.bld.p && Math.abs(d.x) < HALF && Math.abs(d.z) < HALF);
-  const pickd = tall.filter((_, i) => i % Math.max(1, Math.floor(tall.length / 16)) === 0).slice(0, 16);
-  pickd.forEach((d, i) => { const P = d.bld.p, wid = (d.out[0] ? P.z1 - P.z0 : P.x1 - P.x0), w = Math.min(8, wid * 0.7), h = w / 2, y = SW + Math.min(d.bld.h - h / 2 - 1.5, Math.max(h / 2 + 6, d.bld.h * 0.6));
-    const fx = d.out[0] ? (d.out[0] > 0 ? P.x1 : P.x0) : (P.x0 + P.x1) / 2, fz = d.out[1] ? (d.out[1] > 0 ? P.z1 : P.z0) : (P.z0 + P.z1) / 2;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: ADS.tex[(i + 1) % ADS.tex.length], polygonOffset: true, polygonOffsetFactor: -4 })); m.position.set(fx + d.out[0] * 0.12, y, fz + d.out[1] * 0.12); m.rotation.y = Math.atan2(d.out[0], d.out[1]); scene.add(m); WALL_ADS.push(m); }); return WALL_ADS.length; }
+// building walls: posters only on blind walls (no window, no door: every ray across the panel area hits the wall at the same depth), flat against it, low enough to be read from the street
+const WALL_ADS = [], _wtx = new Map();
+function wallTexel(mt, uv) { const img = mt.map && mt.map.image; if (!img || !uv) return mt.color ? [mt.color.r * 255, mt.color.g * 255, mt.color.b * 255] : null; let D = _wtx.get(img); if (D === undefined) { try { const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0); D = { w: img.width, h: img.height, a: g.getImageData(0, 0, img.width, img.height).data }; } catch (e) { D = null; } _wtx.set(img, D); } if (!D) return null;
+  let u = uv.x % 1, v = uv.y % 1; if (u < 0) u += 1; if (v < 0) v += 1; const x = Math.min(D.w - 1, Math.floor(u * D.w)), y = Math.min(D.h - 1, Math.floor((mt.map.flipY ? 1 - v : v) * D.h)), j = (y * D.w + x) * 4; return [D.a[j], D.a[j + 1], D.a[j + 2]]; } // wall colour under the poster: windows drawn in the texture show up as a colour change
+let WALL_PRE = null; const WALL_SPOTS = {}; // precomputed by the 'wallgen' test (raycasting every building model takes seconds on a phone): dist/wallspots.json // per building model, in its own frame: the blind wall areas that can take a poster (computed once per model)
+function wallSpots(name) { if (WALL_SPOTS[name]) return WALL_SPOTS[name]; if (WALL_PRE) return WALL_SPOTS[name] = WALL_PRE[name] || []; const out = [], o = makeObject(name); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o), rc = new THREE.Raycaster(); rc.far = 6;
+  for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const fw = nx ? b.max.z - b.min.z : b.max.x - b.min.x, cxw = (b.min.x + b.max.x) / 2, czw = (b.min.z + b.max.z) / 2, ox = nx > 0 ? b.max.x + 3 : nx < 0 ? b.min.x - 3 : cxw, oz = nz > 0 ? b.max.z + 3 : nz < 0 ? b.min.z - 3 : czw; let done = false;
+    for (const W of [7, 5.5, 4]) { if (done || W > fw - 1.2) continue; const H = W / 2, y0 = 2.4; /* bottom 2.4 m above the pavement: low, read from the street */ if (y0 + H > b.max.y - 0.6) continue;
+      for (const off of [0, -fw / 4, fw / 4]) { const c0 = (nx ? czw : cxw) + off; let dmin = 1e9, dmax = -1e9, miss = false, c0r = null, cvar = 0;
+        for (let a = -W / 2 - 0.3; a <= W / 2 + 0.31 && !miss; a += 0.6) for (let yy = y0 - 0.3; yy <= y0 + H + 0.31; yy += 0.6) { const sx = nx ? ox : c0 + a, sz = nx ? c0 + a : oz; rc.set(new THREE.Vector3(sx, yy, sz), new THREE.Vector3(-nx, 0, -nz)); const h = rc.intersectObject(o, true)[0]; if (!h) { miss = true; break; } dmin = Math.min(dmin, h.distance); dmax = Math.max(dmax, h.distance); if (dmax - dmin > 0.05) { miss = true; break; }
+          const mt = [].concat(h.object.material)[0]; if (mt.transparent || mt.opacity < 1 || /glass|window|vitre/i.test(mt.name || '')) { miss = true; break; } const col = wallTexel(mt, h.uv); if (col) { if (!c0r) c0r = col; else if (Math.abs(col[0] - c0r[0]) + Math.abs(col[1] - c0r[1]) + Math.abs(col[2] - c0r[2]) > 60) { miss = true; break; } } }
+        if (miss) continue; out.push({ nx, nz, x: nx ? ox - nx * (dmin - 0.06) : c0, z: nx ? c0 : oz - nz * (dmin - 0.06), W, H, y: y0 + H / 2 }); done = true; break; } } }
+  return WALL_SPOTS[name] = out; }
+async function placeWallAds() { if (WALL_ADS.length || !ADS.tex.length) return 0; if (!WALL_PRE && !Q.get('wallgen')) { try { WALL_PRE = await (await fetch(BASE + 'wallspots.json?' + ASSET_V)).json(); } catch (e) { return 0; } } const t0 = performance.now(); const cand = PUTLOG.filter(p => /^Building_(?!Factory)/.test(p[0]) && proto[p[0]] && proto[p[0]].bb.max.y >= 7.5 && (Math.abs(p[1]) < HALF || TOWNS.some(T => Math.abs(p[1] - T.x) < T.h && Math.abs(p[3] - T.z) < T.h)));
+  const seen = new Set(); let n = 0;
+  for (const p of cand) { if (n >= 60) break; const key = Math.round(p[1] / 30) + ',' + Math.round(p[3] / 30); if (seen.has(key)) continue; const sc = p[5] || 1, c = Math.cos(p[4]), s2 = Math.sin(p[4]), tr = (x, z) => [p[1] + (x * c + z * s2) * sc, p[3] + (-x * s2 + z * c) * sc];
+    for (const sp of wallSpots(p[0])) { const [wx, wz] = tr(sp.x, sp.z), [nx, nz] = [sp.nx * c + sp.nz * s2, -sp.nx * s2 + sp.nz * c], fx = wx + nx * 9, fz = wz + nz * 9; if (placed.some(q => fx > q.x0 && fx < q.x1 && fz > q.z0 && fz < q.z1)) continue; // open ground in front (a street or a square, not the next building)
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(sp.W * sc, sp.H * sc), new THREE.MeshBasicMaterial({ map: adTex(2, n + 1), polygonOffset: true, polygonOffsetFactor: -4 })); m.position.set(wx, p[2] + (sp.y - 0) * sc, wz); m.rotation.y = Math.atan2(nx, nz); scene.add(m); WALL_ADS.push(m); seen.add(key); n++; break; } }
+  adsRefresh(true); console.log('WALLADS ' + WALL_ADS.length + ' in ' + Math.round(performance.now() - t0) + ' ms'); return WALL_ADS.length; }
 function companyTruck() {
   if (L.truck === undefined && myCompany()) L.truck = 'own'; /* companies created before the Pack: they keep the truck they had */ if (!L.truck) return null;
   if (coTruck && coTruck.obj.parent) return coTruck;
@@ -5957,11 +5995,11 @@ function checkRepLoss(co) { if (!co || !ECO.repLost(co)) return false; ECO.loseC
 // ---- factory management (GDD §17.6 / §17.8): no interior, the factory door opens this screen. Tabs: Production, Stocks, Livraisons, Ventes, Commandes, Employés
 const FAC = { open: false, tab: 'production', qty: 1, pick: null };
 function openFactory() { FAC.open = true; UI.open = true; keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); let el = document.getElementById('usine'); if (!el) { el = document.createElement('div'); el.id = 'usine'; document.body.append(el); } el.style.display = 'flex'; facRender(); }
-function closeFactory() { FAC.bank = false; FAC.mairie = false; FAC.open = false; UI.open = false; const el = document.getElementById('usine'); if (el) el.style.display = 'none'; }
+function closeFactory() { FAC.adv = null; FAC.bank = false; FAC.mairie = false; FAC.open = false; UI.open = false; const el = document.getElementById('usine'); if (el) el.style.display = 'none'; }
 const fmtMin = (m) => m < 60 ? Math.ceil(m) + ' min' : m < 1440 ? (m / 60).toFixed(1) + ' h' : (m / 1440).toFixed(1) + ' j';
 const REG_FEE = 300; // registration at the town hall (provisional)
 function facRender() {
-  const el = document.getElementById('usine'); if (!el) return; if (FAC.bank) return loanRender(el); const E = ecoState(), co = myCompany();
+  const el = document.getElementById('usine'); if (!el) return; if (FAC.bank) return loanRender(el); if (FAC.adv) return adRender(el); const E = ecoState(), co = myCompany();
   const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let h = '<div class="uh"><b>🏭 ' + (co ? esc(co.name) + ' · ' + ECO.FACTORIES[co.factory].n : 'Créer mon entreprise') + '</b><button data-x="close">✕</button></div>';
   if (!co && !FAC.mairie) { el.innerHTML = h + '<p class="ux">Tu n’as pas encore d’entreprise : elle se crée à la mairie.</p></div>'; bindFac(el); return; }
@@ -6232,12 +6270,10 @@ function offerRows() {
 // ---- dealership catalogue: image rendered from the model + specs
 const DEALER = [
   ['C_Thunderball', 'Thunderball', 700, 'Berline sportive, la plus rapide du catalogue.', 180, 8.5, 4, 380],
-  ['C_car3', 'Classique V3 (familiale)', 380, 'Familiale confortable et polyvalente.', 130, 6.4, 5, 480],
   ['C_Galacci', 'Galacci', 520, 'Compacte élégante pour la ville.', 120, 6.0, 4, 300],
   ['C_Rammer', 'Rammer', 480, 'Robuste et facile à garer.', 110, 7.2, 5, 420],
   ['C_Mascuilo', 'Mascuilo (scooter)', 250, 'Scooter économique, se faufile partout.', 15, 2.4, 2, 30],
   ['C_Femintine', 'Femintine (scooter)', 250, 'Scooter urbain au look rétro.', 15, 2.4, 2, 30],
-  ['C_car3', 'Classique V3', 380, 'Petite citadine increvable.', 90, 5.5, 4, 260],
   ['SportCar_1', 'Voiture de sport', 600, 'Deux portes, beaucoup de chevaux.', 210, 9.8, 2, 180],
   ['SportCar_7', 'Sportive rouge', 650, 'Coupé sport au freinage précis.', 230, 10.2, 2, 160],
   ['PickUp_2', 'Pick-up', 450, 'Benne pour transporter du matériel.', 150, 9.5, 3, 900],
@@ -6650,7 +6686,7 @@ function flatSpots(room) {
 function buildRestoPlan() {
   planShell(pickExisting(['I_Floor_10', 'I_Floor_14', 'I_Floor_20']), pickExisting(['I_Wall_06', 'I_Wall_07', 'I_Wall_08']));
   partition('z', 5, 0, 2, [1]); partition('z', 12.5, 0, 4, [1, 3]); partition('x', 5, 5, 7, []); partition('x', 10, 5, 7, []);
-  labelAt('Réserve', 2.5, 0.3); for (const x of [1.0, 2.6, 4.2]) iput('I_Library', x, 0.25, 0); stockPile(['K_Containers_Box_Medium', 'K_Containers_Box_Small', 'K_Containers_Box_Large'], 0.8, 1.8, 4.2, 4.4, 7);
+  labelAt('Réserve', 2.5, 0.3); for (const x of [1.0, 2.6, 4.2]) iput('I_Library', x, 0.25, 0); stockPile(['K_Containers_Box_Medium', 'K_Containers_Box_Small', 'K_Containers_Box_Large'], 0.5, 1.2, 3.2, 2.9, 7, true); /* between the shelves and the door: 1.8 m left free in front of the reserve door */
   labelAt('Cuisine', 8.75, 0.3);
   const line = ['R_Furnit_A_1_A', 'R_Owen_A', 'R_Furnit_A_4_A', 'R_Sink_A', 'R_Furnit_A_6_A'];
   let x = 5.4; for (const n of line) { if (!proto[n]) continue; const f = footprint(n, 0); iput(n, x + (f.maxx - f.minx) / 2, 0.5, 0); if (n !== 'R_Owen_A' && n !== 'R_Sink_A') iputOn(n, ['R_Pan_1_A', 'R_CookingPot_1_A', 'R_CuttingBoard_1_A', 'R_Bowl_1_A'], x + (f.maxx - f.minx) / 2, 0.5, 0, 2, 0.3); x += f.maxx - f.minx; }
@@ -6936,6 +6972,19 @@ function loanTick() { for (const l of myLoans()) { if (l.done || GT.day < l.due)
     if (payBill(amt)) { l.paidN += n; l.paidAmt += amt; l.hist.push([GT.day, amt, 1]); l.missed = 0; l.pen = 0; phoneNotify('🏦 ' + LOANS[l.k].n, 'Mensualité : −' + amt.toLocaleString('fr-FR') + ' $ (' + l.paidN + ' / ' + l.months + ')'); if (l.paidN >= l.months) { l.done = true; phoneNotify('🏦 ' + LOANS[l.k].n, 'Prêt entièrement remboursé'); } }
     else { l.missed = Math.min(l.missed + 1, l.months - l.paidN); l.pen += Math.ceil(l.monthly * LOAN_PEN); l.hist.push([GT.day, amt, 0]); phoneNotify('🏦 ' + LOANS[l.k].n, 'Mensualité impayée : reportée avec une pénalité de ' + Math.ceil(l.monthly * LOAN_PEN) + ' $. La dette reste due. Nouveaux prêts bloqués.'); } } }
 function loanRepayNow(l) { const amt = loanCapital(l) + l.pen; if (!payMoney(amt)) return; l.paidAmt += amt; l.hist.push([GT.day, amt, 1]); l.paidN = l.months; l.missed = 0; l.pen = 0; l.done = true; phoneNotify('🏦 ' + LOANS[l.k].n, 'Prêt soldé par anticipation : −' + amt.toLocaleString('fr-FR') + ' $'); }
+function adRender(el) { const co = myCompany(), now = gameNow(), S = FAC.adv, $ = (n) => n.toLocaleString('fr-FR') + ' $', esc = (t) => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let h = '<div class="uh"><b>📣 Agence de publicité</b><button data-x="close">✕</button></div><div class="ub" style="overflow:auto">';
+  if (!co) { el.innerHTML = h + '<p class="ux">Il te faut une entreprise (créée à la mairie) avec son logo.</p></div>'; el.querySelector('[data-x]').onclick = closeFactory; return; }
+  const act = (L.ads || []).filter(a => a.until > now);
+  h += '<p class="ux"><b>À quoi sert la publicité ?</b> Pendant une campagne, ton entreprise reçoit plus de demandes : jusqu’à ' + (4 + ECO.AD_EXTRA_OFFERS) + ' commandes proposées en même temps au lieu de 4. Ton affiche, avec ton logo, passe en priorité sur les panneaux de la ville, les portiques au-dessus des rues, les murs, les arrêts de bus et le long des autoroutes.</p>';
+  h += '<p class="ux">' + (act.length ? 'Campagne en cours : ' + act.map(a => 'modèle ' + (a.model + 1) + ', encore ' + Math.ceil((a.until - now) / 1440) + ' j').join(' · ') : 'Aucune campagne en cours.') + '</p>';
+  h += '<p class="ux"><b>1. Le slogan</b></p><input id="adSlogan" maxlength="40" value="' + esc(co.slogan || 'Fabriqué dans notre ville') + '">';
+  h += '<p class="ux"><b>2. Le modèle d’affiche</b></p><div class="ug">'; for (let m = 0; m < 4; m++) { const url = adCanvas(co, m).toDataURL(); h += '<button class="uc' + (S.m === m ? ' on' : '') + '" data-adm="' + m + '"><img src="' + url + '" style="width:100%;border-radius:6px"><small>' + AD_MODELS[m] + '</small></button>'; } h += '</div>';
+  h += '<p class="ux"><b>3. La durée</b></p><div class="ug">' + AD_PRICES.map(([d, p]) => '<button class="uc" data-add="' + d + '" ' + (S.m == null ? 'disabled' : '') + '><b>' + d + ' jour' + (d > 1 ? 's' : '') + '</b><small>' + $(p) + '</small></button>').join('') + '</div>';
+  el.innerHTML = h + '</div>'; el.querySelector('[data-x]').onclick = closeFactory;
+  const sl = el.querySelector('#adSlogan'); sl.onchange = () => { co.slogan = sl.value.trim().slice(0, 40) || null; facRender(); adsRefresh(true); };
+  el.querySelectorAll('[data-adm]').forEach(b => b.onclick = () => { S.m = +b.dataset.adm; facRender(); });
+  el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const days = +b.dataset.add, price = AD_PRICES.find(a => a[0] === days)[1]; if (!payMoney(price)) return; L.ads = (L.ads || []).filter(a => a.until > now); const until = now + days * 1440; L.ads.push({ model: S.m, until }); co.adUntil = Math.max(co.adUntil || 0, until); adsRefresh(true); phoneNotify('📣 Publicité', days + ' j de campagne : plus de demandes pour ' + co.name); banner('📣 Campagne lancée', 1600); FAC.adv = {}; facRender(); }); }
 function openLoans() { FAC.bank = true; FAC.loan = FAC.loan || {}; openFactory(); }
 function loanRender(el) { const $ = (n) => Math.round(n).toLocaleString('fr-FR') + ' $', S = FAC.loan; let h = '<div class="uh"><b>🏦 Banque · prêts</b><button data-x="close">✕</button></div><div class="ub" style="overflow:auto">';
   if (!S.k) { const ls = myLoans(); h += '<p class="ux"><b>Mes prêts</b> — dettes personnelles : elles restent dues même si tu perds ton usine ou ton entreprise.</p>';
@@ -8126,6 +8175,38 @@ function start() {
           o.saved = (() => { saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); return !!sv.x2.eco && JSON.stringify(sv.x2.eco).includes('"xp"'); })();
           for (const [k, v] of Object.entries(o)) console.log('ST ' + k + ' ' + JSON.stringify(v));
           FAC.tab = 'employes'; openFactory(); })();
+      } else if (auto === 'vtex') { window.PENDING = (async () => { const cv = document.createElement('canvas'), cx2 = cv.getContext('2d', { willReadFrequently: true }), IMG = new Map();
+          const px = (img) => { if (IMG.has(img)) return IMG.get(img); let d = null; try { cv.width = img.width; cv.height = img.height; cx2.drawImage(img, 0, 0); d = { w: img.width, h: img.height, a: cx2.getImageData(0, 0, img.width, img.height).data }; } catch (e) {} IMG.set(img, d); return d; };
+          const info = (n) => { const P = proto[n]; if (!P) return 'noproto'; const o = makeObject(n); const cols = new Map(); let sampled = 0, noimg = 0;
+            o.traverse(c => { if (!c.isMesh) return; const mt = [].concat(c.material)[0]; const img = mt.map && mt.map.image; const D = img && px(img); const uv = c.geometry.attributes.uv; if (!D || !uv) { noimg++; const k = mt.color ? mt.color.getHexString() : '?'; cols.set(k, (cols.get(k) || 0) + 1); return; }
+              for (let i = 0; i < uv.count; i += Math.max(1, Math.floor(uv.count / 60))) { let u = uv.getX(i) % 1, v = uv.getY(i) % 1; if (u < 0) u += 1; if (v < 0) v += 1; const x = Math.min(D.w - 1, Math.floor(u * D.w)), y = Math.min(D.h - 1, Math.floor((mt.map.flipY ? 1 - v : v) * D.h)), j = (y * D.w + x) * 4; const k = ((D.a[j] >> 4) << 8 | (D.a[j + 1] >> 4) << 4 | (D.a[j + 2] >> 4)).toString(16); cols.set(k, (cols.get(k) || 0) + 1); sampled++; } });
+            const top = [...cols.entries()].sort((a, b) => b[1] - a[1]); const tot = top.reduce((a, b) => a + b[1], 0) || 1; return { uniq: top.length, top: top.slice(0, 3).map(([k, c]) => k + ':' + Math.round(c * 100 / tot)).join(' '), noimg }; };
+          const names = [...new Set([...CARS, ...Object.keys(proto).filter(n => (VEH_RE.test(n) || /^C_/.test(n)) && !/^V_/.test(n))])]; for (const n of names) console.log('VT ' + n + ' ' + JSON.stringify(info(n)));
+          if (!VCAT.length) { try { const info = await (await fetch(BASE + 'vmp/info.json')).json(); VCAT = info.map(i => ({ n: i.n, cat: i.cat, ...vehSpecs(i.n, i.cat) })); } catch (e) {} }
+          for (const v of VCAT) { try { await loadVeh(v.n); console.log('VV ' + v.n + ' ' + JSON.stringify(info('V_' + v.n))); } catch (e) { console.log('VV ' + v.n + ' ERR'); } } })();
+      } else if (auto === 'vgrid') { game.on = true; window.PENDING = (async () => { const names = Q.get('list') ? Q.get('list').split(',') : Object.keys(proto).filter(n => VEH_RE.test(n) && !/^V_/.test(n)).slice(+(Q.get('o') || 0), +(Q.get('o') || 0) + 40); const X0 = 7000, Z0 = 3000;
+          const fl = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x88aa88 })); fl.position.set(X0 + 30, 0, Z0 + 20); scene.add(fl);
+          names.forEach((n, i) => { const o = makeObject(n); o.position.set(X0 + (i % 4) * 14, 0.3, Z0 + Math.floor(i / 4) * 12); o.rotation.y = 0.6; scene.add(o); const t = textPlaque(n, '#222', 2.2); t.position.set(X0 + (i % 8) * 8, 4.5, Z0 + Math.floor(i / 8) * 9 - 3); scene.add(t); });
+          player.pos.set(X0, 0, Z0 - 20); setFreeCam(true); camera.position.set(X0 + 28, 45, Z0 - 18); controls.target.set(X0 + 28, 0, Z0 + 18); controls.update(); for (let i = 0; i < 3; i++) step(); console.log('VG ' + names.join(',')); })();
+      } else if (auto === 'ghost') { game.on = true; window.PENDING = (async () => { const o = { lazy: LAZY_ON, qual: QUAL }; let sp = null;
+          for (const c of parkedSpots) { const z = LAZYHK[c.h.key + '#' + c.h.idx]; if (z) { sp = c; break; } } if (!sp) sp = parkedSpots[0];
+          player.pos.set(sp.x + 2, SW, sp.z); for (let i = 0; i < 5; i++) { updateLazy(sp.x, sp.z, 300, 300); step(); }
+          const z = LAZYHK[sp.h.key + '#' + sp.h.idx]; o.inLazy = !!z; o.built = !!(z && z.L.me);
+          const ys = () => { if (!z || !z.L.me) return null; const p2 = z.L.me.geometry.attributes.position; let mn = 1e9; for (let i = z.it.vo; i < z.it.vo + z.it.vc; i++) mn = Math.min(mn, p2.getY(i)); return +mn.toFixed(2); };
+          o.minYBefore = ys(); player.pos.set(sp.x + 1.5, SW, sp.z); toggleCar(); o.inCar = !!player.inCar; o.minYAfter = ys(); console.log('GHOST ' + JSON.stringify(o)); })();
+      } else if (auto === 'bigprops') { const cnt = {}; for (const p of PUTLOG) cnt[p[0]] = (cnt[p[0]] || 0) + 1; const out = []; for (const [n, P] of Object.entries(proto)) { if (!P.bb || !cnt[n]) continue; const s3 = P.bb.getSize(new THREE.Vector3()); if (s3.y > 4.5 && Math.max(s3.x, s3.z) > 6 && !/^(Building|Tree|KF_|D_|RW_|Bilboard)/.test(n)) out.push(n + ' ' + s3.x.toFixed(1) + 'x' + s3.y.toFixed(1) + 'x' + s3.z.toFixed(1) + ' n=' + cnt[n]); } console.log('BIGP ' + out.join(' | '));
+      } else if (auto === 'adshot') { game.on = true; window.PENDING = (async () => { for (let k = 0; k < 50 && !ADS.boards.length; k++) await new Promise(r => setTimeout(r, 100)); if (!ADS.boards.length) { addAdSites(); placeAdBoards(); } if (!WALL_ADS.length) await placeWallAds();
+          const cnt = {}; for (const g of ADS.boards) { const p = PUTLOG.concat(ADS.extra).find(q => q[1] === g.position.x && q[3] === g.position.z); const n = p ? p[0] : '?'; cnt[n] = (cnt[n] || 0) + 1; } console.log('ADST ' + JSON.stringify({ boards: cnt, walls: WALL_ADS.length, sets: [...ADS.sets.keys()], faces: Object.fromEntries(Object.entries(BOARD_FACE).map(([k, f]) => [k, f && [f.axis, +f.w.toFixed(2), +f.h.toFixed(2), +f.y.toFixed(2)]])) }));
+          const w = Q.get('w') || 'gantry', idx = +(Q.get('i') || 0); let tg = null;
+          if (w === 'wall') tg = WALL_ADS[idx]; else { const nm = { gantry: 'SignHolder_4_A', bus: 'Bilboard_2_A', hw: 'BB_billboard', board: 'Bilboard_2_B' }[w]; const L3 = ADS.boards.filter(g => { const p = PUTLOG.concat(ADS.extra).find(q => q[1] === g.position.x && q[3] === g.position.z); return p && (w === 'bus' ? ADS.extra.includes(p) : p[0].startsWith(nm.slice(0, 10))); }); tg = L3[idx]; }
+          if (!tg) { console.log('ADST none ' + w); return; } const P3 = tg.position, nrm = new THREE.Vector3(0, 0, 1).applyQuaternion(tg.getWorldQuaternion(new THREE.Quaternion())); player.pos.set(P3.x + nrm.x * 12, SW, P3.z + nrm.z * 12); for (let i = 0; i < 3; i++) step(); setFreeCam(true); const D = +(Q.get('d') || 14); camera.position.set(P3.x + nrm.x * D + nrm.z * D * 0.5, P3.y + (w === 'hw' ? 4 : 2.5), P3.z + nrm.z * D - nrm.x * D * 0.5); controls.target.set(P3.x, P3.y + (w === 'wall' ? 0 : w === 'gantry' ? 5 : 3), P3.z); controls.update(); cullT = 0; for (let i = 0; i < 3; i++) step(); })();
+      } else if (auto === 'wallgen') { const names = [...new Set(PUTLOG.filter(p => /^Building_(?!Factory)/.test(p[0]) && proto[p[0]] && proto[p[0]].bb.max.y >= 7.5).map(p => p[0]))]; const out = {}; for (const n of names) { const L4 = wallSpots(n); if (L4.length) out[n] = L4.map(q => ({ nx: q.nx, nz: q.nz, x: +q.x.toFixed(3), z: +q.z.toFixed(3), W: q.W, H: q.H, y: +q.y.toFixed(3) })); } const js = JSON.stringify(out); for (let k = 0; k < js.length; k += 250) console.log('WG' + String(k / 250).padStart(4, '0') + ' ' + js.slice(k, k + 250)); console.log('WGN ' + names.length + ' models, ' + Object.keys(out).length + ' with blind walls');
+      } else if (auto === 'adagency') { game.on = true; window.PENDING = (async () => { const E = ecoState(); delete E.companies[playerId()]; ECO.createCompany(E.companies, playerId(), 'Bois Joli', 'mobilier'); const co = myCompany(); co.logo = defaultLogo(co); L.bank = 5000; const now = Math.floor(gameNow()); co.orders = []; ECO.refreshOrders(co, now); const before = co.orders.filter(o => o.state === 'offre').length;
+          FAC.adv = {}; openFactory(); document.querySelector('#usine [data-adm="1"]').click(); const b = document.querySelector('#usine [data-add="3"]'); b.click(); ECO.refreshOrders(co, now); const after = co.orders.filter(o => o.state === 'offre').length; console.log('ADAG ' + JSON.stringify({ before, after, adUntil: co.adUntil > now, ads: L.ads.length, paid: 5000 - L.bank })); FAC.adv = {}; facRender(); })();
+      } else if (auto === 'interior') { game.on = true; window.PENDING = (async () => { const o = []; const tri = () => { cullT = 0; cullCity(1); renderer.info.autoReset = false; renderer.info.reset(); renderer.render(scene, camera); return renderer.info.render.triangles; };
+          for (const svc of ['emploi', 'banque', 'mairie']) { const d = doors.find(x => x.service === svc); player.pos.set(d.x + d.out[0] * 2, SW, d.z + d.out[1] * 2); for (let i = 0; i < 3; i++) step(); await enterDoor(d); for (let i = 0; i < 4; i++) step(); const r = inside.room; o.push({ svc, inRoomParent: !!r.group.parent, detached: CITY_OFF.length, tris: tri() }); exitInterior(true); for (let i = 0; i < 4; i++) step(); o.push({ back: true, detached: CITY_OFF.length, tris: tri() }); }
+          const d = doors.find(x => x.service === 'emploi'); await enterDoor(d); for (let i = 0; i < 3; i++) step(); player.pos.set(d.x + 5, SW, d.z + 5); for (let i = 0; i < 3; i++) step(); o.push({ leftWithoutDoor: true, inside: !!inside, detached: CITY_OFF.length, tris: tri() });
+          for (const x of o) console.log('INT ' + JSON.stringify(x)); })();
       } else if (auto === 'gasprice') { game.on = true; const hw = pumpSpots.filter(p => p.hw), city = pumpSpots.find(p => !p.hw); const o = makeObject('Car_1_A'); scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 50, hp: 100, name: 'T' }; parkedPlayerCars.push(car); player.inCar = car; const at = (p) => { o.position.set(p.x, SW + 0.24, p.z); car.speed = 0; return lifePrompt(); };
         const r = { hwPumps: hw.map(p => p.hw), cityPrompt: at(city), hwPrompt: hw[0] && at(hw[0]) }; const S = wevState(); S.calm = 0; wevStart('penurie'); at(hw[0]); const m0 = M.money = 500; car.fuel = 50; lifeAction(); r.shortageHw = { paid: m0 - M.money, fuel: car.fuel }; at(city); M.money = 500; car.fuel = 50; lifeAction(); r.shortageCity = { paid: 500 - M.money, fuel: car.fuel }; console.log('GASPRICE ' + JSON.stringify(r));
       } else if (auto === 'gasshot') { const L2 = doors.filter(d => d.service === 'station'); console.log('GASN ' + L2.map(d => cityKeyAt(d.x, d.z)).join(',')); const d = L2[+(Q.get('i') || 0)]; game.on = true; player.pos.set(d.x, SW, d.z + 6); for (let i = 0; i < 30; i++) step(); setFreeCam(true); camera.position.set(d.x + 26, 24, d.z + 40); controls.target.set(d.x, 0, d.z + 10); controls.update(); for (let i = 0; i < 3; i++) step(); console.log('GASAT ' + cityKeyAt(d.x, d.z));
@@ -8156,16 +8237,16 @@ function start() {
         for (const o of out) console.log('ICC ' + o);
       } else if (auto === 'icramp') { // the player drives: motorway right lane → exit taper → ramp → junction → entry ramp → merge back onto the motorway
         const res = []; for (const ic of ICS) for (const q of [1, -1]) { const rp = icRamps(), P = icPath(ic, q, [[-240, 6.55], ...rp.exit, ...rp.entry, [240, 6.55]]); let o = (player.inCar && player.inCar.obj); if (!o) { o = makeObject('Car_1_A'); scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 100, hp: 100, name: 'T' }; parkedPlayerCars.push(car); player.pos.set(P[0][0] + 3, 0, P[0][1]); step(); toggleCar(); if (!player.inCar) player.inCar = car; }
-          const car = player.inCar; o = car.obj; o.position.set(P[0][0], RT + 0.24, P[0][1]); o.rotation.y = Math.atan2(-(P[1][0] - P[0][0]), -(P[1][1] - P[0][1])); car.speed = 0; car.fuel = 100; car.hp = 100; let seg = 1, maxDev = 0, stuck = 0, steps = 0;
-          for (; steps < 3000 && seg < P.length; steps++) { const c = o.position; while (seg < P.length - 1 && Math.hypot(P[seg][0] - c.x, P[seg][1] - c.z) < 7) seg++; const [tx, tz] = P[seg], fx = -Math.sin(o.rotation.y), fz = -Math.cos(o.rotation.y), dx = tx - c.x, dz = tz - c.z, cr = fx * dz - fz * dx;
-            keys.clear(); keys.add('KeyW'); if (Math.abs(car.speed) * 3.6 > 45) { keys.delete('KeyW'); keys.add('KeyS'); } if (cr > 0.08 * Math.hypot(dx, dz)) keys.add('KeyD'); else if (cr < -0.08 * Math.hypot(dx, dz)) keys.add('KeyA');
-            updatePlayerCar(0.05); const a = P[seg - 1], b = P[seg]; maxDev = Math.max(maxDev, distSeg(c.x, c.z, [a[0], a[1], b[0], b[1]])); stuck = Math.abs(car.speed) < 0.3 && steps > 40 ? stuck + 1 : 0; if (stuck > 60) break; if (seg === P.length - 1 && Math.hypot(P[seg][0] - c.x, P[seg][1] - c.z) < 8) { seg = P.length; } }
+          if (!player.inCar) { res.push(ic.n.slice(-6) + ' q' + q + ' CRASH/DEAD at ' + JSON.stringify(window._lastIC)); continue; } const car = player.inCar; o = car.obj; o.position.set(P[0][0], RT + 0.24, P[0][1]); o.rotation.y = Math.atan2(-(P[1][0] - P[0][0]), -(P[1][1] - P[0][1])); car.speed = 0; car.fuel = 100; car.hp = 100; let seg = 1, maxDev = 0, stuck = 0, steps = 0;
+          for (; steps < 3000 && seg < P.length; steps++) { const c = o.position; while (seg < P.length - 1 && Math.hypot(P[seg][0] - c.x, P[seg][1] - c.z) < 4.5) seg++; const [tx, tz] = P[seg], fx = -Math.sin(o.rotation.y), fz = -Math.cos(o.rotation.y), dx = tx - c.x, dz = tz - c.z, cr = fx * dz - fz * dx;
+            keys.clear(); keys.add('KeyW'); if (Math.abs(car.speed) * 3.6 > 32) { keys.delete('KeyW'); keys.add('KeyS'); } if (cr > 0.08 * Math.hypot(dx, dz)) keys.add('KeyD'); else if (cr < -0.08 * Math.hypot(dx, dz)) keys.add('KeyA');
+            updatePlayerCar(0.05); window._lastIC = [seg, Math.round(c.x - ic.x), Math.round(c.z - ic.z), Math.round(car.speed * 3.6)]; const a = P[seg - 1], b = P[seg]; maxDev = Math.max(maxDev, distSeg(c.x, c.z, [a[0], a[1], b[0], b[1]])); stuck = Math.abs(car.speed) < 0.3 && steps > 40 ? stuck + 1 : 0; if (stuck > 60) break; if (seg === P.length - 1 && Math.hypot(P[seg][0] - c.x, P[seg][1] - c.z) < 8) { seg = P.length; } }
           keys.clear(); res.push(ic.n.slice(-6) + ' q' + q + ' done=' + (seg >= P.length) + ' at=' + seg + '/' + P.length + ' maxDev=' + maxDev.toFixed(1) + ' t=' + (steps * 0.05).toFixed(0) + 's'); }
         for (const r of res) console.log('ICRAMP ' + r);
       } else if (auto === 'hprobe') { const rc = new THREE.Raycaster(); const probe = (x, z) => { rc.set(new THREE.Vector3(x, 20, z), new THREE.Vector3(0, -1, 0)); const h = rc.intersectObjects(scene.children, true).filter(i => i.object.visible && !i.object.isSprite)[0]; return h ? +h.point.y.toFixed(3) + ':' + (h.object.name || h.object.parent && h.object.parent.name || h.object.type).slice(0, 18) : 'none'; };
         const pts = JSON.parse(Q.get('p') || '[]'); for (const [x, z, lab] of pts) console.log('HP ' + lab + ' ' + probe(x, z) + ' worldH=' + worldH(x, z).toFixed(3) + ' groundY=' + groundY(x, z).toFixed(3));
       } else if (auto === 'icshot') { const ic = ICS[+(Q.get('i') || 0)]; game.on = true; player.pos.set(ic.x + (+(Q.get('px') || 0)), RT, ic.z + (+(Q.get('pz') || 0))); for (let i = 0; i < 40; i++) step(); setFreeCam(true); const h = +(Q.get('h') || 230), d = +(Q.get('d') || 10), dx = +(Q.get('dx') || 0); camera.position.set(ic.x + dx, h, ic.z + d); controls.target.set(ic.x + (+(Q.get('tx') || 0)), +(Q.get('ty') || 0), ic.z + (+(Q.get('tz') || 0))); controls.update(); for (let i = 0; i < 6; i++) step(); console.log('ICSHOT ' + ic.n); { let n = 0, vis = 0; scene.traverse(o => { if (o.isMesh && o.material && o.material.map && o.material.map.image && /colormap/.test(o.material.map.image.src || o.material.map.name || '')) { n++; if (o.visible) vis++; } }); const kb = [...buckets.entries()].filter(([k]) => /^K_road|^K_bridge|^K_sign/.test(k)); console.log('KDBG meshes=' + n + ' vis=' + vis + ' buckets=' + kb.length + ' merged=' + kb.filter(([, b]) => b.merged).length + ' inst=' + kb.filter(([, b]) => b.inst).length + ' sample=' + kb.slice(0, 6).map(e => e[0] + ':' + e[1].mats.length + ':' + (e[1].mats[0] ? e[1].mats[0].elements.map(v => +v.toFixed(2)).join('/') : '')).join(' ; ')); }
-      } else if (auto === 'kdbg') { for (const n of ['K_road-side-exit', 'K_road-side-entry', 'K_road-straight-z', 'K_road-straight']) { const p = proto[n]; console.log('KD ' + n + ' parts=' + (p ? p.parts.length : 'none') + ' bb=' + (p ? [p.bb.min.x, p.bb.min.y, p.bb.min.z, p.bb.max.x, p.bb.max.y, p.bb.max.z].map(v => v.toFixed(1)).join(',') : '') + ' verts=' + (p ? p.parts.map(q => q.geo.attributes.position.count).join('/') : '')); }
+      } else if (auto === 'kdbg') { for (const n of ['RoadMid_1_A', 'RoadBarier_2_A_1', 'K_road-straight-barrier-z', 'K_road-curve-barrier', 'K_road-bridge']) { const p = proto[n]; console.log('KD ' + n + ' parts=' + (p ? p.parts.length : 'none') + ' bb=' + (p ? [p.bb.min.x, p.bb.min.y, p.bb.min.z, p.bb.max.x, p.bb.max.y, p.bb.max.z].map(v => v.toFixed(1)).join(',') : '') + ' verts=' + (p ? p.parts.map(q => q.geo.attributes.position.count).join('/') : '')); }
       } else if (auto === 'gate') {
         const lot = gates.find(g => !g.lot.toll && !g.lot.priv).lot; const c = parkedPlayerCars.find(c => !c.obj.userData.fire) || parkedPlayerCars[0];
         c.obj.position.set(lot.x - 30, SW + 0.24, lot.z - 10); c.obj.rotation.y = -Math.PI / 2; player.pos.copy(c.obj.position); player.pos.z += 2; step(); toggleCar(); M.money = 50;
