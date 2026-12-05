@@ -4325,7 +4325,8 @@ function packMairieRows() { const P = L.pack; if (!P || (P.state !== 'actif' && 
     const bp = packBuyPrice(P); r.push({ t: '🏷️ Acheter les biens — ' + bp.toLocaleString('fr-FR') + ' $ (−20 %)', dis: L.bank + M.money < bp, fn: () => { if (!payMoney(bp)) return; if (L.fac) L.fac.mode = 'buy'; if (L.wh[P.wh]) L.wh[P.wh].mode = 'buy'; if (P.office != null && L.biz[P.office]) L.biz[P.office].mode = 'siege'; L.truck = 'own'; P.state = 'achete'; phoneNotify('📜 Pack Entrepreneur', 'Biens achetés : ils sont à toi'); }, keep: false });
     r.push({ t: '↩️ Tout rendre', fn: () => packEnd('rendu', 'Biens rendus à la mairie, stock de l’entrepôt perdu'), keep: false }); }
   return r; }
-function dropTruck() { L.truck = null; if (coTruck) { if (player.inCar === coTruck) { player.inCar = null; } scene.remove(coTruck.obj); const i = parkedPlayerCars.indexOf(coTruck); if (i >= 0) parkedPlayerCars.splice(i, 1); coTruck = null; } }
+function trimDrivers() { const co = myCompany(); if (!co) return; let n = truckCount(); for (const e of co.employees || []) if (e.role === 'chauffeur') { if (n > 0) n--; else e.role = null; } }
+function dropTruck() { L.truck = null; setTimeout(trimDrivers, 0); if (coTruck) { if (player.inCar === coTruck) { player.inCar = null; } scene.remove(coTruck.obj); const i = parkedPlayerCars.indexOf(coTruck); if (i >= 0) parkedPlayerCars.splice(i, 1); coTruck = null; } }
 function myFactory() { if (!L.fac && myCompany() && !L.facMig) { L.facMig = true; L.fac = { i: 0, mode: 'buy', day: GT.day }; } /* companies created before: they keep their factory */ return L.fac && facSpots()[L.fac.i] ? L.fac : null; }
 function factoryDeal(i, mode) { const co = myCompany(); const price = co ? ECO.FACTORY_PRICE[co.factory] : 3000;
   if (myFactory()) return banner('Tu as déjà une usine', 1400); if (mode === 'buy' ? !payMoney(price) : !payMoney(FAC_RENT(price))) return;
@@ -4406,6 +4407,7 @@ function serviceMenu(d) {
       const cat = [['C_Thunderball', 'Thunderball', 700], ['C_car3', 'Classique V3 (familiale)', 380], ['C_Galacci', 'Galacci', 520], ['C_Rammer', 'Rammer', 480], ['C_Mascuilo', 'Mascuilo (mini)', 250], ['C_car3', 'Classique V3', 380], ['SportCar_1', 'Voiture de sport', 600], ['SportCar_7', 'Sportive rouge', 650], ['PickUp_2', 'Pick-up', 450], ['Van_2', 'Utilitaire', 400], ['Car_5_A', 'Citadine', 300], ['Taxi', 'Berline taxi', 350]].filter(c => proto[c[0]]);
       const r = cat.map(([m, n, p]) => ({ t: n + ' — ' + p + ' $', dis: !L.permis, fn: () => { if (!payMoney(p)) return; const o = makeObject(m); o.position.set(d.x + d.out[0] * 3 + d.out[1] * 5, SW + 0.24, d.z + d.out[1] * 3 + d.out[0] * 5); o.rotation.y = Math.atan2(d.out[1], -d.out[0]); scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 100, hp: 100, name: n }; parkedPlayerCars.push(car); L.owned.push(car); banner('🚗 ' + n + ' achetée, garée devant', 1600); } }));
       if (myCompany()) { r.push({ sep: '🚚 Camion de l’entreprise (avec ton logo)' + (L.truck ? ' · tu en as déjà un' : '') }); r.push({ t: 'Acheter — ' + TRUCK_PRICE.toLocaleString('fr-FR') + ' $', dis: !L.permis || !!L.truck, fn: () => { if (!payMoney(TRUCK_PRICE)) return; L.truck = 'own'; companyTruck(); phoneNotify('🚚 Camion', 'Camion acheté : il t’attend devant ton usine'); }, keep: false }, { t: 'Louer — ' + TRUCK_RENT.toLocaleString('fr-FR') + ' $ / mois', dis: !L.permis || !!L.truck, fn: () => { if (!payMoney(TRUCK_RENT)) return; L.truck = 'rent'; L.truckDay = GT.day; companyTruck(); phoneNotify('🚚 Camion', 'Camion loué : il t’attend devant ton usine'); }, keep: false }); }
+      if (myCompany() && L.truck) { const X = L.trucksX = L.trucksX || []; r.push({ sep: '🚚 Camions supplémentaires (1 chauffeur par camion) · tu as ' + truckCount() + ' camion(s)' }, { t: 'Acheter un camion de plus — ' + TRUCK_PRICE.toLocaleString('fr-FR') + ' $', dis: !L.permis, fn: () => { if (!payMoney(TRUCK_PRICE)) return; X.push({ mode: 'own', day: GT.day }); phoneNotify('🚚 Camion', 'Camion supplémentaire acheté (' + truckCount() + ' au total)'); }, keep: false }, { t: 'Louer un camion de plus — ' + TRUCK_RENT.toLocaleString('fr-FR') + ' $ / mois', dis: !L.permis, fn: () => { if (!payMoney(TRUCK_RENT)) return; X.push({ mode: 'rent', day: GT.day }); phoneNotify('🚚 Camion', 'Camion supplémentaire loué (' + truckCount() + ' au total)'); }, keep: false }); }
       const mine = nearestOwnCar(); if (mine && mine.owned) r.push({ t: 'Vendre « ' + mine.name + ' » (moitié prix)', fn: () => { const p = 200; M.money += p; scene.remove(mine.obj); parkedPlayerCars.splice(parkedPlayerCars.indexOf(mine), 1); L.owned.splice(L.owned.indexOf(mine), 1); banner('Véhicule vendu +' + p + ' $', 1400); } });
       return openMenu(T, r, L.permis ? 'Le véhicule t’appartient : il apparaît dans tes possessions.' : 'Il faut le permis de conduire (mairie).');
     }
@@ -4701,7 +4703,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) {
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0 })) })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, truck: L.truck, truckDay: L.truckDay, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0 })) })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush(!!quiet === false);
 }
 function loadGame() {
@@ -5587,6 +5589,7 @@ function updateContracts(dt) {
   packTick(); loanTick();
   if (L.fac && L.fac.mode === 'rent' && GT.day - (L.fac.day ?? GT.day) >= ECO.MONTH_DAYS) { L.fac.day = GT.day; const co = myCompany(), r = co ? FAC_RENT(ECO.FACTORY_PRICE[co.factory]) : 0; if (payBill(r)) phoneNotify('🏭 Usine', 'Loyer mensuel : −' + r + ' $'); else { L.fac = null; phoneNotify('🏭 Usine', 'Location résiliée (loyer impayé)'); } }
   for (const [id, b] of Object.entries(L.biz || {})) if (b.mode === 'office' && GT.day - (b.day ?? GT.day) >= ECO.MONTH_DAYS) { b.day = GT.day; if (payBill(OFFICE_RENT)) phoneNotify('🏢 Bureau', 'Loyer mensuel : −' + OFFICE_RENT + ' $'); else { delete L.biz[id]; phoneNotify('🏢 Bureau', 'Location résiliée (loyer impayé)'); } }
+  for (const t of [...(L.trucksX || [])]) if (t.mode === 'rent' && GT.day - (t.day ?? GT.day) >= ECO.MONTH_DAYS) { t.day = GT.day; if (payBill(TRUCK_RENT)) phoneNotify('🚚 Camion supplémentaire', 'Location : −' + TRUCK_RENT + ' $'); else { L.trucksX.splice(L.trucksX.indexOf(t), 1); phoneNotify('🚚 Camion supplémentaire', 'Location résiliée (impayé)'); trimDrivers(); } }
   if (L.truck === 'rent' && GT.day - (L.truckDay ?? GT.day) >= ECO.MONTH_DAYS) { L.truckDay = GT.day; if (payBill(TRUCK_RENT)) phoneNotify('🚚 Camion', 'Location : −' + TRUCK_RENT + ' $'); else { dropTruck(); phoneNotify('🚚 Camion', 'Location résiliée (impayé)'); } }
   if (L.wh) for (const [id, s] of Object.entries(L.wh)) if (s.mode !== 'pack' && GT.day - (s.day ?? GT.day) >= ECO.MONTH_DAYS) { s.day = GT.day; const S = ECO.WAREHOUSE[s.size];
     if (s.mode === 'rent') { if (payBill(S.rentMonth)) phoneNotify('📦 Entrepôt', 'Loyer mensuel : −' + S.rentMonth + ' $'); else { delete L.wh[id]; phoneNotify('📦 Entrepôt', 'Location résiliée (loyer impayé)'); } }
@@ -5728,7 +5731,9 @@ function ecoTick() {
   if (wevPausesNpc()) { for (const o of co.orders || []) if (o.state === 'acceptée' && o.mode && o.mode !== 'self') o.deadline += dm; } // PNJ wait, their delay is suspended
   for (const ev of ECO.refreshOrders(co, now)) if (ev.type === 'fail') phoneNotify('🏭 ' + co.name, 'Commande échouée (délai dépassé) : ' + ev.o.client + ' · réputation ' + co.rep + '/3' + (co.rep === ECO.REP_MIN ? ' — attention, une commande ratée de plus et tu perds ton usine' : ''));
   if (checkRepLoss(co)) return;
-  for (const ev of (wevPausesNpc() ? [] : ECO.tickDeliveries(co, dm, now))) {
+  for (const ev of (wevPausesNpc() ? [] : ECO.tickDeliveries(co, dm, now, truckCount()))) {
+    if (ev.type === 'levelup') { phoneNotify('🧑‍💼 ' + co.name, ev.e.name + ' passe ' + ECO.XP_LEVELS[ev.lv].n + ' : salaire ' + ECO.XP_LEVELS[ev.lv].pay + ' $ / jour'); continue; }
+    if (ev.type === 'nodriver') { phoneNotify('🚚 ' + co.name, 'Livraison en attente : pas de chauffeur libre pour ' + ev.o.client); continue; }
     const who = ev.o.mode === 'ext' ? 'Transporteur extérieur' : 'Chauffeur';
     if (ev.type === 'ext-accept') phoneNotify('🚚 ' + co.name, 'Un transporteur extérieur a accepté la livraison pour ' + ev.o.client);
     if (ev.type === 'trip') phoneNotify('🚚 ' + co.name, who + ' : ' + ev.o.delivered + '/' + ev.o.qty + ' livrés à ' + ev.o.client);
@@ -5736,6 +5741,7 @@ function ecoTick() {
     if (ev.type === 'nostock') phoneNotify('🚚 ' + co.name, who + ' en attente : stock insuffisant de ' + ECO.itemName(ev.o.pid));
   }
   for (const ev of ECO.tickProduction(co, dm)) {
+    if (ev.type === 'levelup') { phoneNotify('🧑‍💼 ' + co.name, ev.e.name + ' passe ' + ECO.XP_LEVELS[ev.lv].n + ' : salaire ' + ECO.XP_LEVELS[ev.lv].pay + ' $ / jour'); continue; }
     if (ev.type === 'done') phoneNotify('🏭 ' + co.name, ev.n + ' × ' + ECO.itemName(ev.pid) + ' fabriqué' + (ev.n > 1 ? 's' : ''));
     if (ev.type === 'stop') phoneNotify('🏭 ' + co.name, 'Fabrication automatique arrêtée : ' + ev.why);
   }
@@ -6029,7 +6035,7 @@ function facRender() {
   } else if (FAC.tab === 'machines') { // §3 — 4 versions, uniquement dans l'interface
     const lv = co.machine || 0, T = ECO.MACHINE_TYPE[co.factory], c = ECO.dailyCosts(co);
     h += '<p class="ux">Machine numérique de l’usine : ' + T + '. Elle n’apparaît pas dans le monde, elle change le rendement de fabrication et la consommation électrique. Dépenses actuelles : électricité ' + c.elec + ' $ + eau ' + c.eau + ' $ par jour (trésorerie).</p><table class="ue">';
-    ECO.MACHINE_V.forEach((V, i) => { const im = machImg(co.factory, i); h += '<tr' + (i === lv ? ' class="okk"' : '') + '><td>' + (im ? '<img class="machimg" src="' + im + '">' : '') + '<b>' + V.v + '</b> · ' + V.n + '</td><td>Rendement ×' + V.yield + '</td><td>⚡ ' + V.kwh + ' kWh/j (' + Math.round(V.kwh * 0.2) + ' $)</td><td>' + (i === lv ? '✅ Installée' : i < lv ? '—' : i === lv + 1 ? '<button data-mach="1" ' + (co.cash >= ECO.machinePrice(co, i) ? '' : 'disabled') + '>Acheter ' + ECO.machinePrice(co, i).toLocaleString('fr-FR') + ' $</button>' : ECO.machinePrice(co, i).toLocaleString('fr-FR') + ' $') + '</td></tr>'; });
+    ECO.MACHINE_V.forEach((V, i) => { const im = machImg(co.factory, i); h += '<tr' + (i === lv ? ' class="okk"' : '') + '><td>' + (im ? '<img class="machimg" src="' + im + '">' : '') + '<b>' + V.v + '</b> · ' + V.n + '</td><td>Rendement ×' + V.yield + '</td><td>⚡ ' + V.kwh + ' kWh/j (' + Math.round(V.kwh * 0.2) + ' $)</td><td>' + (i === lv ? '✅ Installée' : i < lv ? '—' : i === lv + 1 ? '<button data-mach="1" ' + (co.cash >= ECO.machinePrice(co, i) * ECO.machineCount(co) ? '' : 'disabled') + '>Acheter ' + (ECO.machinePrice(co, i) * ECO.machineCount(co)).toLocaleString('fr-FR') + ' $' + (ECO.machineCount(co) > 1 ? ' (' + ECO.machineCount(co) + ' machines)' : '') + '</button>' : (ECO.machinePrice(co, i) * ECO.machineCount(co)).toLocaleString('fr-FR') + ' $') + '</td></tr>'; });
     h += '</table>';
   } else if (FAC.tab === 'prix') { // §2.2 — grille complète, verrouillée ensemble jusqu'au lundi
     const open = ECO.gridOpen(co, GT.day), g = co.grid || { prices: {} };
@@ -6037,10 +6043,10 @@ function facRender() {
     for (const id of ECO.companyProducts(co)) { const b = ECO.itemPrice(id), cur = ECO.salePrice(co, id); h += '<tr><td>' + ECO.itemName(id) + '</td><td>marché ' + b + ' $</td><td><b>' + cur + ' $</b></td><td>' + (open ? '<button data-pr="' + id + '|-">−5 %</button><button data-pr="' + id + '|+">+5 %</button>' : '🔒') + '</td></tr>'; }
     h += '</table>' + (open ? '<button class="go" data-lock="1">✅ Valider et verrouiller la grille</button>' : '');
   } else if (FAC.tab === 'employes') {
-    const emps = co.employees || [];
-    h += '<p class="ux">Salaire : ' + ECO.EMPLOYEE.salaryPerDay + ' $ par jour de jeu chacun, payé sur la trésorerie (' + Math.round(co.cash) + ' $). La formation accélère la fabrication de ' + Math.round(ECO.EMPLOYEE.trainBonus * 100) + ' % par niveau.</p>';
-    h += emps.length ? '<table class="ue">' + emps.map(e => '<tr><td>👷 ' + esc(e.name) + '</td><td>' + ECO.ROLES[e.role] + '</td><td>Niveau ' + e.level + '/' + ECO.EMPLOYEE.maxLevel + '</td><td>' + (e.level < ECO.EMPLOYEE.maxLevel ? '<button data-train="' + e.id + '">Former (' + ECO.EMPLOYEE.trainCost[e.level] + ' $)</button>' : '') + '<button data-fire="' + e.id + '">Renvoyer</button></td></tr>').join('') + '</table>' : '<p class="ux"><i>Aucun employé.</i></p>';
-    h += '<div class="ua">' + Object.entries(ECO.ROLES).map(([k, n]) => '<button data-hire="' + k + '">➕ Recruter : ' + n + '</button>').join('') + '</div>';
+    const emps = co.employees || [], fp = freePosts(co), nM = ECO.machineCount(co), nT = truckCount();
+    h += '<p class="ux">Postes : ' + nM + ' machine(s) → ' + nM + ' ouvrier(s) maximum · ' + nT + ' camion(s) → ' + nT + ' chauffeur(s) maximum. Recrutement à l’Agence d’emploi. Salaire selon l’expérience, payé chaque jour sur la trésorerie (' + Math.round(co.cash) + ' $). Hors spécialité, un employé travaille plus lentement et progresse moins vite.</p>';
+    h += emps.length ? '<table class="ue">' + emps.map(e => { const lv = ECO.xpLevel(e), nx = ECO.XP_LEVELS[lv + 1]; return '<tr><td>👷 ' + esc(e.name) + '<br><small>' + ECO.SPECS[ECO.empSpec(co, e)] + ' · ' + ECO.XP_LEVELS[lv].n + ' · ' + Math.round(e.xp || 0) + (nx ? ' / ' + nx.xp : '') + ' XP · ' + ECO.empPay(e) + ' $ / jour</small></td><td><select data-post="' + e.id + '"><option value=""' + (!e.role ? ' selected' : '') + '>Sans poste</option><option value="fabrication"' + (e.role === 'fabrication' ? ' selected' : '') + (e.role !== 'fabrication' && fp.fabrication <= 0 ? ' disabled' : '') + '>Ouvrier (×' + ECO.empSpeed(co, e, 'fabrication').toFixed(2) + ')</option><option value="chauffeur"' + (e.role === 'chauffeur' ? ' selected' : '') + (e.role !== 'chauffeur' && fp.chauffeur <= 0 ? ' disabled' : '') + '>Chauffeur (×' + ECO.empSpeed(co, e, 'chauffeur').toFixed(2) + ')</option></select></td><td>Formation ' + e.level + '/' + ECO.EMPLOYEE.maxLevel + '</td><td>' + (e.level < ECO.EMPLOYEE.maxLevel ? '<button data-train="' + e.id + '">Former (' + ECO.EMPLOYEE.trainCost[e.level] + ' $)</button>' : '') + '<button data-fire="' + e.id + '">Licencier</button></td></tr>'; }).join('') + '</table>' : '<p class="ux"><i>Aucun employé : recrute à l’Agence d’emploi.</i></p>';
+    h += '<div class="ua"><button data-gpsagency="1">📍 GPS vers l’Agence d’emploi</button><button data-addmach="1" ' + (nM < ECO.MAX_MACHINES ? '' : 'disabled') + '>➕ Machine supplémentaire (' + (nM < ECO.MAX_MACHINES ? ECO.extraMachinePrice(co).toLocaleString('fr-FR') + ' $' : 'usine pleine') + ')</button></div>';
   } else if (FAC.tab === 'ventes') {
     const day = GT.day; h += '<p class="ux">Chiffre d’affaires : <b>' + Math.round(co.revenue || 0).toLocaleString('fr-FR') + ' $</b> · trésorerie ' + Math.round(co.cash).toLocaleString('fr-FR') + ' $</p>';
     const prods = Object.entries(co.stockProd).filter(([, v]) => v > 0);
@@ -6067,7 +6073,22 @@ function facRender() {
   }
   el.innerHTML = h + '</div>'; bindFac(el);
 }
-const NPC_NAMES = ['Paul', 'Léa', 'Karim', 'Sofia', 'Hugo', 'Inès', 'Malik', 'Chloé', 'Yanis', 'Emma'];
+const NPC_NAMES = ['Paul', 'Léa', 'Karim', 'Sofia', 'Hugo', 'Inès', 'Malik', 'Chloé', 'Yanis', 'Emma', 'Lucas', 'Jade', 'Nathan', 'Louise', 'Mehdi', 'Camille', 'Théo', 'Manon', 'Amadou', 'Sarah', 'Julien', 'Nadia', 'Antoine', 'Aïcha', 'Romain', 'Clara', 'Bilal', 'Zoé', 'Maxime', 'Lina', 'Samuel', 'Fatou', 'Victor', 'Yasmine', 'Rayan', 'Alice', 'Ibrahim', 'Mila', 'Kevin', 'Salomé', 'Ousmane', 'Elsa', 'David', 'Leïla', 'Gabriel', 'Anaïs', 'Moussa', 'Julie', 'Adam', 'Océane'];
+const NPC_SURNAMES = ['Martin', 'Benali', 'Rossi', 'Petit', 'Moreau', 'Diallo', 'Bernard', 'Dubois', 'Laurent', 'Garcia', 'Nguyen', 'Haddad', 'Lefèvre', 'Mercier', 'Traoré', 'Fontaine', 'Rousseau', 'Leroy', 'Kone', 'Chevalier', 'Bonnet', 'Mendes', 'Lambert', 'Faure', 'Cissé', 'Girard', 'André', 'Morel', 'Ferreira', 'Barbier'];
+const npcFullName = () => pick(NPC_NAMES) + ' ' + pick(NPC_SURNAMES);
+// ---- recruitment at the employment agency: 6 profiles per agency, renewed every game day
+function agencyProfiles(d) { L.agency = L.agency || {}; const A = L.agency[d.id]; if (A && A.day === GT.day) return A.list; const co = myCompany(), specs = Object.keys(ECO.SPECS), list = [];
+  for (let i = 0; i < 6; i++) { const r = Math.random(), lv = r < 0.45 ? 0 : r < 0.7 ? 1 : r < 0.86 ? 2 : r < 0.95 ? 3 : r < 0.99 ? 4 : 5, L2 = ECO.XP_LEVELS; const spec = i === 0 && co ? co.factory : i === 1 ? 'conduite' : pick(specs);
+    list.push({ id: 'p' + GT.day + '_' + i + '_' + Math.floor(Math.random() * 1e6), name: npcFullName(), spec, xp: L2[lv].xp + Math.floor(Math.random() * ((L2[lv + 1] ? L2[lv + 1].xp : L2[lv].xp + 2000) - L2[lv].xp) * 0.5) }); }
+  L.agency[d.id] = { day: GT.day, list }; return list; }
+function freePosts(co) { const e = co.employees || [], trucks = truckCount(); return { fabrication: ECO.machineCount(co) - e.filter(x => x.role === 'fabrication').length, chauffeur: trucks - e.filter(x => x.role === 'chauffeur').length }; }
+function recruitMenu(d) { const co = myCompany(); if (!co) return openMenu('🧑‍💼 Recrutement', [{ sep: 'Il te faut une entreprise (créée à la mairie) pour recruter.' }]);
+  const list = agencyProfiles(d), fp = freePosts(co), r = [{ sep: 'Profils du jour (renouvelés chaque jour) · postes libres : ' + Math.max(0, fp.fabrication) + ' ouvrier(s) (1 par machine), ' + Math.max(0, fp.chauffeur) + ' chauffeur(s) (1 par camion)' }];
+  for (const p of list) { const lv = ECO.xpLevel(p), L2 = ECO.XP_LEVELS[lv], e = { spec: p.spec, xp: p.xp, level: 0 };
+    r.push({ sep: '👤 ' + p.name + ' · ' + ECO.SPECS[p.spec] + ' · ' + L2.n + ' (' + Math.round(p.xp) + ' XP) · ' + L2.pay + ' $ / jour · vitesse ouvrier ×' + ECO.empSpeed(co, e, 'fabrication').toFixed(2) + ', chauffeur ×' + ECO.empSpeed(co, e, 'chauffeur').toFixed(2) });
+    for (const [role, rn] of [['fabrication', 'ouvrier'], ['chauffeur', 'chauffeur'], [null, 'sans poste']]) r.push({ t: '➕ Recruter ' + p.name.split(' ')[0] + ' — ' + rn, dis: role && fp[role] <= 0, fn: () => { ECO.hire(co, role, p.name, p); list.splice(list.indexOf(p), 1); phoneNotify('🧑‍💼 ' + co.name, p.name + ' recruté' + (role ? ' (' + rn + ')' : ' (à placer dans l’onglet Employés)')); recruitMenu(d); }, keep: true }); }
+  openMenu('🧑‍💼 Recrutement pour ' + co.name, r, 'Salaire payé chaque jour sur la trésorerie de l’entreprise. Il augmente avec l’expérience.'); }
+const truckCount = () => (L.truck ? 1 : 0) + (L.trucksX || []).length;
 function bindFac(el) {
   const co = myCompany(), say2 = (r) => { if (r && !r.ok) banner(r.why, 1500); facRender(); };
   el.querySelectorAll('[data-x]').forEach(b => b.onclick = closeFactory);
@@ -6095,7 +6116,9 @@ function bindFac(el) {
   el.querySelectorAll('[data-dep]').forEach(b => b.onclick = () => { const k = b.dataset.dep; ECO.addStock(co, k, J.inv[k]); delete J.inv[k]; facRender(); });
   el.querySelectorAll('[data-cash]').forEach(b => b.onclick = () => { const v = +b.dataset.cash; if (L.bank < v) return; L.bank -= v; co.cash += v; updateMissionHud(); facRender(); });
   el.querySelectorAll('[data-cashout]').forEach(b => b.onclick = () => { const v = Math.floor(co.cash); co.cash -= v; L.bank += v; updateMissionHud(); facRender(); });
-  el.querySelectorAll('[data-hire]').forEach(b => b.onclick = () => { ECO.hire(co, b.dataset.hire, pick(NPC_NAMES)); facRender(); });
+  el.querySelectorAll('[data-post]').forEach(b => b.onchange = () => { const e = co.employees.find(x => x.id === b.dataset.post), v = b.value || null; if (v && v !== e.role && freePosts(co)[v] <= 0) return facRender(); e.role = v; if (!ECO.hasWorker(co) && co.auto) co.auto.on = false; facRender(); });
+  el.querySelectorAll('[data-gpsagency]').forEach(b => b.onclick = () => gpsTo('emploi', 'Agence d’emploi'));
+  el.querySelectorAll('[data-addmach]').forEach(b => b.onclick = () => { const r = ECO.buyMachine(co); if (r.ok) toast('Machine supplémentaire installée · −' + r.cost + ' $'); say2(r); });
   el.querySelectorAll('[data-train]').forEach(b => b.onclick = () => say2(ECO.train(co, b.dataset.train)));
   el.querySelectorAll('[data-mach]').forEach(b => b.onclick = () => { const r = ECO.upgradeMachine(co); if (r.ok) toast('Machine ' + ECO.MACHINE_V[co.machine].v + ' installée · −' + r.cost + ' $', 'ok'); say2(r); });
   el.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { const [id, s] = b.dataset.pr.split('|'); say2(ECO.setGridPrice(co, id, ECO.salePrice(co, id) + (s === '+' ? 1 : -1) * ECO.itemPrice(id) * 0.05, GT.day)); });
@@ -6323,6 +6346,7 @@ function counterMenu(door) {
   if (k === 'finance') return financeMenu();
   if (k === 'resto') return restoCounterMenu();
   if (k === 'emploi') return openMenu('👔 Agence d’intérim', [
+    { t: '🧑‍💼 Recruter pour mon entreprise', fn: () => recruitMenu(door), keep: true },
     { t: L.interim ? '✔ Inscrit à l’agence' : '📝 S’inscrire (gratuit)', dis: L.interim, fn: () => { L.interim = true; L.offerT = 3; phoneNotify('👔 Intérim', 'Inscription validée : les offres arrivent sur ton téléphone'); } },
     ...(L.interim ? offerRows() : []),
     { sep: 'Métiers de la ville' },
@@ -8083,6 +8107,25 @@ function start() {
           o.invest = loanCheck('invest'); o.saved = (() => { saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); return sv.x2.loans.length + ' loans, startUsed=' + sv.x2.startLoanUsed; })();
           for (const [k, v] of Object.entries(o)) console.log('LN ' + k + ' ' + JSON.stringify(v)); closeFactory(); })();
       } else if (auto === 'loanshot') { game.on = true; window.PENDING = (async () => { L.bank = 5000; L.loans = []; L.startLoanUsed = false; loanTake('demarrage', 15000); GT.day += 31; loanTick(); openLoans(); if (Q.get('k')) { document.querySelector('#usine [data-lk="' + Q.get('k') + '"]').click(); } })();
+      } else if (auto === 'staff') { game.on = true; window.PENDING = (async () => { const o = {}; const E = ecoState(); delete E.companies[playerId()]; ECO.createCompany(E.companies, playerId(), 'Staff', 'agro'); const co = myCompany(); co.cash = 1e6; L.fac = { i: 0, mode: 'buy', day: GT.day }; L.truck = 'own'; L.trucksX = [];
+          const ag = doors.find(d => d.service === 'emploi'); const prof = agencyProfiles(ag); o.profiles = prof.map(p => p.name + '/' + p.spec + '/' + ECO.XP_LEVELS[ECO.xpLevel(p)].n);
+          o.sameDay = agencyProfiles(ag) === prof;
+          // speciality vs off-speciality
+          const a = ECO.hire(co, 'fabrication', 'A', { spec: 'agro', xp: 0 }); const s1 = ECO.speedOf(co); a.spec = 'metal'; const s2 = ECO.speedOf(co); a.spec = 'conduite'; const s3 = ECO.speedOf(co); a.spec = 'agro'; o.speed = { spec: s1, autreUsine: s2, chauffeurEnUsine: s3 };
+          // post limit: 1 machine → 2nd worker refused by the UI rule
+          const b = ECO.hire(co, null, 'B', { spec: 'agro', xp: 0 }); o.freeFab = freePosts(co).fabrication; const r = ECO.buyMachine(co); o.machine2 = { ok: r.ok, cost: r.cost, free: freePosts(co).fabrication }; b.role = 'fabrication'; o.speed2workers = ECO.speedOf(co);
+          // XP: specialist vs off-speciality over the same time
+          a.xp = 0; b.spec = 'metal'; b.xp = 0; co.production = { pid: ECO.companyProducts(co)[0], n: 1, total: 1e5, left: 1e5 }; const ev = ECO.tickProduction(co, 1000); o.xp = { spec: Math.round(a.xp), autre: Math.round(b.xp), levelups: ev.filter(e => e.type === 'levelup').map(e => e.e.name + '→' + ECO.XP_LEVELS[e.lv].n) }; co.production = null;
+          o.pay = { a: ECO.empPay(a), b: ECO.empPay(b), daily: ECO.paySalaries(co, 1).paid };
+          // drivers limited by trucks; parallel deliveries; driver speed
+          const d1 = ECO.hire(co, 'chauffeur', 'D1', { spec: 'conduite', xp: 7200 }), d2 = ECO.hire(co, null, 'D2', { spec: 'agro', xp: 0 }); o.freeDrv = freePosts(co).chauffeur; L.trucksX.push({ mode: 'own', day: GT.day }); o.freeDrv2 = freePosts(co).chauffeur; d2.role = 'chauffeur';
+          const mk = (id) => ({ id, state: 'acceptée', mode: 'npc', pid: ECO.companyProducts(co)[0], qty: 1, delivered: 0, loaded: 0, cap: 5, trip: 100, t: 100, client: 'C' + id }); co.orders = [mk(1), mk(2), mk(3)]; co.stockProd[co.orders[0].pid] = 10;
+          ECO.tickDeliveries(co, 10, 0, truckCount()); o.trips = co.orders.map(x => +(x.t).toFixed(1) + (x.waitDrv ? ' (attente chauffeur)' : ''));
+          // dropping a truck frees a driver post
+          L.trucksX = []; trimDrivers(); o.afterTruckLoss = co.employees.filter(e => e.role === 'chauffeur').map(e => e.name);
+          o.saved = (() => { saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); return !!sv.x2.eco && JSON.stringify(sv.x2.eco).includes('"xp"'); })();
+          for (const [k, v] of Object.entries(o)) console.log('ST ' + k + ' ' + JSON.stringify(v));
+          FAC.tab = 'employes'; openFactory(); })();
       } else if (auto === 'gasprice') { game.on = true; const hw = pumpSpots.filter(p => p.hw), city = pumpSpots.find(p => !p.hw); const o = makeObject('Car_1_A'); scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 50, hp: 100, name: 'T' }; parkedPlayerCars.push(car); player.inCar = car; const at = (p) => { o.position.set(p.x, SW + 0.24, p.z); car.speed = 0; return lifePrompt(); };
         const r = { hwPumps: hw.map(p => p.hw), cityPrompt: at(city), hwPrompt: hw[0] && at(hw[0]) }; const S = wevState(); S.calm = 0; wevStart('penurie'); at(hw[0]); const m0 = M.money = 500; car.fuel = 50; lifeAction(); r.shortageHw = { paid: m0 - M.money, fuel: car.fuel }; at(city); M.money = 500; car.fuel = 50; lifeAction(); r.shortageCity = { paid: 500 - M.money, fuel: car.fuel }; console.log('GASPRICE ' + JSON.stringify(r));
       } else if (auto === 'gasshot') { const L2 = doors.filter(d => d.service === 'station'); console.log('GASN ' + L2.map(d => cityKeyAt(d.x, d.z)).join(',')); const d = L2[+(Q.get('i') || 0)]; game.on = true; player.pos.set(d.x, SW, d.z + 6); for (let i = 0; i < 30; i++) step(); setFreeCam(true); camera.position.set(d.x + 26, 24, d.z + 40); controls.target.set(d.x, 0, d.z + 10); controls.update(); for (let i = 0; i < 3; i++) step(); console.log('GASAT ' + cityKeyAt(d.x, d.z));
@@ -8178,9 +8221,9 @@ function start() {
         const a = ECO.canMake(co, 'acier', 2).ok; ECO.addStock(co, 'acier', 1); const b = ECO.canMake(co, 'plaque_metal', 1).ok; const s0 = JSON.stringify(E.pnj.raffinerie.stock);
         console.log('ECO check=' + JSON.stringify(ECO.selfCheck()) + ' canAcier=' + a + ' ownAcierToPlaque=' + b + ' pnj=' + Object.keys(E.pnj).join(',') + ' raff=' + s0);
       } else if (auto === 'fac') {
-        game.on = true; L.bank = 9000; J.inv = { fer: 12, pierre: 6 }; const E = ecoState(); openFactory(); document.querySelector('[data-create="metal"]').click();
+        game.on = true; L.bank = 9000; J.inv = { fer: 12, pierre: 6 }; const E = ecoState(); ECO.createCompany(E.companies, playerId(), 'Test', 'metal'); L.fac = { i: 0, mode: 'buy', day: GT.day }; openFactory();
         FAC.tab = 'stocks'; facRender(); document.querySelector('[data-dep="fer"]').click(); document.querySelector('[data-dep="pierre"]').click(); document.querySelector('[data-cash="500"]').click();
-        FAC.tab = 'employes'; facRender(); document.querySelector('[data-hire="fabrication"]').click();
+        ECO.hire(myCompany(), 'fabrication', npcFullName());
         FAC.tab = 'production'; FAC.pick = 'acier'; FAC.qty = 1; facRender(); document.querySelector('[data-make]').click();
         const co = myCompany(); const a1 = !!co.production; E.last -= 0; GT.min += 20; ecoTick(); const made = co.stockProd.acier || 0;
         FAC.pick = 'acier'; FAC.qty = 1; facRender(); document.querySelector('[data-auto="on"]').click(); GT.min += 200; ecoTick();

@@ -190,6 +190,23 @@ export function selfCheck() {
 // Employés : salaire par jour de jeu, formation 0..3 (chaque niveau = +15 % de vitesse de fabrication)
 export const EMPLOYEE = { salaryPerDay: 60, trainCost: [300, 600, 1200], trainBonus: 0.15, maxLevel: 3 };
 export const ROLES = { fabrication: 'Ouvrier de fabrication', chauffeur: 'Chauffeur' };
+// ---- compétences des PNJ (validé déc. 2026, valeurs provisoires) : spécialité = un des 8 secteurs d'usine ou la conduite ; l'expérience vient du travail réel
+export const SPECS = { conduite: 'Conduite' }; // + les 8 secteurs, d'après FACTORIES (voir plus bas)
+export const XP_LEVELS = [ // seuil d'expérience, bonus de vitesse, salaire par jour de jeu
+  { n: 'Débutant', xp: 0, bonus: 0, pay: 60 }, { n: 'Apprenti', xp: 600, bonus: 0.06, pay: 75 }, { n: 'Confirmé', xp: 1800, bonus: 0.15, pay: 90 },
+  { n: 'Avancé', xp: 4000, bonus: 0.22, pay: 120 }, { n: 'Expert', xp: 7200, bonus: 0.30, pay: 150 }, { n: 'Maître', xp: 12000, bonus: 0.40, pay: 200 }];
+export const xpLevel = (e) => { let i = 0; while (i < XP_LEVELS.length - 1 && (e.xp || 0) >= XP_LEVELS[i + 1].xp) i++; return i; };
+export const empSpec = (co, e) => e.spec || (e.role === 'chauffeur' ? 'conduite' : co.factory); // employés recrutés avant ce système
+export function matchOf(co, e, role) { const sp = empSpec(co, e); role = role || e.role; if (role === 'chauffeur') return sp === 'conduite' ? 1 : 0.6; if (sp === 'conduite') return 0.6; return sp === co.factory ? 1 : 0.75; }
+export const empSpeed = (co, e, role) => matchOf(co, e, role) * (1 + XP_LEVELS[xpLevel(e)].bonus + (e.level || 0) * EMPLOYEE.trainBonus);
+export const empPay = (e) => XP_LEVELS[xpLevel(e)].pay;
+export function gainXp(co, e, minutes) { const before = xpLevel(e), m = matchOf(co, e); e.xp = (e.xp || 0) + minutes * m * m; const after = xpLevel(e); return after > before ? after : 0; }
+// postes limités : 1 ouvrier par machine, 1 chauffeur par camion
+export const MAX_MACHINES = 6;
+export const machineCount = (co) => co.machines || 1;
+export const extraMachinePrice = (co) => Math.round(FACTORY_PRICE[co.factory] * (1 + MACHINE_V[co.machine || 0].priceK) * 0.5 * Math.pow(2, machineCount(co) - 1));
+export function buyMachine(co) { if (machineCount(co) >= MAX_MACHINES) return { ok: false, why: 'Usine pleine (' + MAX_MACHINES + ' machines)' }; const p = extraMachinePrice(co); if (co.cash < p) return { ok: false, why: 'Trésorerie insuffisante (' + p + ' $)' }; co.cash -= p; co.machines = machineCount(co) + 1; return { ok: true, cost: p }; }
+export const workersOf = (co) => (co.employees || []).filter(e => e.role === 'fabrication').sort((a, b) => empSpeed(co, b) - empSpeed(co, a)).slice(0, machineCount(co));
 
 // consomme les matières d'une série (stock matières d'abord, puis produits de la même usine utilisés comme matière)
 function consume(co, pid, n) {
@@ -199,8 +216,8 @@ function consume(co, pid, n) {
     if (need && own.includes(m)) { co.stockProd[m] -= need; if (!co.stockProd[m]) delete co.stockProd[m]; }
   }
 }
-export function speedOf(co) { // le meilleur ouvrier affecté accélère la fabrication ; la version de la machine multiplie le rendement (§3)
-  const w = (co.employees || []).filter(e => e.role === 'fabrication'); return (1 + Math.max(0, ...w.map(e => e.level * EMPLOYEE.trainBonus))) * MACHINE_V[co.machine || 0].yield;
+export function speedOf(co) { // chaque machine occupée par un ouvrier ajoute sa vitesse (spécialité × expérience × formation) ; sans ouvrier, le joueur seul = 1 ; la version de la machine multiplie le rendement (§3)
+  const w = workersOf(co); return (w.length ? w.reduce((a, e) => a + empSpeed(co, e), 0) : 1) * MACHINE_V[co.machine || 0].yield;
 }
 // §3 / §3.1 — machines numériques : 4 versions par type de machine (nom, meilleur rendement, prix plus élevé, consommation électrique plus élevée) ; aucun changement visuel dans le monde
 // valeurs provisoires (P) : rendement, prix (multiple du prix de l'usine), consommation en kWh par jour de jeu
@@ -211,10 +228,10 @@ export const MACHINE_V = [
   { v: 'V4', n: 'Machine haute performance', yield: 2.2, priceK: 5, kwh: 130 }];
 export const MACHINE_TYPE = { agro: 'Ligne de transformation alimentaire', scierie: 'Scie industrielle', construction: 'Malaxeur à matériaux', chimie: 'Réacteur chimique', metal: 'Laminoir', mobilier: 'Atelier d’ébénisterie', electronique: 'Ligne d’assemblage électronique', automobile: 'Chaîne d’assemblage automobile' };
 export const machinePrice = (co, lv) => Math.round(FACTORY_PRICE[co.factory] * MACHINE_V[lv].priceK);
-export function upgradeMachine(co) { const lv = (co.machine || 0) + 1; if (lv > 3) return { ok: false, why: 'Machine déjà au maximum (V4)' }; const p = machinePrice(co, lv); if (co.cash < p) return { ok: false, why: 'Trésorerie insuffisante (' + p + ' $)' }; co.cash -= p; co.machine = lv; return { ok: true, cost: p }; }
+export function upgradeMachine(co) { const lv = (co.machine || 0) + 1; if (lv > 3) return { ok: false, why: 'Machine déjà au maximum (V4)' }; const p = machinePrice(co, lv) * machineCount(co); if (co.cash < p) return { ok: false, why: 'Trésorerie insuffisante (' + p + ' $)' }; co.cash -= p; co.machine = lv; return { ok: true, cost: p }; }
 // §2.4 — dépenses régulières de l'usine : électricité (selon la machine, au prix de la centrale PNJ) et eau ; valeurs provisoires (P)
 export const WATER_PER_DAY = 10;
-export function dailyCosts(co) { const elec = Math.round(MACHINE_V[co.machine || 0].kwh * 0.2 * 100) / 100; return { elec, eau: WATER_PER_DAY, total: elec + WATER_PER_DAY }; }
+export function dailyCosts(co) { const elec = Math.round(MACHINE_V[co.machine || 0].kwh * machineCount(co) * 0.2 * 100) / 100; return { elec, eau: WATER_PER_DAY, total: elec + WATER_PER_DAY }; }
 export function payDailyCosts(co, days) { const c = dailyCosts(co), due = Math.round(c.total * days * 100) / 100, paid = Math.min(due, Math.max(0, co.cash)); co.cash -= paid; co.spent = (co.spent || 0) + paid; return { paid, due, short: paid < due, ...c }; }
 // §2.2 — grille tarifaire : le joueur fixe le prix de tous ses produits (bornes : 80 % à 120 % du prix du marché, §2.1), la grille validée est verrouillée jusqu'au lundi suivant
 export const PRICE_MIN = 0.8, PRICE_MAX = 1.2;
@@ -249,14 +266,14 @@ export function tickProduction(co, dm) {
       if (co.auto && co.auto.on && hasWorker(co)) { const r = startProduction(co, co.auto.pid, co.auto.batch, true); if (!r.ok) { co.auto.on = false; ev.push({ type: 'stop', pid: co.auto.pid, why: r.why }); break; } continue; }
       break;
     }
-    const d = Math.min(dm, p.left); p.left -= d; dm -= d;
+    const d = Math.min(dm, p.left); p.left -= d; dm -= d; for (const e of workersOf(co)) { const up = gainXp(co, e, d); if (up) ev.push({ type: 'levelup', e, lv: up }); }
     if (p.left <= 1e-6) { addStockProd(co, p.pid, p.n); co.production = null; co.made = (co.made || 0) + p.n; ev.push({ type: 'done', pid: p.pid, n: p.n, auto: p.auto }); }
   }
   return ev;
 }
 function addStockProd(co, id, n) { co.stockProd[id] = (co.stockProd[id] || 0) + n; }
 // employés : embauche / formation / salaires (payés sur la trésorerie de l'entreprise)
-export function hire(co, role, name) { co.employees = co.employees || []; const e = { id: 'e' + Date.now().toString(36) + co.employees.length, name, role, level: 0 }; co.employees.push(e); return e; }
+export function hire(co, role, name, prof) { co.employees = co.employees || []; const e = { id: 'e' + Date.now().toString(36) + co.employees.length, name, role, level: 0, spec: prof ? prof.spec : null, xp: prof ? prof.xp : 0 }; co.employees.push(e); return e; }
 export function fire(co, id) { co.employees = (co.employees || []).filter(e => e.id !== id); if (!hasWorker(co) && co.auto) co.auto.on = false; }
 export function train(co, id) {
   const e = (co.employees || []).find(e => e.id === id); if (!e) return { ok: false, why: 'Employé introuvable' };
@@ -266,7 +283,7 @@ export function train(co, id) {
 }
 export function paySalaries(co, days) { // renvoie le montant payé ; si la trésorerie ne suffit pas, l'automatique s'arrête
   const n = (co.employees || []).length; if (!n) return { paid: 0 };
-  const due = n * EMPLOYEE.salaryPerDay * days; const paid = Math.min(due, Math.max(0, co.cash)); co.cash -= paid;
+  const due = (co.employees || []).reduce((a, e) => a + empPay(e), 0) * days; const paid = Math.min(due, Math.max(0, co.cash)); co.cash -= paid;
   if (paid < due && co.auto) co.auto.on = false; return { paid, short: paid < due };
 }
 
@@ -369,6 +386,7 @@ export const SLOT_UNITS = 10;                      // une case de coffre = une p
 export const unitsPerItem = (pid) => (PRODUCTS[pid] && PRODUCTS[pid].factory === 'automobile') ? SLOT_UNITS * 10 : 1; // un véhicule fabriqué occupe 10 cases
 export const capacityFor = (pid, slots) => Math.max(1, Math.floor(slots * SLOT_UNITS / unitsPerItem(pid)));
 export const hasDriver = (co) => (co.employees || []).some(e => e.role === 'chauffeur');
+export const driversOf = (co, trucks) => (co.employees || []).filter(e => e.role === 'chauffeur').sort((a, b) => empSpeed(co, b) - empSpeed(co, a)).slice(0, trucks);
 // prépare la livraison d'une commande acceptée : le stock est réservé (retiré) au départ de chaque chargement
 export function startDelivery(co, id, mode, opt = {}) {
   const o = (co.orders || []).find(o => o.id === id); if (!o || o.state !== 'acceptée') return { ok: false, why: 'Commande non acceptée' };
@@ -399,11 +417,11 @@ function finishOrder(co, o, nowMin, fee) {
   o.state = 'livrée'; o.mode = null; co.rep = Math.min(REP_MAX, (co.rep ?? REP_START) + 1); return { ok: true, done: true, amount: pay };
 }
 // modes automatiques (chauffeur PNJ / entreprise extérieure) : allers-retours calculés selon la distance, plusieurs voyages si nécessaire
-export function tickDeliveries(co, dm, nowMin) {
-  const ev = [];
+export function tickDeliveries(co, dm, nowMin, trucks = 1) {
+  const ev = [], drv = driversOf(co, trucks); let di = 0;
   for (const o of co.orders || []) {
     if (o.state !== 'acceptée' || !o.mode || o.mode === 'self') continue;
-    let d = dm; if (o.ext > 0) { const w = Math.min(o.ext, d); o.ext -= w; d -= w; if (o.ext <= 0) ev.push({ type: 'ext-accept', o }); }
+    let d = dm, sp = 1; if (o.mode === 'npc') { const e = drv[di++]; if (!e) { if (!o.waitDrv) ev.push({ type: 'nodriver', o }); o.waitDrv = 1; continue; } o.waitDrv = 0; sp = empSpeed(co, e); const up = gainXp(co, e, dm); if (up) ev.push({ type: 'levelup', e, lv: up }); d = dm * sp; } // un chauffeur et un camion par livraison ; le chauffeur accélère ou ralentit le trajet if (o.ext > 0) { const w = Math.min(o.ext, d); o.ext -= w; d -= w; if (o.ext <= 0) ev.push({ type: 'ext-accept', o }); }
     let guard = 0;
     while (d > 0 && o.state === 'acceptée' && guard++ < 200) {
       if (!o.loaded) { const n = Math.min(o.cap, o.qty - o.delivered, co.stockProd[o.pid] || 0); if (n <= 0) { if (!o.waitStock) ev.push({ type: 'nostock', o }); o.waitStock = 1; break; } o.waitStock = 0; co.stockProd[o.pid] -= n; if (!co.stockProd[o.pid]) delete co.stockProd[o.pid]; o.loaded = n; o.t = o.trip; }
@@ -459,3 +477,5 @@ export function resLoad(m, capacity) { if (m.load) return { ok: false, why: 'Dé
 export function resUnload(m, nowMin) { if (!m.load) return { ok: false, why: 'Rien à décharger' }; m.delivered += m.load; const n = m.load; m.load = 0; if (m.delivered >= m.total) return nowMin > m.deadline ? { ok: false, done: true, late: true } : { ok: true, done: true, pay: m.pay }; return { ok: true, n, left: m.total - m.delivered }; }
 // groupe : répartit les quantités selon la capacité de chaque véhicule participant (le reste revient au suivant)
 export function splitByCapacity(total, capacities) { const out = []; let left = total; for (const c of capacities) { const n = Math.min(c, left); out.push(n); left -= n; } return { parts: out, left }; }
+
+for (const [k, f] of Object.entries(FACTORIES)) SPECS[k] = f.n.replace(/^Usine /, '').replace(/^\w/, c => c.toUpperCase());
