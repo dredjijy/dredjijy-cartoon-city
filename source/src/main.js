@@ -514,13 +514,53 @@ function clearDoorways() {
 const CHUNKS = [], MRANGE = {}, LAZYHK = {}; const MCH = 112;
 const LAZY = [], LAZY_ON = !Q.get('nolazy') && (QUAL === 'bas' || QUAL === 'moyen'); let lazyMem = 0;
 let lazyAt = null;
-function updateLazy(cx, cz, R, RS) { // build at most 3 chunks per pass, nearest first; after a jump (spawn, door, taxi, flight) everything in view at once
-  let built = 0; const want = []; const jump = !lazyAt || Math.hypot(cx - lazyAt[0], cz - lazyAt[1]) > 60, near0 = 70; lazyAt = [cx, cz];
-  for (const L of LAZY) { const d = Math.hypot(L.sph.center.x - cx, L.sph.center.z - cz) - L.sph.radius, lim = L.small ? RS : R;
-    if (d < lim + 40) { if (!L.me) want.push([d, L]); else L.me.visible = d < lim; }
-    else if (L.me && d > lim + (MOBILE ? 120 : 700)) { scene.remove(L.me); L.me.geometry.dispose(); lazyMem -= L.n; L.me = null; } else if (L.me) L.me.visible = false; }
-  want.sort((a, b) => a[0] - b[0]);
-  for (const [d, L] of want) { if (built >= ((WORLD_READY || window.LIVELOD) ? (jump ? 1e9 : 3) : 1e9) && d > 0 && !(jump && d < near0)) break; if (jump && (WORLD_READY || window.LIVELOD) && d >= near0 && built >= 3) break; /* after a jump: what is next to the player at once, the rest progressively */ const g = mergeStatic(L.items); const me = new THREE.Mesh(g, L.mat); for (const it of L.items) if (it.hk && HIDDEN.has(it.hk)) zeroRange(me, it.vo, it.vc); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); me.visible = d < (L.small ? RS : R); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; built++; } }
+// ---- streamed city chunks: the vertex merge runs in a Web Worker (it froze the main thread 15-70 ms per chunk while driving);
+// the main thread only wraps the returned arrays and adds at most one new chunk per frame (spreads the GPU uploads);
+// chunks ahead of the player (direction x speed) are requested first, behind / far away ones are freed
+const MW = { w: null, ok: true, ids: new WeakMap(), n: 0, job: 0, cb: new Map(), busy: 0, addQ: [], vel: [0, 0], last: null };
+function mergeWorker() { if (MW.w || !MW.ok) return MW.w; try {
+  const src = `const G = new Map();
+onmessage = (e) => { const d = e.data; if (d.t === 'geo') { G.set(d.id, d); return; }
+  const items = d.items; let nv = 0, ni = 0; for (const it of items) { const g = G.get(it.g); nv += g.P.length / 3; ni += g.I ? g.I.length : g.P.length / 3; }
+  const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let vo = 0, io = 0, x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
+  for (const it of items) { const g = G.get(it.g), m = it.m, c = g.P.length / 3, a = m[0], b = m[4], cc = m[8], dd = m[1], ee = m[5], ff = m[9], gg = m[2], hh = m[6], ii = m[10];
+    const det = a * (ee * ii - ff * hh) - b * (dd * ii - ff * gg) + cc * (dd * hh - ee * gg) || 1, n00 = (ee * ii - ff * hh) / det, n01 = -(dd * ii - ff * gg) / det, n02 = (dd * hh - ee * gg) / det, n10 = -(b * ii - cc * hh) / det, n11 = (a * ii - cc * gg) / det, n12 = -(a * hh - b * gg) / det, n20 = (b * ff - cc * ee) / det, n21 = -(a * ff - cc * dd) / det, n22 = (a * ee - b * dd) / det;
+    for (let i = 0; i < c; i++) { const px = g.P[i * 3], py = g.P[i * 3 + 1], pz = g.P[i * 3 + 2], o = (vo + i) * 3;
+      const X = a * px + b * py + cc * pz + m[12], Y = dd * px + ee * py + ff * pz + m[13], Z = gg * px + hh * py + ii * pz + m[14]; P[o] = X; P[o + 1] = Y; P[o + 2] = Z;
+      if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; if (Z < z0) z0 = Z; if (Z > z1) z1 = Z;
+      if (g.N) { const nx = g.N[i * 3], ny = g.N[i * 3 + 1], nz = g.N[i * 3 + 2]; let X2 = n00 * nx + n01 * ny + n02 * nz, Y2 = n10 * nx + n11 * ny + n12 * nz, Z2 = n20 * nx + n21 * ny + n22 * nz; const l = Math.hypot(X2, Y2, Z2) || 1; N[o] = X2 / l; N[o + 1] = Y2 / l; N[o + 2] = Z2 / l; } else N[o + 1] = 1;
+      if (g.U) { U[(vo + i) * 2] = g.U[i * 2]; U[(vo + i) * 2 + 1] = g.U[i * 2 + 1]; } }
+    if (g.I) { for (let i = 0; i < g.I.length; i++) I[io + i] = g.I[i] + vo; io += g.I.length; } else { for (let i = 0; i < c; i++) I[io + i] = vo + i; io += c; }
+    vo += c; }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2; let r2 = 0; for (let i = 0; i < nv; i++) { const dx = P[i * 3] - cx, dy = P[i * 3 + 1] - cy, dz = P[i * 3 + 2] - cz, q = dx * dx + dy * dy + dz * dz; if (q > r2) r2 = q; }
+  postMessage({ job: d.job, P, N, U, I, box: [x0, y0, z0, x1, y1, z1], sph: [cx, cy, cz, Math.sqrt(r2)] }, [P.buffer, N.buffer, U.buffer, I.buffer]); };`;
+  MW.w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  MW.w.onmessage = (e) => { const f = MW.cb.get(e.data.job); MW.cb.delete(e.data.job); MW.busy--; if (f) f(e.data); };
+  MW.w.onerror = () => { MW.ok = false; MW.w = null; MW.busy = 0; for (const f of MW.cb.values()) f(null); MW.cb.clear(); };
+} catch (e) { MW.ok = false; MW.w = null; } return MW.w; }
+function mwGeoId(geo) { let id = MW.ids.get(geo); if (id !== undefined) return id; id = MW.n++; MW.ids.set(geo, id); const p = geo.attributes.position, n = geo.attributes.normal, u = geo.attributes.uv, c = p.count;
+  const P = new Float32Array(c * 3), N = n ? new Float32Array(c * 3) : null, U = u ? new Float32Array(c * 2) : null; for (let i = 0; i < c; i++) { P[i * 3] = p.getX(i); P[i * 3 + 1] = p.getY(i); P[i * 3 + 2] = p.getZ(i); if (N) { N[i * 3] = n.getX(i); N[i * 3 + 1] = n.getY(i); N[i * 3 + 2] = n.getZ(i); } if (U) { U[i * 2] = u.getX(i); U[i * 2 + 1] = u.getY(i); } }
+  const I = geo.index ? Uint32Array.from({ length: geo.index.count }, (_, i) => geo.index.getX(i)) : null; MW.w.postMessage({ t: 'geo', id, P, N, U, I }); return id; }
+function lazyMesh(L, g, R, RS, d) { const me = new THREE.Mesh(g, L.mat); for (const it of L.items) if (it.hk && HIDDEN.has(it.hk)) zeroRange(me, it.vo, it.vc); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); me.visible = d < (L.small ? RS : R); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; }
+function lazyAsync(L) { const w = mergeWorker(); if (!w) return false; L.pending = true; let vo = 0; const items = L.items.map(it => { const c = it.geo.attributes.position.count; it.vo = vo; it.vc = c; vo += c; return { g: mwGeoId(it.geo), m: Float32Array.from(it.m.elements) }; });
+  const job = ++MW.job; MW.busy++; MW.cb.set(job, (r) => { if (!r) { L.pending = false; return; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(r.P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(r.N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(r.U, 2)); g.setIndex(new THREE.BufferAttribute(r.I, 1));
+    g.boundingBox = new THREE.Box3(new THREE.Vector3(r.box[0], r.box[1], r.box[2]), new THREE.Vector3(r.box[3], r.box[4], r.box[5])); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(r.sph[0], r.sph[1], r.sph[2]), r.sph[3]); MW.addQ.push([L, g]); });
+  w.postMessage({ t: 'merge', job, items }); return true; }
+function lazyFlush() { if (!MW.addQ.length) return; const [L, g] = MW.addQ.shift(); L.pending = false; if (L.me) { g.dispose(); return; } const cx = camera.position.x, cz = camera.position.z, d = Math.hypot(L.sph.center.x - cx, L.sph.center.z - cz) - L.sph.radius, R = QS.view || 1e9, RS = QS.detail || 1e9; if (d > (L.small ? RS : R) + 900) { g.dispose(); return; } lazyMesh(L, g, R, RS, d); }
+function updateLazy(cx, cz, R, RS) { // nearest first, and first of all what lies ahead; after a jump (spawn, door, taxi, flight) what is next to the player at once
+  let built = 0; const want = []; const jump = !lazyAt || Math.hypot(cx - lazyAt[0], cz - lazyAt[1]) > 60, near0 = 70, now = performance.now();
+  if (lazyAt && !jump && MW.last) { const dt = Math.max(0.05, (now - MW.last) / 1000); MW.vel = [MW.vel[0] * 0.5 + (cx - lazyAt[0]) / dt * 0.5, MW.vel[1] * 0.5 + (cz - lazyAt[1]) / dt * 0.5]; } else if (jump) MW.vel = [0, 0]; MW.last = now; lazyAt = [cx, cz];
+  const look = Math.min(160, Math.hypot(MW.vel[0], MW.vel[1]) * 3), sp = Math.hypot(MW.vel[0], MW.vel[1]) || 1, ax = cx + MW.vel[0] / sp * look, az = cz + MW.vel[1] / sp * look, keep = MOBILE ? 120 : 700, budget = MOBILE ? 1.2e6 : 8e6;
+  for (const L of LAZY) { const d0 = Math.hypot(L.sph.center.x - cx, L.sph.center.z - cz) - L.sph.radius, da = look > 5 ? Math.hypot(L.sph.center.x - ax, L.sph.center.z - az) - L.sph.radius : d0, d = Math.min(d0, da), lim = L.small ? RS : R;
+    if (d < lim + 40) { if (!L.me && !L.pending) want.push([d0, d, L]); else if (L.me) L.me.visible = d0 < lim; }
+    else if (L.me && d0 > lim + keep && (lazyMem > budget * 0.5 || d0 > lim + keep * 3)) { scene.remove(L.me); L.me.geometry.dispose(); lazyMem -= L.n; L.me = null; } else if (L.me) L.me.visible = false; }
+  want.sort((a, b) => a[1] - b[1]);
+  const live = WORLD_READY || window.LIVELOD;
+  for (const [d0, , L] of want) {
+    if (!live || (jump && d0 < near0) || !MW.ok) { // loading screen, or right next to the player after a jump: built here at once (no hole in the street)
+      if (live && !jump && built >= 3) break; if (jump && live && d0 >= near0 && built >= 3) break; lazyMesh(L, mergeStatic(L.items), R, RS, d0); built++; continue; }
+    if (MW.busy >= 3) break; if (!lazyAsync(L)) { lazyMesh(L, mergeStatic(L.items), R, RS, d0); built++; } } }
 function mergeStatic(items) { // items: [{ geo, m }] -> one indexed geometry (position, normal, uv)
   let nv = 0, ni = 0; for (const it of items) { nv += it.geo.attributes.position.count; ni += it.geo.index ? it.geo.index.count : it.geo.attributes.position.count; }
   const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
@@ -636,6 +676,7 @@ function cityDetach(off) {
       if (x < 5100 && !o.userData.keepIn && !o.userData.room) { CITY_OFF.push(o); scene.remove(o); } } }
   else if (!off && CITY_OFF.length) { for (const o of CITY_OFF) scene.add(o); CITY_OFF.length = 0; } }
 function cullCity(dt) {
+  lazyFlush(); // one streamed chunk handed to the GPU per frame at most
   if (inside && player.pos.x < 5100) { inside = null; cullT = 0; } // left a building by another way than its door: back to the street (the city was left detached: the player stood in the void)
   cityDetach(!!inside && (!SHOT || !!Q.get('detach')));
   cullT -= dt; if (cullT > 0) return; cullT = 0.25;
@@ -2108,12 +2149,15 @@ async function initRouteTraffic() {
     RVEH.push({ o, r, s: (k + rnd() * 0.6) * r.len / r.n, v: 0, cruise: r.kind === 'hw' ? (truck ? rr(19, 23) : rr(25, 31)) : r.kind === 'ic' ? 26 : r.kind === 'road' ? rr(13, 17) : rr(8, 11), truck, uid: RVEH.length + 1 }); }
   console.log('ROUTE traffic routes=' + RROUTES.length + ' vehicles=' + RVEH.length + ' trucks=' + RVEH.filter(v => v.truck).length + ' tollLanes=' + RROUTES.filter(r => r.gates.length).length);
 }
+let RTF = 0;
 function updateRouteTraffic(dt) {
   if (!RVEH.length) return; const pc = player.inCar && player.inCar.obj, PX = player.pos.x, PZ = player.pos.z;
   const PCARS = parkedPlayerCars.filter(c => c.owned).map(c => c.obj.position).concat(pc && !parkedPlayerCars.some(c => c.obj === pc) ? [pc.position] : []);
   RVIC = RVEH.filter(v => v.r.kind === 'ic'); const byR = new Map(); for (const v of RVEH) { let l = byR.get(v.r); if (!l) byR.set(v.r, l = []); l.push(v); }
   for (const [r, l] of byR) { l.sort((a, b) => a.s - b.s); for (let i = 0; i < l.length; i++) l[i].lead = l[i + 1] || null; }
-  for (const v of RVEH) { const r = v.r; let target = v.cruise; v._wt = v.v < 0.3 && v.s >= 0 ? (v._wt || 0) + dt : 0; if (v._wt > 8 && !(v.free > 0)) { v.free = 2.5; v._wt = 0; FREEN.r++; } if (v.free > 0) v.free -= dt; // stuck 8 s by a crossing vehicle that waits too (deadlock): it moves off for 2.5 s
+  const DT0 = dt, FAR2 = (((QS.fog && QS.fog[1]) || 600) + 60) ** 2, CX = camera.position.x, CZ = camera.position.z; RTF = (RTF + 1) % 3; const RTOWN = RVEH.filter(o => o.r.kind === 'town');
+  for (const v of RVEH) { // vehicles beyond the fog: simulated one frame out of three with the accumulated time (same movement, a third of the work)
+    v._acc = (v._acc || 0) + DT0; const fx0 = v.o.position.x - CX, fz0 = v.o.position.z - CZ; if (v.r.kind !== 'ic' && fx0 * fx0 + fz0 * fz0 > FAR2 && (v.uid % 3) !== RTF) continue; const dt = Math.min(0.5, v._acc); v._acc = 0; const r = v.r; let target = v.cruise; v._wt = v.v < 0.3 && v.s >= 0 ? (v._wt || 0) + dt : 0; if (v._wt > 8 && !(v.free > 0)) { v.free = 2.5; v._wt = 0; FREEN.r++; } if (v.free > 0) v.free -= dt; // stuck 8 s by a crossing vehicle that waits too (deadlock): it moves off for 2.5 s
     if (v.lead) { const gap = v.lead.s - v.s; if (gap < 40) target = Math.min(target, Math.max(0, (gap - (v.truck ? 12 : 8)) * 0.9)); } // safety distance, progressive if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('// safety di' + ':' + target);
     for (const g of r.gates) { const d = g.s - v.s; if (g.gt.npcBy === v && (d < -5 || d > 40)) g.gt.npcBy = null; // through (or gone): the arm comes down behind it
       if (d > -6 && d < 30) { if (d > 0 && !g.gt.npcBy && !g.gt.paid) { if (d < 5.5) { v.wait = (v.wait || 0) + dt; target = 0; if (v.wait > 1.5) { g.gt.npcBy = v; v.wait = 0; } } else target = Math.min(target, Math.max(0, (d - 5) * 0.8)); } else if (g.gt.npcBy && g.gt.npcBy !== v && d > 0) target = Math.min(target, Math.max(0, (d - 5.5) * 0.8)); if (g.gt.npcBy === v && d < -5) g.gt.npcBy = null; } }
@@ -2124,7 +2168,7 @@ function updateRouteTraffic(dt) {
     if (r.kind === 'ic' || r.kind === 'hw' || r.kind === 'road') for (const o of (r.kind === 'ic' ? RVEH : RVIC)) { if (o === v || o.r === r || o.s < 0 || o.o.position.distanceToSquared(v.o.position) > 1700 || Math.abs(o.o.position.y - v.o.position.y) > 2.5) continue; const fx = Math.sin(h), fz = Math.cos(h), ox = o.o.position.x - x, oz = o.o.position.z - z, al = ox * fx + oz * fz, lat = Math.abs(ox * fz - oz * fx), dh = Math.abs(Math.atan2(Math.sin(h - o.o.rotation.y + Math.PI), Math.cos(h - o.o.rotation.y + Math.PI)));
       if (dh < 0.5) { if (al > 0 && al < 40 && lat < 2.6) target = Math.min(target, Math.max(0, (al - 8) * 0.9)); } /* same direction, ahead in my lane: keep the distance */
       else if (dh < 2.6 && !(v.free > 0) && Math.hypot(ox, oz) < 11 && al > -1 && v.uid > o.uid) target = 0; } /* oncoming traffic in the other lane is no conflict */ /* paths crossing / merging at an angle: the newer vehicle waits, the older one goes */ if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('/* paths cro' + ':' + target);
-    if (r.kind === 'town') for (const o of RVEH) { if (o === v || o.r === r || o.r.kind !== 'town') continue; const ox = o.o.position.x - x, oz = o.o.position.z - z; if (ox * ox + oz * oz > 260) continue; const fx = Math.sin(h), fz = Math.cos(h), al = ox * fx + oz * fz, lat = Math.abs(ox * fz - oz * fx); if (al > 0 && al < 14 && lat < 2.4 && !(v.uid < o.uid && al > 2.5) && !(v.free > 0 && o.r !== r)) target = Math.min(target, Math.max(0, (al - 6) * 1.1)); } // crossing streets: priority to the older car if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('// crossing ' + ':' + target);
+    if (r.kind === 'town') for (const o of RTOWN) { if (o === v || o.r === r) continue; const ox = o.o.position.x - x, oz = o.o.position.z - z; if (ox * ox + oz * oz > 260) continue; const fx = Math.sin(h), fz = Math.cos(h), al = ox * fx + oz * fz, lat = Math.abs(ox * fz - oz * fx); if (al > 0 && al < 14 && lat < 2.4 && !(v.uid < o.uid && al > 2.5) && !(v.free > 0 && o.r !== r)) target = Math.min(target, Math.max(0, (al - 6) * 1.1)); } // crossing streets: priority to the older car if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('// crossing ' + ':' + target);
     if (r.vm) { let i = 1; while (i < r.cum.length - 1 && r.cum[i] < v.s + 25) i++; let m = 99; for (let j = Math.max(0, i - 4); j <= i; j++) m = Math.min(m, r.vm[j]); target = Math.min(target * 0 + Math.min(target === v.cruise ? 99 : target, m), m); }
     if (v === window.DBGV) console.log('DBGV stages=' + (window.DBGS || []).join(' ') + ' target=' + target + ' v=' + v.v + ' s=' + v.s + ' lead=' + (v.lead ? (v.lead.s - v.s).toFixed(1) : '-') + ' r.len=' + r.len + ' n=' + RVEH.filter(o => o.r === r).length);
     v.v += (target - v.v) * Math.min(1, dt * (target < v.v ? 3 : 0.8)); v.s += v.v * dt;
@@ -3350,6 +3394,7 @@ async function preloadAll() { const st = (p, t) => { try { loadProgress(p, t); }
   st(92.5, 'Préparation des intérieurs'); try { const g = new THREE.Group(), seen = new Set(); for (const [n, P] of Object.entries(proto)) { if (!/^(I_|X2_|F_|FB_|K_)/.test(n) || !P.parts) continue; for (const pt of P.parts) { if (seen.has(pt.mat)) continue; seen.add(pt.mat); const m = new THREE.Mesh(pt.geo, pt.mat); m.frustumCulled = false; g.add(m); } } g.position.set(6000, -50, 600); scene.add(g); await (renderer.compileAsync ? renderer.compileAsync(g, camera, scene) : Promise.resolve(renderer.compile(g, camera))); scene.remove(g); } catch (e) {} // every interior material compiled now: no freeze at the first door
   st(93, 'Chargement des personnages'); await loadLateChars().catch(() => {});
   st(95, 'Chargement des aéroports'); await loadLateAirport().catch(() => {});
+  st(96.5, 'Préparation du streaming'); if (LAZY_ON && mergeWorker()) { let t0 = performance.now(), nv = 0; const seen = new Set(); for (const L of LAZY) for (const it of L.items) { if (seen.has(it.geo)) continue; seen.add(it.geo); mwGeoId(it.geo); nv += it.geo.attributes.position.count; if (performance.now() - t0 > 25) { await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); } } console.log('MWGEO ' + seen.size + ' geos ' + (nv / 1e6).toFixed(2) + 'M verts'); }
   st(97, 'Préparation de la ville'); { const p = player.pos; let n = 0; for (const L of LAZY) { if (L.me) continue; const d = Math.hypot(L.sph.center.x - p.x, L.sph.center.z - p.z) - L.sph.radius; if (d > (MOBILE ? 60 : (QS.view || 400) + 40)) continue; /* phones: only what is around the spawn (memory) */ const g = mergeStatic(L.items); const me = new THREE.Mesh(g, L.mat); for (const it of L.items) if (it.hk && HIDDEN.has(it.hk)) zeroRange(me, it.vo, it.vc); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; if (++n % 12 === 0) await new Promise(r => setTimeout(r, 0)); } lazyAt = [p.x, p.z]; }
   st(99, 'Préparation des effets'); try { await (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve(renderer.compile(scene, camera))); } catch (e) {} }
 function onWorldReady() { setTimeout(() => { try { addAdSites(); placeAdBoards(); placeWallAds(); logoNpcVans(); } catch (e) { console.warn('ads', e); } }, 2500); setTimeout(() => { const co = myCompany(); if (co && co.logo) applyLogo(co); }, 2000); // saved logo back on the billboards after a reload
