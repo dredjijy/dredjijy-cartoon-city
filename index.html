@@ -438,6 +438,11 @@ body.menu #ld{display:none!important}body.menu.loading #ld{display:block!importa
 small.ko{color:#c0392b!important;font-weight:800}
 #prodChip{position:fixed;left:14px;bottom:86px;z-index:30;background:rgba(29,39,64,.92);color:#fff;border-radius:14px;padding:8px 12px;min-width:190px;cursor:pointer;pointer-events:auto;box-shadow:0 6px 18px rgba(0,0,0,.25)}
 #prodChip b{font-size:13px}#prodChip small{opacity:.8;font-size:11px}#prodChip .bar{height:8px!important;margin:5px 0!important;background:rgba(255,255,255,.2)!important}#prodChip .bar{border-radius:6px;overflow:hidden}#prodChip .bar i{display:block;height:100%;background:linear-gradient(90deg,#34c25c,#1f9d45)}
+#mtoast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;z-index:9999;background:#1d2740;color:#fff;font-weight:800;padding:12px 20px;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.3);transition:opacity .2s,transform .2s;pointer-events:none;max-width:90vw;text-align:center}
+#mtoast.on{opacity:1;transform:translate(-50%,0)}
+#menuBusy{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:50;background:rgba(29,39,64,.85);color:#fff;font-weight:700;font-size:13px;padding:7px 14px;border-radius:20px;pointer-events:none}
+#start .btn.press,#start button.press{transform:scale(.95);filter:brightness(.92)}
+#start .btn{transition:transform .08s,filter .08s}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1d2740"><link rel="apple-touch-icon" href="ui/app192.png"><meta name="mobile-web-app-capable" content="yes">
 </head>
@@ -557,6 +562,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261206c" defer></script>
+<script src="city.js?v=20261209a" defer></script>
 </body>
 </html>

@@ -296,7 +296,7 @@ export const FACTORY_PRICE = { agro: 1500, scierie: 1500, construction: 3000, ch
 // Phase 4 — commerce, ventes et commandes (GDD §17.3, §17.8.1, §17.11, §15.3 réputation)
 // =====================================================================
 // Achats : matières premières au marché (stock numérique), produits des grandes entreprises PNJ
-export const BUY_MARKUP = 1.25, PNJ_MARKUP = 1.6;
+export const BUY_MARKUP = 1.25, PNJ_MARKUP = 1.25; // même majoration que les matières : un produit d'une autre usine acheté au PNJ laisse une marge positive à toutes les recettes
 const PNJ_FOR = { scierie: 'meubles_pnj', mobilier: 'meubles_pnj', construction: 'meubles_pnj', chimie: 'raffinerie', agro: 'raffinerie', metal: 'assemblage_auto', electronique: 'assemblage_auto', automobile: 'assemblage_auto' };
 export function buyOffers() {
   const r = Object.entries(RAW).map(([id, x]) => ({ id, n: x.n, p: Math.round(x.p * BUY_MARKUP * 100) / 100, from: 'Marché des matières premières' }));
@@ -312,15 +312,16 @@ export function buy(co, offer, n, pnjState) {
 }
 // Ventes : destinations prévues par le GDD, prix selon la destination ; les magasins ont une demande limitée par jour
 export const DEST = {
-  magasins: { n: 'Magasins de la ville', k: 1.0, daily: true },
-  usines: { n: 'Autres usines', k: 0.95 },
-  pnj: { n: 'Grandes entreprises PNJ', k: 0.85 },
+  magasins: { n: 'Magasins de la ville', k: 1.0, daily: 1 },
+  usines: { n: 'Autres usines', k: 0.95, daily: 2 },
+  pnj: { n: 'Grandes entreprises PNJ', k: 0.85, daily: 3 },
 };
-export const shopDemand = (id) => Math.max(2, Math.round(3000 / (itemPrice(id) || 1)));
+export const shopDemand = (id, dest = 'magasins') => Math.max(2, Math.round(3000 / (itemPrice(id) || 1))) * ((DEST[dest] && DEST[dest].daily) || 1); // chaque acheteur a sa demande par jour (les usines 2x, les grandes entreprises 3x les magasins)
+export const demandLeft = (co, id, dest, day) => { const q = co.sold && co.sold.day === day ? ((co.sold[dest] || (dest === 'magasins' ? co.sold.q : {}))[id] || 0) : 0; return Math.max(0, shopDemand(id, dest) - q); };
 export function sell(co, id, n, dest, day) {
   if ((co.stockProd[id] || 0) < n) return { ok: false, why: 'Stock insuffisant' };
   const D = DEST[dest]; if (!D) return { ok: false, why: 'Destination inconnue' };
-  if (D.daily) { co.sold = co.sold && co.sold.day === day ? co.sold : { day, q: {} }; const left = shopDemand(id) - (co.sold.q[id] || 0); if (left < n) return { ok: false, why: 'Les magasins n’achètent plus que ' + Math.max(0, left) + ' aujourd’hui' }; co.sold.q[id] = (co.sold.q[id] || 0) + n; }
+  { co.sold = co.sold && co.sold.day === day ? co.sold : { day, q: {} }; const T = dest === 'magasins' ? co.sold.q : (co.sold[dest] = co.sold[dest] || {}); const left = shopDemand(id, dest) - (T[id] || 0); if (left < n) return { ok: false, why: D.n + ' : n’achètent plus que ' + Math.max(0, left) + ' aujourd’hui' }; T[id] = (T[id] || 0) + n; }
   const gain = Math.round(salePrice(co, id) * D.k * n * 100) / 100; co.stockProd[id] -= n; if (!co.stockProd[id]) delete co.stockProd[id];
   co.cash += gain; co.revenue = (co.revenue || 0) + gain; return { ok: true, gain };
 }
@@ -424,6 +425,7 @@ export function tickDeliveries(co, dm, nowMin, trucks = 1) {
   for (const o of co.orders || []) {
     if (o.state !== 'acceptée' || !o.mode || o.mode === 'self') continue;
     let d = dm, sp = 1; if (o.mode === 'npc') { const e = drv[di++]; if (!e) { if (!o.waitDrv) ev.push({ type: 'nodriver', o }); o.waitDrv = 1; continue; } o.waitDrv = 0; sp = empSpeed(co, e); const up = gainXp(co, e, dm); if (up) ev.push({ type: 'levelup', e, lv: up }); d = dm * sp; } // un chauffeur et un camion par livraison ; le chauffeur accélère ou ralentit le trajet if (o.ext > 0) { const w = Math.min(o.ext, d); o.ext -= w; d -= w; if (o.ext <= 0) ev.push({ type: 'ext-accept', o }); }
+    if (o.mode === 'ext' && o.ext > 0) { const w = Math.min(o.ext, d); o.ext -= w; d -= w; if (o.ext <= 0) ev.push({ type: 'ext-accept', o }); if (d <= 0) continue; } // le transporteur extérieur met du temps à prendre la livraison
     let guard = 0;
     while (d > 0 && o.state === 'acceptée' && guard++ < 200) {
       if (!o.loaded) { const n = Math.min(o.cap, o.qty - o.delivered, co.stockProd[o.pid] || 0); if (n <= 0) { if (!o.waitStock) ev.push({ type: 'nostock', o }); o.waitStock = 1; break; } o.waitStock = 0; co.stockProd[o.pid] -= n; if (!co.stockProd[o.pid]) delete co.stockProd[o.pid]; o.loaded = n; o.t = o.trip; }
