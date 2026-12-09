@@ -210,7 +210,7 @@ async function loadExtras() {
   const mgr = new THREE.LoadingManager(); mgr.setURLModifier(u => /\.(png|jpg|tga)$/i.test(u) ? 'data:,' : u);
   const Lf = new FBXLoader(mgr);
   const get = async (f) => { try { return await Lf.loadAsync(BASE + 'x/' + f + '.fbx'); } catch (e) { console.warn('extra', f, e); return null; } };
-  for (const [f, sc] of [['Garage', 0.032], ['Gas_station', 0.03], ['Station', 0.02]]) {
+  for (const [f, sc] of [['Garage', 0.032]]) {
     const o = await get(f); if (!o) continue;
     const w = normalize(o, sc, 0, false); proto['X_' + f] = { parts: fbxToParts(w, 'x_buildings'), bb: new THREE.Box3().setFromObject(w) };
   }
@@ -1558,7 +1558,11 @@ function highway(pts, gaps = []) { WORLD_ROADS.push({ pts, closed: false, w: 32,
 function layHighway(h) { // dual carriageway from the pack only: Road_A_2L_1_1 (2 lanes each way, central strip), RoadMid median, RoadBarier_2 rails; Road_A_2L_1_3 tapers at the ends, Road_A_2L_1_4 at each exit
   const P = h.pts, gaps = h.gaps, [ax, az] = P[0], [bx, bz] = P[P.length - 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, rot = Math.atan2(ux, uz); put._raw = 1;
   const T0 = proto.Road_A_2L_1_3 ? 32 : 0, s0 = T0 ? T0 - 2 : 0, s1 = T0 ? L - T0 : L; // taper: narrow end on the junction (ring cross or town node), wide end on the motorway
-  if (T0) { put._sx = proto.HW_MOTORWAY ? 32 / 18 : 1; put('Road_A_2L_1_3', ax + ux * (s0 - 16), TILE_Y, az + uz * (s0 - 16), rot); put('Road_A_2L_1_3', ax + ux * (L - 16), TILE_Y, az + uz * (L - 16), rot + Math.PI); put._sx = 0; } // taper widened to the 24 m cross-section // narrow end (local -z) towards the junction
+  if (T0 && proto.HW_MOTORWAY && !proto.Road_A_2L_1_3W) { const P0 = proto.Road_A_2L_1_3, k = 32 / 18 - 1; // same pack piece, widened progressively: x scale 1 at the narrow end (z = -16), 32/18 at the wide end (z = +16)
+    proto.Road_A_2L_1_3W = { bb: P0.bb.clone(), parts: P0.parts.map(q => { const g = q.geo.clone(); g.applyMatrix4(q.mtx); const pa = g.attributes.position; for (let i = 0; i < pa.count; i++) pa.setX(i, pa.getX(i) * (1 + k * Math.min(1, Math.max(0, (pa.getZ(i) + 16) / 32)))); pa.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere(); return { ...q, geo: g, mtx: new THREE.Matrix4() }; }) };
+    proto.Road_A_2L_1_3W.bb.min.x *= 32 / 18; proto.Road_A_2L_1_3W.bb.max.x *= 32 / 18; }
+  const TPN = proto.Road_A_2L_1_3W ? 'Road_A_2L_1_3W' : 'Road_A_2L_1_3';
+  if (T0) { put._sx = 1; put(TPN, ax + ux * (s0 - 16), TILE_Y, az + uz * (s0 - 16), rot); put(TPN, ax + ux * (L - 16), TILE_Y, az + uz * (L - 16), rot + Math.PI); put._sx = 0; } // taper widened to the 24 m cross-section // narrow end (local -z) towards the junction
   const TJ = h.tj.sort((a, b) => a.s - b.s), busy = (s) => TJ.some(t => Math.abs(t.s - s) < 12);
   // service areas on this motorway: exit lane (Offramp + LaneSplitter) before the area, entry lane (the same pieces mirrored) after it, on the side of the area; the guard rail opens from the exit to the entry
   const OFFS = [], RAILOFF = []; if (IC.MR) for (const ic of h.ics || []) for (const q of [1, -1]) { const lsg = -q, rr2 = lsg > 0 ? rot : rot + Math.PI, S2 = (t) => ic.s + q * t; // side q: traffic along q·û, exit upstream (t < 0)
@@ -1957,11 +1961,12 @@ function buildWorld() {
     for (const w of [W0 + 8, W0 + 16, W0 + 24]) { park(4, w, sv); park(36, w, [-sv[0], -sv[1]]); }
     for (const t of [12, 20, 28]) park(t, W0 + 32, dv);
     const wc = W0 + 32; { const [x, z] = P_(4, wc); junctionPiece(x, z, [ang([-sv[0], -sv[1]]), ang(dv)], MR_Y, 'MR'); } { const [x, z] = P_(36, wc); junctionPiece(x, z, [ang([-dv[0], -dv[1]]), ang([-sv[0], -sv[1]])], MR_Y, 'MR'); }
-    groundSign('⛽ ' + A.n, '#f9a825', ...P_(-44, W0 + 7), ang([-dv[0], -dv[1]]), 0.06);
-    if (proto.X_Gas_station) { const o = makeObject('X_Gas_station'), [sx, sz] = P_(-15, W0 + 16); o.position.set(sx, RT - 0.06, sz); o.rotation.y = ang([-sv[0], -sv[1]]); scene.add(o); propCols.push([sx - 5, sz - 5, sx + 5, sz + 5]); }
-    for (const t of [-20, -10]) { const [px, pz] = P_(t, W0 + 2); const p = new THREE.Vector3(px, SW, pz); p.hw = A.n; const r = stopRing(0xf9a825); r.position.copy(p); pumpSpots.push(p); } // on the outer lane, beside the pumps
+    groundSign('⛽ ' + A.n, '#f9a825', ...P_(-48, W0 + 7), ang([-dv[0], -dv[1]]), 0.06);
+    if (proto.GS_Pump_Modern_Double) { const [gx, gz] = P_(-25, W0 + 24), g = buildGasStation(gx, gz, ang([-sv[0], -sv[1]]), RT - 0.06); // same station as in town, forecourt open on the service road
+      for (const [px, pz] of g.pumps) { const p = new THREE.Vector3(px, SW, pz); p.hw = A.n; const r = stopRing(0xf9a825); r.position.copy(p); pumpSpots.push(p); }
+      registerDoor(g.door[0], g.door[1], g.out[0], g.out[1]); const dd = doors[doors.length - 1]; dd.service = 'station'; dd.type = 'service'; }
     put._raw = 1;
-    for (const [t, w, n] of [[-30, W0 + 30, 'PK_Tree3'], [-38, W0 + 20, 'PK_Tree4'], [20, W0 + 42, 'PK_Tree3'], [44, W0 + 30, 'PK_Tree4'], [20, W0 + 20, 'PK_Tree4'], [-2, W0 + 10, 'PK_WasteBin1'], [44, W0 + 8, 'PK_WasteBin1'], [-2, W0 + 26, 'PK_ParkingMachine1']]) { if (!proto[n]) continue; const [tx, tz] = P_(t, w); put(n, tx, 0.0001 + RT - 0.06, tz, ang([-sv[0], -sv[1]])); propCols.push([tx - 0.7, tz - 0.7, tx + 0.7, tz + 0.7]); }
+    for (const [t, w, n] of [[-48, W0 + 30, 'PK_Tree3'], [-48, W0 + 18, 'PK_Tree4'], [20, W0 + 42, 'PK_Tree3'], [44, W0 + 30, 'PK_Tree4'], [20, W0 + 20, 'PK_Tree4'], [-2, W0 + 10, 'PK_WasteBin1'], [44, W0 + 8, 'PK_WasteBin1'], [-2, W0 + 26, 'PK_ParkingMachine1']]) { if (!proto[n]) continue; const [tx, tz] = P_(t, w); put(n, tx, 0.0001 + RT - 0.06, tz, ang([-sv[0], -sv[1]])); propCols.push([tx - 0.7, tz - 0.7, tx + 0.7, tz + 0.7]); }
     put._raw = 0;
   }
   // outer road linking neighbouring cities (through the villages): few long straight sections, it only meets the cities
@@ -2626,6 +2631,7 @@ const parkedPlayerCars = [];
 
 // ---- colliders (spatial hash)
 const CG = 16, cgrid = new Map();
+const addColW = (...a) => addCol(...a);
 function addCol(x0, z0, x1, z1, h = 0) {
   const c = { x0, z0, x1, z1, h };
   for (let gx = Math.floor(x0 / CG); gx <= Math.floor(x1 / CG); gx++)
@@ -3109,7 +3115,7 @@ const JB = {
   taxi: { label: '🚕 Agence de taxis', model: 'Building_24_A', color: '#f9a825', job: 'taxi', veh: ['C_Taxi', 'Taxi', 'C_Taxi', 'Taxi_2'] },
   delivery: { label: '🚚 Dépôt de livraison', model: 'Building_Factory_3_A', color: '#6d4c41', job: 'livreur', veh: ['C_Pizza_Time', 'C_X_van', 'Van_3', 'PostCar_4'] },
   warehouse: { label: '📦 Entrepôt logistique', model: 'Building_Factory_1_A', color: '#5d4037', sell: true },
-  gas: { label: '⛽ Station-service', model: 'X_Gas_station', color: '#f9a825', gas: true },
+  gas: { label: '⛽ Station-service', model: null, color: '#f9a825', gas: true },
   garage: { label: '🔧 Garage & atelier', model: 'X_Garage', color: '#455a64', garage: true },
 };
 const jobSpots = [];
@@ -3210,8 +3216,11 @@ async function loadAirportPack() {
   } catch (e) { console.warn('airport pack', e); }
 }
 // ---- modular gas station (kit on its 4 m grid); the shop door keeps the existing interior
-function buildGasStation(cx, cz) {
-  const G = (n, x, z, r = 0, y = SW) => { if (proto['GS_' + n]) put('GS_' + n, x, y, z, r); };
+function buildGasStation(cx, cz, rot = 0, y0 = SW) { // the one gas-station model of the game (city blocks, village exits, motorway service areas); rot turns the whole lot about (cx, cz), y0 = ground level
+  const c0 = Math.cos(rot), s0 = Math.sin(rot), T = (x, z) => [cx + (x - cx) * c0 + (z - cz) * s0, cz - (x - cx) * s0 + (z - cz) * c0];
+  const G = (n, x, z, r = 0, y = SW) => { if (proto['GS_' + n]) { const [wx, wz] = T(x, z); put('GS_' + n, wx, y - SW + y0, wz, r + rot); } };
+  const box = (x0, z0, x1, z1) => { const a = T(x0, z0), b = T(x1, z1); return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; };
+  const addCol = (x0, z0, x1, z1, h) => addColW(...box(x0, z0, x1, z1), h), PL = (nm, x0, z0, x1, z1) => { const [a, b, c, d] = box(x0, z0, x1, z1); placed.push({ nm, x0: a, z0: b, x1: c, z1: d }); };
   // forecourt slabs under the canopy
   for (let x = -18; x <= 18; x += 4) for (const z of [1, 5, 9, 13, 17]) G('Apron_Concrete_Slab_4m', cx + x, cz + z, 0, SW + 0.17);
   // canopy 4 x 2 cells centred on the pumps
@@ -3236,14 +3245,14 @@ function buildGasStation(cx, cz) {
     const z = sz + 1 + i * 2; G('Store24_Wall_Plain', sx, z, -Math.PI / 2); G(i === 2 ? 'Store24_Wall_Window_Big' : 'Store24_Wall_Plain', sx + W, z, Math.PI / 2);
   }
   for (const [x, z] of [[0, 0], [W, 0], [0, D], [W, D]]) G('Store24_Wall_Corner', sx + x, sz + z);
-  placed.push({ nm: 'GS_store', x0: sx, z0: sz, x1: sx + W, z1: sz + D }); addCol(sx, sz, sx + W, sz + D, 4.1);
+  PL('GS_store', sx, sz, sx + W, sz + D); addCol(sx, sz, sx + W, sz + D, 4.1);
   G('Neon_Clock_Moon_Open', sx + 5.6, sz + D + 0.25, 0, SW + 3.1); G('Neon_Drop_Large', sx + 1.2, sz + D + 0.25, 0, SW + 3.1);
   G('Fire_Extinguisher_Post', sx + W + 0.8, sz + D + 0.8); G('Crash_Bollard_Yellow', sx + 1, sz + D + 1.4); G('Crash_Bollard_Yellow', sx + 7, sz + D + 1.4);
   // pylon at the street corner, car wash tunnel and lube bay at the back of the lot
   G('Pylon_Tall_Modern', cx - 17, cz + 17, 0); addCol(cx - 18, cz + 16.6, cx - 16, cz + 17.4, 7);
-  G('Wash_Tunnel_Entry', cx - 14, cz - 16, 0); G('Wash_Tunnel_Mid_4m', cx - 14, cz - 12, 0); placed.push({ nm: 'GS_wash', x0: cx - 16.2, z0: cz - 18, x1: cx - 11.8, z1: cz - 10 }); addCol(cx - 16.2, cz - 18, cx - 15.8, cz - 10, 4); addCol(cx - 12.2, cz - 18, cx - 11.8, cz - 10, 4);
+  G('Wash_Tunnel_Entry', cx - 14, cz - 16, 0); G('Wash_Tunnel_Mid_4m', cx - 14, cz - 12, 0); PL('GS_wash', cx - 16.2, cz - 18, cx - 11.8, cz - 10); addCol(cx - 16.2, cz - 18, cx - 15.8, cz - 10, 4); addCol(cx - 12.2, cz - 18, cx - 11.8, cz - 10, 4);
   for (const x of [-6, -2]) G('Bay_Wall_Module', cx + x, cz - 19, 0); addCol(cx - 8, cz - 19.3, cx, cz - 18.7, 5);
-  return { door: [sx + 3, sz + D + 0.9] };
+  return { door: T(sx + 3, sz + D + 0.9), out: [s0, c0], pumps: [-4.5, 4.5].map(px => T(cx + px, cz + 7)) };
 }
 // ================================================================ MAIN MENU: title → account → sex & name → body → style & colours → play
 // the menu is shown at once; the city keeps loading behind it (progress bar at the bottom)
@@ -3567,7 +3576,7 @@ function blockJob(cx, cz, bi, bj, kind) {
     for (const p of pumps) { const r = stopRing(0xf9a825); r.position.copy(p); pumpSpots.push(p); }
     for (let k = 0; k < 2; k++) stationVisitors.push({ cx, cz, pump: pumps[k], t: k * 14, car: null });
     if (KIT) { const g = buildGasStation(cx, cz); registerDoor(g.door[0], g.door[1], 0, 1); const dd = doors[doors.length - 1]; dd.service = 'station'; dd.type = 'service'; }
-    else if (proto.X_Station) { putAt('X_Station', cx + 9, cz - 20, SW, 0); const f = footprint('X_Station', 0); placed.push({ nm: 'X_Station', x0: cx + 9, z0: cz - 20, x1: cx + 9 + f.maxx - f.minx, z1: cz - 20 + f.maxz - f.minz }); registerDoor(cx + 9 + (f.maxx - f.minx) / 2, cz - 20 + (f.maxz - f.minz) + 0.7, 0, 1); const d = doors[doors.length - 1]; d.service = 'station'; d.type = 'service'; } return; }
+    return; }
   if (kind === 'garage') {
     const bays = [];
     for (let x = -16; x <= 16; x += 8) for (const [z, r] of [[4, Math.PI], [12, 0]]) {
@@ -3580,7 +3589,7 @@ function blockJob(cx, cz, bi, bj, kind) {
     // workshop props of the user's 'Other' pack: tyre stacks, wrench sign, jerrycans, spare tyres
     { const TW = Object.keys(proto).filter(n => /^TireWall_/.test(n)), FW = Object.keys(proto).filter(n => /^FlatWrenchSign_2_/.test(n));
       if (TW.length) { put(TW[0], cx - 19, SW, cz + 17, 0); put(TW[TW.length - 1], cx - 19, SW, cz + 9, 0); }
-      if (FW.length) put(FW[(cx | 0) % FW.length], cx - 21.5, SW, cz + 2, 0); for (let k = 0; k < 4; k++) { if (proto.Tire) put('Tire', cx - 17 + rr(-0.6, 0.6), SW + k * 0.27, cz + 19.5, rr(0, 6)); if (proto.Carnister && k < 3) put('Carnister', cx + 12 + k * 0.5, SW, cz + 18.6, 0); } }
+      if (FW.length) put(FW[(((cx | 0) % FW.length) + FW.length) % FW.length], cx - 21.5, SW, cz + 2, 0); for (let k = 0; k < 4; k++) { if (proto.Tire) put('Tire', cx - 17 + rr(-0.6, 0.6), SW + k * 0.27, cz + 19.5, rr(0, 6)); if (proto.Carnister && k < 3) put('Carnister', cx + 12 + k * 0.5, SW, cz + 18.6, 0); } }
     put('ForkLift', cx + 14, SW, cz + 14, 1); for (const [n, dx] of [['T_anvil', 9], ['T_bucket_metal', 10], ['T_grindstone', 11.5]]) if (proto[n]) put(n, cx + dx, SW, cz + 17.5, 0, 1.6); for (let k = 0; k < 6; k++) { const n = pickP(/^K_(Parts|Fuel)/); if (n) put(n, cx + rr(8, 18), SW, cz + rr(10, 18), rr(0, 6), 1.4); } }
   // interaction spot in front of the main door
   const pos = new THREE.Vector3(cx + 8, SW, Math.min(fz1 - 1.5, z0 + d + 2));
@@ -4235,7 +4244,7 @@ const MENU_EMO = { '💰': 'coin', '💵': 'cash', '📦': 'box', '🛒': 'cart'
 function openMenu(title, rows, sub = '') {
   UI.open = true; keys.clear(); if (document.pointerLockElement) document.exitPointerLock();
   const m = document.getElementById('menu'); const sc = m.querySelector('.ml') ? m.querySelector('.ml').scrollTop : 0, same = m._title === title; m._title = title;
-  m.style.display = 'flex'; m.innerHTML = '';
+  m.style.display = 'flex'; m.innerHTML = ''; m.classList.remove('wide');
   const h = document.createElement('div'); h.className = 'mh'; const ik = iconFor(title);
   h.innerHTML = (ik ? '<img class="mhi" src="' + uicon(ik) + '">' : '') + '<div class="mht"><b></b><small></small></div><div class="wal"><span><img src="' + uicon('cash') + '">' + M.money.toLocaleString('fr-FR') + ' $</span><span><img src="' + uicon('card') + '">' + L.bank.toLocaleString('fr-FR') + ' $</span></div>';
   h.querySelector('b').textContent = title.replace(/^\p{Extended_Pictographic}️?\s*/u, ''); h.querySelector('small').textContent = sub; m.append(h);
@@ -4254,7 +4263,7 @@ function openMenu(title, rows, sub = '') {
   m.append(list); if (same) list.scrollTop = sc;
   const c = document.createElement('button'); c.className = 'mc'; c.textContent = 'Fermer (Échap)'; c.onclick = closeMenu; m.append(c);
 }
-function closeMenu() { UI.open = false; const m = document.getElementById('menu'); m.style.display = 'none'; m._refresh = null; }
+function closeMenu() { UI.open = false; const m = document.getElementById('menu'); m.style.display = 'none'; m._refresh = null; m.classList.remove('wide'); }
 function menu(fn) { const m = document.getElementById('menu'); m._refresh = fn; fn(); }
 addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && document.getElementById('inv')) { closeInv(); return; }
@@ -7754,8 +7763,10 @@ function vehSpecs(n, cat) {
     seats: B[7], trunk: Math.round(B[8] * (0.85 + 0.3 * r2)), noFuel: !B[5], hide: t === 'rem', business: cat === 'truck' || cat === 'construction' || cat === 'emergency' };
 }
 async function loadVFix() { if (Object.keys(VFIX).length) return VFIX; try { VFIX = await (await fetch(BASE + 'vmp/fix.json?' + ASSET_V)).json(); } catch (e) { VFIX = {}; } return VFIX; }
+// pack models taken out of the game after the vehicle audit: Truck_002 (stray geometry 2.5 m beside the bus: body off its wheels), Construction_003 (no wheel at all); kept in the atlas order, never sold nor driven
+const VMP_OFF = new Set(['Truck_002', 'Construction_003']);
 async function loadVCat() {
-  try { const [info] = await Promise.all([fetch(BASE + 'vmp/info.json').then(r => r.json()), loadVFix()]); VCAT = info.map(i => ({ n: i.n, cat: i.cat, ...vehSpecs(i.n, i.cat) })); } catch (e) { VCAT = []; }
+  try { const [info] = await Promise.all([fetch(BASE + 'vmp/info.json').then(r => r.json()), loadVFix()]); VCAT = info.map(i => ({ n: i.n, cat: i.cat, ...vehSpecs(i.n, i.cat) })); for (const v of VCAT) if (VMP_OFF.has(v.n)) v.hide = true; } catch (e) { VCAT = []; }
 }
 const vLoading = {}, VMP_SCALE = 0.82, VMP_CACHE = 'cc-sw-v5'; // same cache as sw.js (keep the names equal): the models are stored once on the device
 // every pack model is downloaded once at the first launch and kept in the browser cache storage: buying or meeting a vehicle never waits for the network
@@ -7768,6 +7779,13 @@ async function vmpPrefetchAll(onp) { if (!VCAT.length) await loadVCat(); const n
       try { if (c) { if (await c.match(url)) VMP_PRE.hit++; else { const r = await fetch(url); if (r.ok) { await c.put(url, r); VMP_PRE.got++; } else VMP_PRE.fail++; } } else { await fetch(url).then(r => r.arrayBuffer()); VMP_PRE.got++; } } catch (e) { VMP_PRE.fail++; }
       done++; onp && onp(done, names.length); } };
   await Promise.all(Array.from({ length: 6 }, one)); return done; }
+// pack wheel nodes (…_Wheel_…) of a vehicle model, and the angle of a wheel to the travel axis seen from above (principal axis of its vertices)
+function vWheelRoot(o, top) { for (let q = o; q && q !== top; q = q.parent) if (/wheel/i.test(q.name)) return q; return null; }
+function vWheelGroups(root, top) { const G = new Map(); root.traverse(o => { if (!o.isMesh) return; const r = vWheelRoot(o, top); if (!r) return; if (!G.has(r)) G.set(r, []); G.get(r).push({ o }); }); return [...G.values()]; }
+function vSteer(L) { const v = new THREE.Vector3(), pts = []; for (const { o } of L) { const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i += Math.max(1, Math.floor(P.count / 600))) pts.push(v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld).clone()); }
+  if (!pts.length) return null; const c = new THREE.Box3().setFromPoints(pts).getCenter(new THREE.Vector3()); let sxx = 0, szz = 0, sxz = 0; for (const p of pts) { const dx = p.x - c.x, dz = p.z - c.z; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
+  const tr = sxx + szz, det = sxx * szz - sxz * sxz, l1 = tr / 2 + Math.sqrt(Math.max(0, tr * tr / 4 - det)), l2 = tr - l1, phi = 0.5 * Math.atan2(2 * sxz, sxx - szz);
+  let th = Math.atan2(Math.cos(phi), Math.sin(phi)); if (th > Math.PI / 2) th -= Math.PI; if (th < -Math.PI / 2) th += Math.PI; return { c, th, ok: l1 > 1.5 * Math.max(1e-9, l2) }; }
 function loadVeh(n) {
   if (proto['V_' + n]) return Promise.resolve();
   return vLoading[n] = vLoading[n] || Promise.all([vmpBuf(n), loadVFix()]).then(([buf]) => new GLTFLoader().parseAsync(buf, BASE + 'vmp/')).then(g => {
@@ -7780,36 +7798,70 @@ function loadVeh(n) {
     // body modelled at an angle in the file: turned straight using its axles
     const wrap = new THREE.Group(); wrap.add(root); root.rotation.y = (F.yaw || 0) * Math.PI / 180; root.updateMatrixWorld(true);
     let bb = new THREE.Box3().setFromObject(root); const s = bb.getSize(new THREE.Vector3()); if (s.x > s.z) root.rotation.y += Math.PI / 2;
-    wrap.scale.setScalar(VMP_SCALE); wrap.updateMatrixWorld(true); // one scale for the whole pack (real proportions, matched to the city cars)
-    bb = new THREE.Box3().setFromObject(wrap); const c = bb.getCenter(new THREE.Vector3()); root.position.set(-c.x / VMP_SCALE, (-bb.min.y - 0.24) / VMP_SCALE, -c.z / VMP_SCALE); wrap.updateMatrixWorld(true);
-    const parts = []; wrap.traverse(o => { if (!o.isMesh) return; const mats = Array.isArray(o.material) ? o.material : [o.material]; parts.push({ geo: o.geometry, mat: mats[0], mtx: o.matrixWorld.clone(), wheel: /wheel/i.test(o.name) || /wheel/i.test(o.parent && o.parent.name || '') }); });
-    proto['V_' + n] = { parts: mergeParts(parts), bb: new THREE.Box3().setFromObject(wrap) };
+    { root.updateMatrixWorld(true); const A = vWheelGroups(root, wrap).map(L => vSteer(L)).filter(x => x && x.ok).map(x => x.th); // body modelled slightly turned: all its wheels share the same angle -> the whole model is turned back
+      if (A.length >= 4 && Math.max(...A) - Math.min(...A) < 0.017) { const mA = A.reduce((a, b) => a + b, 0) / A.length; if (Math.abs(mA) > 0.026 && Math.abs(mA) < 0.8) root.rotation.y -= mA; } }
+    root.updateMatrixWorld(true); bb = new THREE.Box3().setFromObject(root); const s2 = bb.getSize(new THREE.Vector3()), L0 = Math.max(s2.x, s2.z) * VMP_SCALE, W0 = Math.min(s2.x, s2.z) * VMP_SCALE, cat = (VCAT.find(q => q.n === n) || {}).cat;
+    const k = (cat === 'car' || cat === 'race') && L0 < 3.6 ? Math.max(1, Math.min(3.9 / L0, 2.05 / W0)) : 1, SC = VMP_SCALE * (k < 1.05 ? 1 : k); // a few cars of the pack are modelled far smaller than the others: brought up to a car size
+    wrap.scale.setScalar(SC); wrap.updateMatrixWorld(true); // one scale for the whole pack (real proportions, matched to the city cars)
+    bb = new THREE.Box3().setFromObject(wrap); const c = bb.getCenter(new THREE.Vector3()); root.position.set(-c.x / SC, (-bb.min.y - 0.24) / SC, -c.z / SC); wrap.updateMatrixWorld(true);
+    // wheels = the pack's own wheel nodes (…_Wheel_1L, …_Wheel_2R…): each one gets its pivot at its centre; a wheel modelled steered (turned about the vertical) is turned back straight, so it rolls in the travel direction
+    const wroot = (o) => vWheelRoot(o, wrap);
+    const parts = [], WG = new Map(); wrap.traverse(o => { if (!o.isMesh) return; const mats = Array.isArray(o.material) ? o.material : [o.material], r = wroot(o);
+      if (r) { if (!WG.has(r)) WG.set(r, []); WG.get(r).push({ o, mat: mats[0] }); } else parts.push({ geo: o.geometry, mat: mats[0], mtx: o.matrixWorld.clone(), wheel: false }); });
+    const wheelInfo = [], v = new THREE.Vector3();
+    for (const [r, L] of WG) { const S = vSteer(L); if (!S) continue; const c = S.c, steer = S.ok && Math.abs(S.th) > 0.026 && Math.abs(S.th) < 0.8 ? S.th : 0;
+      const C = new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(new THREE.Matrix4().makeRotationY(-steer)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+      const wid = wheelInfo.length, wb = new THREE.Box3();
+      for (const { o, mat } of L) { const g = o.geometry.clone(); g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(C, o.matrixWorld)); g.computeBoundingBox(); wb.union(g.boundingBox); parts.push({ geo: g, mat, mtx: new THREE.Matrix4(), wheel: true, wid }); }
+      const ws = wb.getSize(new THREE.Vector3()); wheelInfo.push({ c: wb.getCenter(new THREE.Vector3()), r: ws.y / 2, n: L.length, steer: +(steer * 180 / Math.PI).toFixed(1), size: [+ws.x.toFixed(2), +ws.y.toFixed(2), +ws.z.toFixed(2)], node: r.name }); }
+    proto['V_' + n] = { parts: mergeParts(parts), bb: new THREE.Box3().setFromObject(wrap), k: +(SC / VMP_SCALE).toFixed(2), yaw: +(root.rotation.y * 180 / Math.PI).toFixed(1) }; if (wheelInfo.length) { proto['V_' + n].wheelInfo = wheelInfo; proto['V_' + n].wcut = true; }
   }).catch(e => console.warn('vmp', n, e));
 }
-const DSTATE = { cat: 'car', page: 0, sel: null };
 // catalogue pictures: one atlas of all the pack vehicles (dist/vthumbs.webp, 20 per row, in the order of vmp/info.json), downloaded with the game: browsing the catalogue loads no 3D model
 const VT_COLS = 20; let VT_IMG = null;
-function vThumbImg(v) { const i = VCAT.indexOf(v), rows = Math.ceil(VCAT.length / VT_COLS), cx = i % VT_COLS, cy = Math.floor(i / VT_COLS); return '<div class="vth" style="width:100%;height:110px;border-radius:10px;background:#dfeaf5 url(' + BASE + 'vthumbs.webp?' + ASSET_V + ') ' + (cx / (VT_COLS - 1) * 100).toFixed(3) + '% ' + (cy / Math.max(1, rows - 1) * 100).toFixed(3) + '% / ' + VT_COLS * 100 + '% auto no-repeat;background-size:' + VT_COLS * 100 + '% ' + rows * 100 + '%"></div>'; }
+function vThumbImg(v) { const i = VCAT.indexOf(v), rows = Math.ceil(VCAT.length / VT_COLS), cx = i % VT_COLS, cy = Math.floor(i / VT_COLS); return '<div class="vth" style="width:100%;height:110px;border-radius:10px;background:#dfeaf5 url(' + BASE + 'vthumbs.webp?' + ASSET_V + '-w2) ' + (cx / (VT_COLS - 1) * 100).toFixed(3) + '% ' + (cy / Math.max(1, rows - 1) * 100).toFixed(3) + '% / ' + VT_COLS * 100 + '% auto no-repeat;background-size:' + VT_COLS * 100 + '% ' + rows * 100 + '%"></div>'; }
+const DSTATE = { cat: 'car', page: 0, sel: null, type: '', sort: 'prix', energy: '' };
+// sort keys of the catalogue; running cost: fuel and charge are both billed 0,40 $ per litre / kWh at the pump
+const vCost = (v) => v.noFuel ? 0 : +(v.cons * 0.4).toFixed(1);
+const DSORT = { prix: ['Moins cher', (a, b) => a.price - b.price], prixd: ['Plus cher', (a, b) => b.price - a.price], conso: ['Consomme le moins', (a, b) => vCost(a) - vCost(b) || a.price - b.price],
+  places: ['Plus de places', (a, b) => b.seats - a.seats || a.price - b.price], coffre: ['Plus grand coffre', (a, b) => b.trunk - a.trunk || a.price - b.price], puissance: ['Plus puissant', (a, b) => b.power - a.power || a.price - b.price] };
+const fmt$ = (n) => Math.round(n).toLocaleString('fr-FR') + ' $';
+// four spec tiles of a vehicle (catalogue card and management screen); hl = the tile matching the current sort
+function vSpecTiles(v, hl) { const t = (k, ic, val, sub) => '<div class="vs' + (hl === k ? ' hl' : '') + '"><i>' + ic + '</i><b>' + val + '</b><small>' + sub + '</small></div>';
+  return '<div class="vspecs">' + (v.noFuel ? t('conso', '🚲', '0 $', 'sans moteur') : t('conso', v.electric ? '🔋' : '⛽', v.cons.toLocaleString('fr-FR') + (v.electric ? ' kWh' : ' L') + '/100', '≈ ' + vCost(v).toLocaleString('fr-FR') + ' $ / 100 km'))
+    + t('places', '💺', v.seats, v.seats > 1 ? 'places' : 'place') + t('coffre', '🧳', v.trunk.toLocaleString('fr-FR') + ' L', 'coffre') + t('puissance', '⚡', v.noFuel ? '—' : v.power + ' ch', v.noFuel ? 'à pédales' : (v.electric ? 'batterie ' : 'réservoir ') + v.tank + (v.electric ? ' kWh' : ' L')) + '</div>'; }
+function chipRow(parent, label, items, cur, onPick) { const r = document.createElement('div'); r.className = 'dchips'; if (label) { const l = document.createElement('span'); l.textContent = label; r.append(l); }
+  for (const [k, lab] of items) { const b = document.createElement('button'); b.textContent = lab; if (k === cur) b.className = 'on'; b.onclick = () => onPick(k); r.append(b); } parent.append(r); return r; }
 async function dealerUI2(d) {
   UI.open = true; keys.clear(); if (document.pointerLockElement) document.exitPointerLock();
-  const m = document.getElementById('menu'); m.style.display = 'flex'; m.innerHTML = ''; m._refresh = null;
-  const h = document.createElement('div'); h.className = 'mh'; h.innerHTML = '<b>🚗 Concession — catalogue · ' + CITY_NAME[cityKeyAt(d.x, d.z)] + ' (★ = exclusivité de la ville)</b><span>💵 ' + M.money + ' $ · 🏦 ' + L.bank + ' $</span>'; m.append(h);
-  const tabs = document.createElement('div'); tabs.className = 'dtabs'; m.append(tabs);
-  for (const [k, lab] of Object.entries(VCATN)) { const b = document.createElement('button'); b.textContent = lab; b.className = DSTATE.cat === k ? 'on' : ''; b.onclick = () => { DSTATE.cat = k; DSTATE.page = 0; dealerUI2(d); }; tabs.append(b); }
-  if (!L.permis) { const p = document.createElement('p'); p.textContent = '⚠️ Il te faut le permis de conduire (mairie) pour acheter.'; m.append(p); }
-  const list = VCAT.filter(v => v.cat === DSTATE.cat && !v.hide && soldHere(v.n, d.x, d.z)), PER = 8, pages = Math.max(1, Math.ceil(list.length / PER)), page = list.slice(DSTATE.page * PER, DSTATE.page * PER + PER);
+  const m = document.getElementById('menu'); m.style.display = 'flex'; m.innerHTML = ''; m._refresh = null; m.classList.add('wide');
+  const h = document.createElement('div'); h.className = 'mh'; h.innerHTML = '<b></b><span class="dwal"><em>💵 ' + fmt$(M.money) + '</em><em>🏦 ' + fmt$(L.bank) + '</em></span>'; h.querySelector('b').textContent = '🚗 Concession · ' + CITY_NAME[cityKeyAt(d.x, d.z)]; m.append(h);
+  const bar = document.createElement('div'); bar.className = 'dbar'; m.append(bar);
+  const tabs = document.createElement('div'); tabs.className = 'dtabs'; bar.append(tabs);
+  const base = (cat) => VCAT.filter(v => v.cat === cat && !v.hide && soldHere(v.n, d.x, d.z));
+  for (const [k, lab] of Object.entries(VCATN)) { const n = base(k).length; if (!n) continue; const b = document.createElement('button'); b.innerHTML = '<span></span> <small>' + n + '</small>'; b.firstChild.textContent = lab; b.className = DSTATE.cat === k ? 'on' : ''; b.onclick = () => { DSTATE.cat = k; DSTATE.page = 0; DSTATE.type = ''; DSTATE.energy = ''; dealerUI2(d); }; tabs.append(b); }
+  const all = base(DSTATE.cat), types = [...new Set(all.map(v => v.tname))].sort();
+  if (types.length > 1) chipRow(bar, 'Catégorie', [['', 'Toutes']].concat(types.map(t => [t, t + ' (' + all.filter(v => v.tname === t).length + ')'])), DSTATE.type, (k) => { DSTATE.type = k; DSTATE.page = 0; dealerUI2(d); });
+  if (all.some(v => v.electric) && all.some(v => !v.electric && !v.noFuel)) chipRow(bar, 'Énergie', [['', 'Toutes'], ['th', '⛽ Thermique'], ['el', '🔋 Électrique']], DSTATE.energy, (k) => { DSTATE.energy = k; DSTATE.page = 0; dealerUI2(d); });
+  chipRow(bar, 'Trier', Object.entries(DSORT).map(([k, [lab]]) => [k, lab]), DSTATE.sort, (k) => { DSTATE.sort = k; DSTATE.page = 0; dealerUI2(d); });
+  if (!L.permis) { const p = document.createElement('p'); p.className = 'dwarn'; p.textContent = '⚠️ Il te faut le permis de conduire (mairie) pour acheter.'; m.append(p); }
+  const list = all.filter(v => (!DSTATE.type || v.tname === DSTATE.type) && (!DSTATE.energy || (DSTATE.energy === 'el') === !!v.electric)).sort((DSORT[DSTATE.sort] || DSORT.prix)[1]);
+  const PER = 9, pages = Math.max(1, Math.ceil(list.length / PER)); DSTATE.page = Math.min(DSTATE.page, pages - 1); const page = list.slice(DSTATE.page * PER, DSTATE.page * PER + PER);
   const grid = document.createElement('div'); grid.className = 'dgrid'; m.append(grid);
+  if (!list.length) { const p = document.createElement('p'); p.className = 'dwarn'; p.textContent = 'Aucun véhicule avec ces critères dans cette concession.'; grid.append(p); }
   for (const v of page) {
     const c = document.createElement('div'); c.className = 'dcar';
-    c.innerHTML = vThumbImg(v) + '<b></b><ul><li>💰 ' + v.price.toLocaleString('fr-FR') + ' $</li><li>🚘 ' + v.tname + '</li>' + (v.noFuel ? '<li>🚲 Sans moteur</li>' : '<li>⚡ Puissance : ' + v.power + ' ch</li><li>' + (v.electric ? '🔋 Électrique : ' + v.cons + ' kWh/100 km · batterie ' + v.tank + ' kWh' : '⛽ Consommation : ' + v.cons + ' L/100 km · réservoir ' + v.tank + ' L') + '</li>') + '<li>💺 Places : ' + v.seats + ' · 🧳 ' + v.trunk + ' L</li>' + (v.business ? '<li>🏢 Réservé aux entreprises</li>' : '') + '</ul>';
-    c.querySelector('b').textContent = (exclusiveCity(v.n) ? '★ ' : '') + v.n.replace(/_/g, ' ');
-    const btn = document.createElement('button'); btn.textContent = v.business ? 'Entreprises uniquement' : 'Choisir'; btn.disabled = !L.permis || v.business;
-    btn.onclick = () => { btn.textContent = 'Confirmer l’achat (' + v.price.toLocaleString('fr-FR') + ' $)'; btn.onclick = () => { if (!payMoney(v.price)) return; buyVeh(d, v); closeMenu(); }; };
+    c.innerHTML = vThumbImg(v) + '<div class="dtop"><b></b><span class="dtype">' + v.tname + '</span></div><div class="dprice">' + fmt$(v.price) + '</div>' + vSpecTiles(v, DSTATE.sort.replace(/d$/, ''))
+      + '<div class="dbadges">' + (exclusiveCity(v.n) ? '<span class="x">★ Exclusivité de la ville</span>' : '') + (v.electric ? '<span class="e">🔋 Électrique</span>' : '') + (v.business ? '<span class="b">🏢 Entreprises</span>' : '') + '</div>';
+    c.querySelector('.dtop b').textContent = v.n.replace(/_/g, ' ');
+    const can = L.permis && !v.business, rich = M.money + Math.max(0, L.bank) >= v.price;
+    const btn = document.createElement('button'); btn.className = 'dbuy'; btn.textContent = v.business ? 'Réservé aux entreprises' : !L.permis ? 'Permis requis' : rich ? 'Acheter' : 'Fonds insuffisants'; btn.disabled = !can;
+    btn.onclick = () => { btn.textContent = 'Confirmer : ' + fmt$(v.price); btn.classList.add('ok'); btn.onclick = () => { if (!payMoney(v.price)) return; buyVeh(d, v); closeMenu(); }; };
     c.append(btn); grid.append(c);
   }
   const nav = document.createElement('div'); nav.className = 'dnav';
   const prev = document.createElement('button'); prev.textContent = '◀'; prev.disabled = DSTATE.page === 0; prev.onclick = () => { DSTATE.page--; dealerUI2(d); };
-  const lab = document.createElement('span'); lab.textContent = 'Page ' + (DSTATE.page + 1) + ' / ' + pages + ' · ' + list.length + ' véhicules';
+  const lab = document.createElement('span'); lab.textContent = list.length + ' véhicule' + (list.length > 1 ? 's' : '') + ' · page ' + (DSTATE.page + 1) + ' / ' + pages;
   const next = document.createElement('button'); next.textContent = '▶'; next.disabled = DSTATE.page >= pages - 1; next.onclick = () => { DSTATE.page++; dealerUI2(d); };
   nav.append(prev, lab, next); m.append(nav);
   const cl = document.createElement('button'); cl.className = 'mc'; cl.textContent = 'Fermer (Échap)'; cl.onclick = closeMenu; m.append(cl);
@@ -7827,13 +7879,7 @@ function carInit(c) { if (c.tire == null) c.tire = 100; if (c.tg == null) c.tg =
 function carWear(c, dt) { carInit(c); const d = Math.abs(c.speed) * dt / 1000; if (!d) return; c.km += d; c.tire = Math.max(0, c.tire - d / TIRES[c.tg].life * 100); c.hp = Math.max(0, c.hp - d * MOTORS[c.mot].wear); }
 function crashDamage(c, kmh) { carInit(c); const dmg = kmh < 20 ? 0 : kmh < 50 ? 5 : kmh < 90 ? 15 : kmh < 150 ? 40 : 100; if (dmg) { c.hp = Math.max(0, c.hp - dmg); c.tire = Math.max(0, c.tire - dmg); } return dmg; } // §10.4: tiers of impact speed, from 20 km/h
 function paintCar(c, col) { c.color = col; c.obj.traverse(o => { if (!o.isMesh) return; if (!o.userData.mat0) { o.userData.mat0 = o.material; o.material = [].concat(o.material).map(m => m.clone()); if (o.material.length === 1) o.material = o.material[0]; } [].concat(o.material).forEach((m, i) => { const m0 = [].concat(o.userData.mat0)[i]; m.color.copy(m0.color); if (col != null) m.color.multiply(new THREE.Color(col)); }); }); }
-function vehicleMenu(c) { // §6.1: one management screen per vehicle
-  carInit(c); menu(() => { const T = TIRES[c.tg], Mo = MOTORS[c.mot]; openMenu('🚗 ' + (c.name || 'Véhicule'), [
-    { sep: 'État' }, { pic: MOTOR_IMG[c.mot], t: '⚙️ Moteur : ' + Math.round(c.hp) + ' % — ' + Mo.n, fn: () => {} }, { pic: TIRE_IMG(c.tg), t: '🛞 Pneus : ' + Math.round(c.tire) + ' % — ' + T.n, fn: () => {} },
-    { t: (c.mot === 'elec' ? '🔋 Charge : ' : '⛽ Carburant : ') + Math.round(c.fuel ?? 100) + ' % — consommation ×' + (Mo.cons * T.cons).toFixed(2), fn: () => {} }, { t: '📏 Compteur : ' + c.km.toFixed(1) + ' km', fn: () => {} },
-    { sep: 'Entretien' }, { t: '🔧 Réparations, moteur et pneus : au garage (atelier de la ville)', fn: () => { const s = nearestSpot('garage'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Garage'; } } }],
-    'Moteur : usure à l’utilisation. Pneus : usure selon les kilomètres et leur gamme. À 0 % de moteur, le véhicule fume et n’avance plus.'); });
-}
+function vehicleMenu(c) { vehiclePanel(c); } // §6.1: one management screen per vehicle (same screen as E next to the car)
 function garageMenu(first) { // §9 / §10.1: the garage interface lists the vehicles, the one used most recently first
   const list = (L.owned || []).slice().sort((a, b) => (b === first) - (a === first) || (b.used || 0) - (a.used || 0));
   if (!list.length) { banner('Aucun véhicule à toi', 1400); return; }
@@ -8002,23 +8048,42 @@ function trunkSlots(car) {
 }
 const trunkUsed = (car) => Object.values(car.trunk || {}).reduce((a, b) => a + b, 0);
 function nearOwnCarOnFoot() { if (player.inCar || inside) return null; let b = null, bd = 3.2; for (const c of (L.owned || [])) { if (!c.obj.parent) continue; const d = Math.hypot(c.obj.position.x - player.pos.x, c.obj.position.z - player.pos.z); if (d < bd) { bd = d; b = c; } } return b; }
+// my vehicle: one management screen (from the car with E, or from the phone): identity card, state, trunk, actions
 function vehiclePanel(car) {
-  car.trunk = car.trunk || {}; const cap = trunkSlots(car), v = car.vmp ? VCAT.find(q => q.n === car.vmp) : null;
+  carInit(car); car.trunk = car.trunk || {}; const cap = trunkSlots(car), v = car.vmp ? VCAT.find(q => q.n === car.vmp) : null, near = nearOwnCarOnFoot() === car && !player.inCar;
   UI.open = true; keys.clear(); if (document.pointerLockElement) document.exitPointerLock();
-  const m = document.getElementById('menu'); m.style.display = 'flex'; m.innerHTML = ''; m._refresh = null;
-  const h = document.createElement('div'); h.className = 'mh'; h.innerHTML = '<b>🚗 ' + (car.name || 'Mon véhicule') + '</b><span>⛽ ' + Math.round(car.fuel ?? 100) + ' % · 🔧 ' + Math.round(car.hp ?? 100) + ' %</span>'; m.append(h);
-  const spec = document.createElement('p'); spec.textContent = v ? (v.tname + ' · ' + (v.noFuel ? 'sans moteur' : '⚡ ' + v.power + ' ch · ' + (v.electric ? '🔋 ' + v.cons + ' kWh/100 km' : '⛽ ' + v.cons + ' L/100 km')) + ' · 👥 ' + v.seats + ' places · valeur ' + v.price.toLocaleString('fr-FR') + ' $') : ('⚡ ' + (car.power || '—') + ' ch'); m.append(spec);
-  const tt = document.createElement('i'); tt.textContent = '🧳 Coffre : ' + trunkUsed(car) + ' / ' + cap + ' emplacements'; m.append(tt);
-  { const C = cargoOf(car), n = cargoN(car); const lc = document.createElement('i'); lc.textContent = '📦 Chargement : ' + (n ? Object.entries(C).map(([r, q]) => q + ' ' + ECO.itemName(r)).join(', ') : 'vide') + ' · ' + n + ' / ' + cargoCap(car) + ' unités (10 par emplacement libre)'; m.append(lc); }
-  const grid = document.createElement('div'); grid.className = 'tgrid'; m.append(grid);
-  const cells = []; for (const [id, q] of Object.entries(car.trunk)) for (let k = 0; k < q; k++) cells.push(id);
-  for (let i = 0; i < cap; i++) { const id = cells[i], c = document.createElement('button'); c.className = 'tcell'; if (id) { const th = itemThumb(id); c.innerHTML = th ? '<img src="' + th + '">' : '📦'; c.title = itemName(id) + ' — reprendre'; c.onclick = () => { car.trunk[id]--; if (!car.trunk[id]) delete car.trunk[id]; give(id); vehiclePanel(car); }; } else c.disabled = true; grid.append(c); }
-  const inv = Object.keys(L.inv).filter(k => L.inv[k] > 0 && !k.startsWith('F:'));
-  const it = document.createElement('i'); it.textContent = inv.length ? '🎒 Mettre dans le coffre :' : '🎒 Inventaire vide'; m.append(it);
-  const list = document.createElement('div'); list.className = 'ml'; m.append(list);
-  for (const id of inv) { const b = document.createElement('button'); b.className = 'mimg'; const th = itemThumb(id); b.innerHTML = (th ? '<img src="' + th + '">' : '<i>📦</i>') + '<span></span>'; b.lastChild.textContent = itemName(id) + ' ×' + L.inv[id]; b.disabled = trunkUsed(car) >= cap; b.onclick = () => { take(id); car.trunk[id] = (car.trunk[id] || 0) + 1; vehiclePanel(car); }; list.append(b); }
-  const go = document.createElement('button'); go.className = 'mc'; go.textContent = '🚗 Monter dans le véhicule'; go.onclick = () => { closeMenu(); toggleCar(); }; m.append(go);
-  const cl = document.createElement('button'); cl.className = 'mc'; cl.textContent = 'Fermer'; cl.onclick = () => closeMenu(); m.append(cl);
+  const m = document.getElementById('menu'); m.style.display = 'flex'; m.innerHTML = ''; m._refresh = null; m.classList.add('wide');
+  const T = TIRES[car.tg], Mo = MOTORS[car.mot], energy = car.electric || car.mot === 'elec';
+  const h = document.createElement('div'); h.className = 'mh'; h.innerHTML = '<b></b><span class="dwal"><em></em></span>'; h.querySelector('b').textContent = '🚗 ' + (car.name || 'Mon véhicule'); h.querySelector('em').textContent = v ? v.tname : (car.power ? car.power + ' ch' : 'Véhicule'); m.append(h);
+  const body = document.createElement('div'); body.className = 'vmb'; m.append(body);
+  // identity card
+  const id = document.createElement('div'); id.className = 'vmid'; body.append(id);
+  const spec = v || { noFuel: car.noFuel, electric: energy, cons: car.cons || 7, seats: 5, trunk: 0, power: car.power || 0, tank: car.tank || 50 };
+  id.innerHTML = (v ? vThumbImg(v) : '') + '<div>' + (v ? '<div class="dprice">Valeur ' + fmt$(v.price) + '</div>' : '') + vSpecTiles(spec, '') + '</div>';
+  // state
+  const st = document.createElement('div'); st.className = 'vmsec'; st.innerHTML = '<h4>État</h4>'; body.append(st);
+  const gauge = (lab, pct, sub) => { const r = document.createElement('div'); r.className = 'qbar'; r.innerHTML = '<div class="qbt"><span></span><b>' + Math.round(pct) + ' %</b></div><i><u class="t-' + (pct < 25 ? 'bad' : pct < 60 ? 'mid' : 'ok') + '" style="width:' + Math.max(0, Math.min(100, pct)) + '%"></u></i>'; r.querySelector('span').textContent = lab + (sub ? ' · ' + sub : ''); st.append(r); };
+  gauge('⚙️ Moteur', car.hp, Mo.n); gauge('🛞 Pneus', car.tire, T.n); if (!car.noFuel) gauge(energy ? '🔋 Batterie' : '⛽ Carburant', car.fuel ?? 100, 'consommation ×' + (Mo.cons * T.cons).toFixed(2));
+  const kv = document.createElement('div'); kv.className = 'vmkv'; kv.innerHTML = '<span>📏 Compteur</span><b>' + car.km.toFixed(1) + ' km</b><span>📍 Position</span><b></b>'; kv.lastChild.textContent = near ? 'à côté de toi' : (CITY_NAME[cityKeyAt(car.obj.position.x, car.obj.position.z)] || 'hors ville') + ' · ' + qD(pdist(car.obj.position.x, car.obj.position.z)); st.append(kv);
+  if ((car.hp ?? 100) <= 0) { const w = document.createElement('p'); w.className = 'dwarn'; w.textContent = 'Moteur à 0 % : le véhicule fume et n’avance plus. Appelle le dépanneur (appli Réparateur) ou passe au garage.'; st.append(w); }
+  // trunk
+  const tr = document.createElement('div'); tr.className = 'vmsec'; body.append(tr);
+  { const C = cargoOf(car), n = cargoN(car); tr.innerHTML = '<h4>Coffre <small>' + trunkUsed(car) + ' / ' + cap + ' emplacements' + (v ? ' · ' + v.trunk.toLocaleString('fr-FR') + ' L' : '') + '</small></h4><p class="vmcargo"></p>'; tr.querySelector('.vmcargo').textContent = '📦 Chargement : ' + (n ? Object.entries(C).map(([r, q]) => q + ' ' + ECO.itemName(r)).join(', ') : 'vide') + ' · ' + n + ' / ' + cargoCap(car) + ' unités (10 par emplacement libre)'; }
+  const grid = document.createElement('div'); grid.className = 'tgrid'; tr.append(grid);
+  const cells = []; for (const [k, q] of Object.entries(car.trunk)) for (let i = 0; i < q; i++) cells.push(k);
+  for (let i = 0; i < cap; i++) { const k = cells[i], c = document.createElement('button'); c.className = 'tcell'; if (k) { const th = itemThumb(k); c.innerHTML = th ? '<img src="' + th + '">' : '📦'; c.title = itemName(k) + (near ? ' — reprendre' : ''); c.disabled = !near; c.onclick = () => { car.trunk[k]--; if (!car.trunk[k]) delete car.trunk[k]; give(k); vehiclePanel(car); }; } else c.disabled = true; grid.append(c); }
+  if (near) { const inv = Object.keys(L.inv).filter(k => L.inv[k] > 0 && !k.startsWith('F:'));
+    const it = document.createElement('i'); it.textContent = inv.length ? '🎒 Mettre dans le coffre :' : '🎒 Inventaire vide'; tr.append(it);
+    const list = document.createElement('div'); list.className = 'ml'; tr.append(list);
+    for (const k of inv) { const b = document.createElement('button'); b.className = 'mimg'; const th = itemThumb(k); b.innerHTML = (th ? '<img src="' + th + '">' : '<i>📦</i>') + '<span></span>'; b.lastChild.textContent = itemName(k) + ' ×' + L.inv[k]; b.disabled = trunkUsed(car) >= cap; b.onclick = () => { take(k); car.trunk[k] = (car.trunk[k] || 0) + 1; vehiclePanel(car); }; list.append(b); } }
+  else { const p = document.createElement('p'); p.className = 'vmnote'; p.textContent = 'Approche-toi du véhicule pour ranger ou reprendre des objets.'; tr.append(p); }
+  // actions
+  const act = document.createElement('div'); act.className = 'vmact'; m.append(act);
+  const A = (t, fn, cls) => { const b = document.createElement('button'); b.className = 'mc' + (cls ? ' ' + cls : ''); b.textContent = t; b.onclick = fn; act.append(b); };
+  if (near) A('🚗 Monter dans le véhicule', () => { closeMenu(); toggleCar(); }, 'pri');
+  else A('📍 GPS vers mon véhicule', () => { L.gps = car.obj.position.clone(); L.gpsLabel = car.name || 'Mon véhicule'; closeMenu(); banner('📍 GPS : ' + (car.name || 'mon véhicule'), 1400); }, 'pri');
+  A('🔧 Garage le plus proche', () => { const s = nearestSpot('garage'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Garage'; } closeMenu(); banner('📍 GPS : garage', 1400); });
+  A('Fermer (Échap)', () => closeMenu());
 }
 // street parking: one ticket per car (like a plate), valid until it expires wherever the car stands in the paid zone; every parked car is followed
 const carKey = (c) => c.plate || (c.plate = 'P' + Math.random().toString(36).slice(2, 8));
@@ -8113,10 +8178,10 @@ function hospitalMenu() {
 // ================================================================ PHONE (Smart Phone Asset by PogoNR + Free Icon Pack)
 const PH = { open: false, app: null, stack: [], notifs: [], battery: 100, q: '' };
 const APPS = [
-  { id: 'carte', n: 'Carte', ic: 'Location_Pin' }, { id: 'biens', n: 'Mes biens', ic: 'Blue_House' }, { id: 'taxi', n: 'Taxi', ic: 'Star' }, { id: 'urgences', n: 'Urgences', ic: 'Heart' },
-  { id: 'reparateur', n: 'Réparateur', ic: 'Hammer' }, { id: 'vehicules', n: 'Mes véhicules', ic: 'Lighting' }, { id: 'livraison', n: 'Livraison', ic: 'Pizza' }, { id: 'banque', n: 'Banque', ic: 'Credit_Card' },
-  { id: 'meteo', n: 'Météo', ic: 'Cloud' }, { id: 'missions', n: 'Missions', ic: 'Scroll' }, { id: 'parking', n: 'Parking', ic: 'Cash' },
-  { id: 'logement', n: 'Logement', ic: 'Blue_House' }, { id: 'publics', n: 'Services publics', ic: 'Scroll' }, { id: 'fournisseurs', n: 'Fournisseurs', ic: 'Box' }, { id: 'internet', n: 'Internet', ic: 'Planet' },
+  { id: 'carte', n: 'Carte', ic: 'Location_Pin', c: '#e53950' }, { id: 'biens', n: 'Mes biens', ic: 'Blue_House', c: '#2f6fe4' }, { id: 'taxi', n: 'Taxi', ic: 'Star', c: '#f2a900' }, { id: 'urgences', n: 'Urgences', ic: 'Heart', c: '#e53935' },
+  { id: 'reparateur', n: 'Réparateur', ic: 'Hammer', c: '#7a5230' }, { id: 'vehicules', n: 'Mes véhicules', ic: 'Lighting', c: '#ef7d00' }, { id: 'livraison', n: 'Livraison', ic: 'Pizza', c: '#e0602d' }, { id: 'banque', n: 'Banque', ic: 'Credit_Card', c: '#1f3a8a' },
+  { id: 'meteo', n: 'Météo', ic: 'Cloud', c: '#3a9ad9' }, { id: 'missions', n: 'Missions', ic: 'ic/target', c: '#d81b60' }, { id: 'parking', n: 'Parking', ic: 'ic/ticket', c: '#1e88e5' },
+  { id: 'logement', n: 'Logement', ic: 'ic/key', c: '#00897b' }, { id: 'publics', n: 'Services publics', ic: 'ic/shield', c: '#5e35b1' }, { id: 'fournisseurs', n: 'Fournisseurs', ic: 'Box', c: '#b26a00' }, { id: 'internet', n: 'Internet', ic: 'Planet', c: '#2e7d32' },
 ];
 const $ = (id) => document.getElementById(id);
 function phoneNotify(app, text) {
@@ -8220,108 +8285,136 @@ function destinations() {
   return r;
 }
 const RESTO_MENU = ['plat', 'pates_bolo', 'sandwich', 'salade_comp', 'soupe', 'dessert', 'smoothie', 'biere'];
+// phone UI kit: hero card, section cards, key/value lines, action rows (icon of the user's icon pack, title, detail, price / distance on the right), empty states, gauges
+const QI = (n) => { const i = pel('img', 'qi'); i.src = 'ui/ic/' + n + '.png'; i.alt = ''; return i; };
+const qD = (d) => d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km';
+function qHero(s, o) { const h = pel('div', 'qhero' + (o.tone ? ' t-' + o.tone : '')); if (o.ic) h.append(QI(o.ic)); const t = pel('div', 'qht'); if (o.k) t.append(pel('small', '', o.k)); t.append(pel('b', '', o.v)); if (o.sub) t.append(pel('span', '', o.sub)); h.append(t); s.append(h); return h; }
+function qCard(s, title, ic, note) { const c = pel('div', 'qcard'); if (title) { const h = pel('div', 'qct'); if (ic) h.append(QI(ic)); h.append(pel('span', '', title)); if (note) h.append(pel('em', '', note)); c.append(h); } s.append(c); return c; }
+function qKV(c, k, v, tone) { const r = pel('div', 'qkv'); r.append(pel('span', '', k), pel('b', tone ? 't-' + tone : '', v)); c.append(r); return r; }
+function qText(c, t, cls) { const p = pel('p', 'qtxt' + (cls ? ' ' + cls : ''), t); c.append(p); return p; }
+function qAct(c, o) { const b = pel('button', 'qact' + (o.pri ? ' pri' : '') + (o.warn ? ' warn' : '')); if (o.dis) b.disabled = true;
+  if (o.ic) b.append(QI(o.ic)); else if (o.em) b.append(pel('i', 'qem', o.em));
+  const t = pel('div', 'qtx'); t.append(pel('b', '', o.t)); if (o.sub) t.append(pel('small', '', o.sub)); b.append(t); if (o.meta != null && o.meta !== '') b.append(pel('em', '', o.meta));
+  b.onclick = () => { o.fn(); phoneRender(); }; c.append(b); return b; }
+function qGrid(c) { const g = pel('div', 'qgrid'); c.append(g); return g; }
+function qBtn(c, t, fn, dis, pri) { const b = pel('button', 'qbtn' + (pri ? ' pri' : ''), t); if (dis) b.disabled = true; b.onclick = () => { fn(); phoneRender(); }; c.append(b); return b; }
+function qEmpty(s, ic, t, sub) { const e = pel('div', 'qempty'); e.append(QI(ic), pel('b', '', t)); if (sub) e.append(pel('p', '', sub)); s.append(e); return e; }
+function qBar(c, label, pct, tone) { const r = pel('div', 'qbar'); const top = pel('div', 'qbt'); top.append(pel('span', '', label), pel('b', '', Math.round(pct) + ' %')); const tr = pel('i'), f = pel('u'); f.style.width = Math.max(0, Math.min(100, pct)) + '%'; f.className = 't-' + (tone || (pct < 25 ? 'bad' : pct < 60 ? 'mid' : 'ok')); tr.append(f); r.append(top, tr); c.append(r); return r; }
+function qChips(c, list) { const w = pel('div', 'qchips'); for (const t of list) w.append(pel('span', '', t)); c.append(w); return w; }
 const APP = {
-  biens(s) { const P = myPlaces(); if (!P.length) { s.append(pel('p', 'pt', 'Tu ne possèdes encore aucun bâtiment ni véhicule.')); return; }
-    s.append(pel('p', 'pt', 'Touche une ligne pour lancer le GPS. Un panneau vert flotte au-dessus de chacun de tes bâtiments.'));
-    for (const p of P) { const d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z); s.append(prow(p.ic + ' ' + p.t + ' — ' + p.city + ' · ' + (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'), () => { L.gps = new THREE.Vector3(p.x, 0, p.z); L.gpsLabel = p.t; togglePhone(false); banner('📍 GPS : ' + p.t + ' (' + p.city + ')', 1600); })); } },
+  biens(s) { const P = myPlaces();
+    if (!P.length) { qEmpty(s, 'house', 'Aucun bien pour l’instant', 'Achète un logement à l’accueil d’un immeuble, une usine à l’agence immobilière ou un véhicule à la concession.'); return; }
+    qHero(s, { ic: 'crown', k: 'Patrimoine', v: P.length + ' bien' + (P.length > 1 ? 's' : ''), sub: 'Touche un bien pour lancer le GPS' });
+    const c = qCard(s, 'Mes biens', 'pin');
+    for (const p of P.map(p => ({ ...p, d: pdist(p.x, p.z) })).sort((a, b) => a.d - b.d)) qAct(c, { em: p.ic, t: p.t, sub: p.city, meta: qD(p.d), fn: () => { L.gps = new THREE.Vector3(p.x, 0, p.z); L.gpsLabel = p.t; togglePhone(false); banner('📍 GPS : ' + p.t + ' (' + p.city + ')', 1600); } }); },
   carte(s) { const c = pel('canvas', 'pmap'); c.width = 240; c.height = 240; s.append(c); PH.mapCanvas = c; drawPhoneMap();
     const box = pel('div', 'pgps'); s.append(box); PH.gpsBox = box; drawPhoneGps();
-    if (L.gps) s.append(prow('Effacer l’itinéraire', () => { L.gps = null; }));
-    const mt = navTarget(); if (mt) s.append(prow('🎯 Suivre la mission : ' + mt.label, () => { L.gps = null; }));
-    s.append(prow('📍 Mes biens (usine, entrepôts, bureau, logement…)', () => phoneGo('biens')));
-    s.append(prow('🗺️ Agrandir la carte / choisir une destination', () => openBigMap('gps')));
-    s.append(prow('🌍 Carte du monde (5 villes, zones, autoroutes)', () => { togglePhone(false); openWorldMap(); }));
-    s.append(prow('🔎 Choisir une destination (Internet)', () => { phoneGo('internet'); })); },
+    const k = qCard(s);
+    if (L.gps) qAct(k, { ic: 'close', t: 'Effacer l’itinéraire', fn: () => { L.gps = null; } });
+    const mt = navTarget(); if (mt) qAct(k, { ic: 'target', t: 'Suivre la mission', sub: mt.label, fn: () => { L.gps = null; } });
+    qAct(k, { ic: 'search', t: 'Choisir une destination', sub: 'Recherche Internet', pri: true, fn: () => { phoneGo('internet'); } });
+    qAct(k, { ic: 'house', t: 'Mes biens', sub: 'Usine, entrepôts, bureau, logement', fn: () => phoneGo('biens') });
+    qAct(k, { ic: 'pin', t: 'Agrandir la carte', sub: 'Choisir un point sur le plan', fn: () => openBigMap('gps') });
+    qAct(k, { ic: 'planet', t: 'Carte du monde', sub: '5 villes, zones, autoroutes', fn: () => { togglePhone(false); openWorldMap(); } }); },
   taxi(s) { // GDD §19: call from where you are, the taxi drives to you on the roads, fixed destinations of this city only
     const c = cityAt(player.pos.x, player.pos.z);
-    if (!c) { s.append(pel('p', 'pt', '🚫 Pas de taxi ici : les taxis roulent uniquement dans les villes (chaque ville a son propre service).')); return; }
-    s.append(pel('p', 'pt', '🚕 Taxis de ' + c.name + ' · 2 $ + 1 $ / 50 m de route'));
-    if (TX) { s.append(pel('p', 'pt', TX.stage === 'come' ? 'Ton taxi arrive…' : TX.stage === 'wait' ? 'Ton taxi t’attend : approche-toi et appuie sur E' : 'Course en cours')); if (TX.stage !== 'ride') s.append(prow('❌ Annuler le taxi', () => taxiEnd())); return; }
-    s.append(prow('📞 Appeler un taxi ici', () => { if (inside || player.inCar) { banner(inside ? 'Sors du bâtiment d’abord' : 'Descends de voiture d’abord', 1400); return; } callTaxi(c); togglePhone(false); }));
-    s.append(pel('p', 'pt', 'Destinations (choisies une fois dans le taxi) :')); for (const [n] of taxiDests(c)) s.append(pel('p', 'pt', '• ' + n));
+    if (!c) { qEmpty(s, 'warn', 'Pas de taxi ici', 'Les taxis roulent uniquement dans les villes : chaque ville a son propre service.'); return; }
+    qHero(s, { ic: 'star', k: 'Taxis de ' + c.name, v: 'dès 2 $', sub: '+ 1 $ par 50 m de route' });
+    if (TX) { const k = qCard(s, 'Ma course', 'clock'); qText(k, TX.stage === 'come' ? 'Ton taxi arrive…' : TX.stage === 'wait' ? 'Ton taxi t’attend : approche-toi et appuie sur E.' : 'Course en cours.'); if (TX.stage !== 'ride') qAct(k, { ic: 'close', t: 'Annuler le taxi', warn: true, fn: () => taxiEnd() }); return; }
+    qAct(s, { ic: 'chat', t: 'Appeler un taxi ici', sub: 'Il vient te chercher sur la route', pri: true, fn: () => { if (inside || player.inCar) { banner(inside ? 'Sors du bâtiment d’abord' : 'Descends de voiture d’abord', 1400); return; } callTaxi(c); togglePhone(false); } });
+    const k = qCard(s, 'Destinations', 'pin', 'au choix dans le taxi'); qChips(k, taxiDests(c).map(([n]) => n));
   },
-  urgences(s) {
-    s.append(pel('p', 'pt', 'Santé : ' + Math.round(L.needs.sante ?? 100) + ' %' + (L.sick ? ' · malade' : '')));
-    s.append(prow('🚑 Appeler une ambulance (80 $, soins compris)', () => { if (inside || player.inCar) { banner('Sors dans la rue pour que l’ambulance te trouve', 1600); return; } if (!payMoney(80)) return; togglePhone(false); callVehicle('Ambulance', '🚑 Ambulance', () => { const h = nearestSpot('hospital'); setTimeout(() => { if (h) { const hd = hospitalDoor(); if (hd) enterDoor(hd); } L.needs.sante = hpMax(); L.sick = false; phoneNotify('🏥 Hôpital', 'Tu as été pris en charge et soigné'); }, 1500); }); }));
-    s.append(prow('🚨 Gyrophares de mon véhicule de service : ' + (L.siren ? 'ON' : 'OFF'), () => { L.siren = !L.siren; }));
-    if (false) s.append(prow('', () => { if (L.fines && payMoney(L.fines)) { L.fines = 0; phoneNotify('🚓 Police', 'Amendes réglées'); } }, !L.fines));
-    s.append(prow('🚒 Caserne — GPS', () => { const f = nearestSpot('fire'); if (f) gpsSet(f.pos.x, f.pos.z, 'Caserne'); }));
+  urgences(s) { const hp = L.needs.sante ?? 100;
+    const k = qCard(s, 'Ma santé', 'plus'); qBar(k, L.sick ? 'Santé · malade' : 'Santé', hp);
+    qAct(s, { ic: 'plus', t: 'Appeler une ambulance', sub: 'Transport et soins compris', meta: '80 $', warn: true, dis: M.money < 80, fn: () => { if (inside || player.inCar) { banner('Sors dans la rue pour que l’ambulance te trouve', 1600); return; } if (!payMoney(80)) return; togglePhone(false); callVehicle('Ambulance', '🚑 Ambulance', () => { const h = nearestSpot('hospital'); setTimeout(() => { if (h) { const hd = hospitalDoor(); if (hd) enterDoor(hd); } L.needs.sante = hpMax(); L.sick = false; phoneNotify('🏥 Hôpital', 'Tu as été pris en charge et soigné'); }, 1500); }); } });
+    const k2 = qCard(s, 'Services', 'shield');
+    qAct(k2, { ic: 'bolt', t: 'Gyrophares de mon véhicule de service', meta: L.siren ? 'ON' : 'OFF', fn: () => { L.siren = !L.siren; } });
+    qAct(k2, { ic: 'fire', t: 'Caserne de pompiers', sub: 'GPS vers la plus proche', fn: () => { const f = nearestSpot('fire'); if (f) gpsSet(f.pos.x, f.pos.z, 'Caserne'); } });
   },
-  vehicules(s) { const L2 = L.owned || []; if (!L2.length) { s.append(pel('p', 'pt dim', 'Aucun véhicule. Achète-en un à la concession.')); return; } for (const c of L2) { carInit(c); s.append(prow('🚗 ' + (c.name || 'Véhicule') + ' — moteur ' + Math.round(c.hp) + ' % · pneus ' + Math.round(c.tire) + ' %', () => { togglePhone(false); vehicleMenu(c); })); } },
+  vehicules(s) { const L2 = L.owned || [];
+    if (!L2.length) { qEmpty(s, 'wheel', 'Aucun véhicule', 'Achète ou loue un véhicule à la concession auto.'); return; }
+    for (const c of L2) { carInit(c); const k = qCard(s, c.name || 'Véhicule', 'wheel'); qBar(k, 'Moteur', c.hp ?? 100); qBar(k, 'Pneus', c.tire ?? 100); qBar(k, c.electric ? 'Batterie' : 'Essence', c.fuel ?? 100); qAct(k, { ic: 'settings', t: 'Gérer ce véhicule', fn: () => { togglePhone(false); vehicleMenu(c); } }); } },
   reparateur(s) {
-    const mine = L.owned || []; if (!mine.length) s.append(pel('p', 'pt', 'Tu n’as pas de voiture (concession auto).'));
-    for (const c of mine) { const dmg = 100 - Math.round(c.hp ?? 100), p = repairPrice(Math.ceil(dmg * 1.5) + 15);
-      s.append(pel('p', 'pt', '🚗 ' + (c.name || 'Voiture') + ' — état ' + (100 - dmg) + ' % · essence ' + Math.round(c.fuel ?? 100) + ' %'));
-      s.append(prow('🔧 Dépanneuse : réparation sur place (' + p + ' $)', () => { if (payMoney(p)) { togglePhone(false); callVehicle('PickUp_3', '🔧 Dépanneuse', () => { c.hp = 100; banner('🔧 ' + (c.name || 'Voiture') + ' réparée par le dépanneur', 2000); phoneNotify('🔧 Réparateur', (c.name || 'Voiture') + ' réparée'); }); } }, dmg <= 0));
-      s.append(prow('⛽ Dépanneuse : livraison d’essence (' + (10 + Math.ceil((100 - (c.fuel ?? 100)) / 5) * 2) + ' $)', () => { if (payMoney(10 + Math.ceil((100 - (c.fuel ?? 100)) / 5) * 2)) { togglePhone(false); callVehicle('PickUp_3', '⛽ Dépanneuse (essence)', () => { c.fuel = 100; banner('⛽ Plein fait par le dépanneur', 2000); phoneNotify('⛽', 'Plein livré'); }); } }, (c.fuel ?? 100) >= 99)); }
+    const mine = L.owned || []; if (!mine.length) qEmpty(s, 'hammer', 'Pas de voiture', 'Le dépanneur intervient sur tes véhicules : achète-en un à la concession auto.');
+    for (const c of mine) { const dmg = 100 - Math.round(c.hp ?? 100), p = repairPrice(Math.ceil(dmg * 1.5) + 15), fp = 10 + Math.ceil((100 - (c.fuel ?? 100)) / 5) * 2;
+      const k = qCard(s, c.name || 'Voiture', 'wheel'); qBar(k, 'État', 100 - dmg); qBar(k, 'Essence', c.fuel ?? 100);
+      qAct(k, { ic: 'hammer', t: 'Réparation sur place', sub: dmg <= 0 ? 'Rien à réparer' : 'La dépanneuse vient à toi', meta: p + ' $', dis: dmg <= 0, fn: () => { if (payMoney(p)) { togglePhone(false); callVehicle('PickUp_3', '🔧 Dépanneuse', () => { c.hp = 100; banner('🔧 ' + (c.name || 'Voiture') + ' réparée par le dépanneur', 2000); phoneNotify('🔧 Réparateur', (c.name || 'Voiture') + ' réparée'); }); } } });
+      qAct(k, { ic: 'potion', t: 'Livraison d’essence', sub: (c.fuel ?? 100) >= 99 ? 'Réservoir plein' : 'Plein complet livré', meta: fp + ' $', dis: (c.fuel ?? 100) >= 99, fn: () => { if (payMoney(fp)) { togglePhone(false); callVehicle('PickUp_3', '⛽ Dépanneuse (essence)', () => { c.fuel = 100; banner('⛽ Plein fait par le dépanneur', 2000); phoneNotify('⛽', 'Plein livré'); }); } } }); }
     const g = jobSpots.filter(x => x.kind === 'garage').sort((a, b) => pdist(a.pos.x, a.pos.z) - pdist(b.pos.x, b.pos.z))[0];
-    if (g) s.append(prow('📍 GPS vers le garage le plus proche', () => gpsSet(g.pos.x, g.pos.z, 'Garage')));
+    if (g) qAct(s, { ic: 'pin', t: 'Garage le plus proche', sub: 'Réparations, moteur et pneus', meta: qD(pdist(g.pos.x, g.pos.z)), fn: () => gpsSet(g.pos.x, g.pos.z, 'Garage') });
   },
   livraison(s) {
-    if (L.home === null) { s.append(pel('p', 'pt', 'Livraison à domicile : il te faut un logement.')); return; }
-    if (PH.order) { s.append(pel('p', 'pt', '🛵 Commande en route : ' + Math.ceil(PH.order.t) + ' s')); return; }
+    if (L.home === null) { qEmpty(s, 'house', 'Il te faut un logement', 'Les repas sont livrés à domicile.'); return; }
+    if (PH.order) { qHero(s, { ic: 'clock', k: 'Commande en route', v: Math.ceil(PH.order.t) + ' s', sub: ITEMS[PH.order.id] ? ITEMS[PH.order.id].n : '' }); return; }
     const restos = doors.filter(d => d.type === 'resto' || d.service === 'cafe').sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z)).slice(0, 5);
-    if (!PH.resto) { s.append(pel('p', 'pt', 'Restaurants à proximité')); restos.forEach((d, i) => s.append(prow((d.service ? '☕ Café n°' : '🍕 Restaurant n°') + (d.id) + ' — ' + Math.round(pdist(d.x, d.z)) + ' m', () => { PH.resto = d; }))); return; }
-    s.append(pel('p', 'pt', 'Menu · livraison 4 $')); s.append(prow('← autres restaurants', () => { PH.resto = null; }));
-    for (const id of RESTO_MENU) if (ITEMS[id]) s.append(prow(ITEMS[id].n + ' — ' + (ITEMS[id].p + 4) + ' $', () => { if (payMoney(ITEMS[id].p + 4)) { PH.order = { id, t: 25 }; PH.resto = null; phoneNotify('🛵 Livraison', ITEMS[id].n + ' commandé, livraison dans 25 s'); } }));
+    if (!PH.resto) { const k = qCard(s, 'Restaurants à proximité', 'pin', 'livraison 4 $'); restos.forEach(d => qAct(k, { em: d.service ? '☕' : '🍕', t: (d.service ? 'Café n°' : 'Restaurant n°') + d.id, meta: qD(pdist(d.x, d.z)), fn: () => { PH.resto = d; } })); return; }
+    qAct(s, { ic: 'minus', t: 'Autres restaurants', fn: () => { PH.resto = null; } });
+    const k = qCard(s, (PH.resto.service ? 'Café n°' : 'Restaurant n°') + PH.resto.id, 'bag', 'livraison comprise');
+    for (const id of RESTO_MENU) if (ITEMS[id]) qAct(k, { t: ITEMS[id].n, meta: (ITEMS[id].p + 4) + ' $', dis: M.money < ITEMS[id].p + 4, fn: () => { if (payMoney(ITEMS[id].p + 4)) { PH.order = { id, t: 25 }; PH.resto = null; phoneNotify('🛵 Livraison', ITEMS[id].n + ' commandé, livraison dans 25 s'); } } });
   },
   banque(s) {
-    s.append(pel('p', 'pt', '💵 Liquide : ' + M.money + ' $\n🏦 Compte : ' + L.bank + ' $\n🚓 Amendes : ' + L.fines + ' $' + (L.loan ? '\n💳 Ancien prêt restant : ' + L.loan + ' $' : '') + myLoans().filter(l => !l.done).map(l => '\n💳 ' + LOANS[l.k].n + ' : reste ' + loanLeft(l).toLocaleString('fr-FR') + ' $ (' + l.paidN + '/' + l.months + ')' + (l.missed ? ' ⚠️ impayé' : '')).join('') + (L.ins ? '\n🛡️ ' + INSURANCE[L.ins].n : '') + ((L.eau ? '\n💧 Eau active' : '') + (L.elec ? '\n⚡ Électricité active' : ''))));
-    for (const n of [20, 100]) { s.append(prow('Déposer ' + n + ' $', () => { if (M.money >= n) { M.money -= n; L.bank += n; } }, M.money < n)); s.append(prow('Retirer ' + n + ' $', () => { if (L.bank >= n) { L.bank -= n; M.money += n; } }, L.bank < n)); }
-    s.append(pel('p', 'pt dim', 'Amendes et impôts : appli Services publics (paiement sur place).'));
+    qHero(s, { ic: 'coin', k: 'Compte courant', v: L.bank.toLocaleString('fr-FR') + ' $', sub: 'Liquide : ' + M.money.toLocaleString('fr-FR') + ' $', tone: L.bank < 0 ? 'bad' : '' });
+    const k = qCard(s, 'Dépôt et retrait', 'trade'), g = qGrid(k);
+    for (const n of [20, 100]) { qBtn(g, 'Déposer ' + n + ' $', () => { if (M.money >= n) { M.money -= n; L.bank += n; } }, M.money < n); qBtn(g, 'Retirer ' + n + ' $', () => { if (L.bank >= n) { L.bank -= n; M.money += n; } }, L.bank < n); }
+    const loans = myLoans().filter(l => !l.done);
+    if (L.loan || loans.length) { const k2 = qCard(s, 'Prêts en cours', 'card'); if (L.loan) qKV(k2, 'Ancien prêt', L.loan + ' $'); for (const l of loans) qKV(k2, LOANS[l.k].n + ' (' + l.paidN + '/' + l.months + ')', loanLeft(l).toLocaleString('fr-FR') + ' $' + (l.missed ? ' · impayé' : ''), l.missed ? 'bad' : ''); }
+    const k3 = qCard(s, 'Contrats et dettes', 'scroll'); qKV(k3, 'Amendes', L.fines + ' $', L.fines ? 'bad' : ''); qKV(k3, 'Assurance', L.ins ? INSURANCE[L.ins].n : 'aucune'); qKV(k3, 'Eau', L.eau ? 'active' : 'non', L.eau ? 'ok' : ''); qKV(k3, 'Électricité', L.elec ? 'active' : 'non', L.elec ? 'ok' : '');
+    qText(s, 'Amendes et impôts se paient sur place : appli Services publics.', 'dim');
   },
   meteo(s) {
     const h = GT.min / 60, ph = h < 5 || h >= 21 ? '🌙 Nuit' : h < 7.5 ? '🌅 Aube' : h < 18.5 ? '☀️ Jour' : '🌇 Coucher de soleil';
-    s.append(pel('p', 'pbig', String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(GT.min % 60)).padStart(2, '0')));
-    s.append(pel('p', 'pt', 'Jour ' + GT.day + ' · ' + ph + '\nLever ~6 h · coucher ~20 h\n1 h réelle = 1 journée'));
-    { const W = wxState(), lab = { clair: '☀️ Ciel dégagé', nuageux: '☁️ Nuageux', pluie: '🌧️ Pluie' }[W.s], left = Math.max(0, Math.round((W.until - gameNow()) / 60)); s.append(pel('p', 'pt', 'Météo : ' + lab + ' · encore ~' + left + ' h\nLa pluie est seulement visuelle.')); }
-    { const c = wevState().cur; s.append(pel('p', 'pt' + (c ? '' : ' dim'), c ? WEV_KINDS[c.k].i + ' Événement en cours : ' + WEV_KINDS[c.k].n + '\n' + WEV_KINDS[c.k].d(c) : 'Aucun événement mondial en cours.')); }
+    const W = wxState(), lab = { clair: '☀️ Ciel dégagé', nuageux: '☁️ Nuageux', pluie: '🌧️ Pluie' }[W.s], left = Math.max(0, Math.round((W.until - gameNow()) / 60));
+    qHero(s, { ic: 'clock', k: 'Jour ' + GT.day + ' · ' + ph, v: String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(GT.min % 60)).padStart(2, '0'), sub: 'Lever ~6 h · coucher ~20 h' });
+    const k = qCard(s, 'Météo', 'leaf'); qKV(k, 'Ciel', lab); qKV(k, 'Pendant encore', '~' + left + ' h'); qText(k, 'La pluie est seulement visuelle. 1 h réelle = 1 journée.', 'dim');
+    const c = wevState().cur, k2 = qCard(s, 'Événement mondial', 'news');
+    if (c) { qText(k2, WEV_KINDS[c.k].i + ' ' + WEV_KINDS[c.k].n, 'strong'); qText(k2, WEV_KINDS[c.k].d(c)); } else qText(k2, 'Aucun événement en cours.', 'dim');
   },
   missions(s) {
-    const m = $('mission'); s.append(pel('p', 'pt', m && m.textContent ? m.textContent : 'Aucune mission active.'));
-    if (J.job) s.append(pel('p', 'pt', JOBS[J.job].icon + ' Métier : ' + JOBS[J.job].label + (J.task ? '\n' + (J.task.goal || '') : '')));
-    if (L.interim) { s.append(pel('p', 'pt', '👔 Offres d’intérim')); for (const r of offerRows()) s.append(r.sep ? pel('p', 'pt dim', r.sep) : prow(r.t, r.fn)); }
+    const a = M.active; if (a) { const tg = missionTarget(); qHero(s, { ic: 'target', k: 'Mission en cours', v: a.title, sub: a.goal + (tg ? ' · ' + qD(pdist(tg.x, tg.z)) : '') + ' · ' + Math.max(0, Math.ceil(a.limit - a.t)) + ' s' }); }
+    else qHero(s, { ic: 'target', k: 'Aucune mission active', v: 'Missions', sub: 'Marche dans une colonne de lumière pour commencer' });
+    if (J.job) { const k = qCard(s, 'Mon métier', 'medal'); qText(k, JOBS[J.job].icon + ' ' + JOBS[J.job].label, 'strong'); if (J.task && J.task.goal) qText(k, J.task.goal); }
+    if (L.interim) { const k = qCard(s, 'Offres d’intérim', 'ticket'); for (const r of offerRows()) r.sep ? qText(k, r.sep, 'dim') : qAct(k, { t: r.t, fn: r.fn }); }
     { const best = {}; for (const g of M.givers) { if (!g.mk.visible) continue; const d = pdist(g.p.x, g.p.z); if (!best[g.t.id] || d < best[g.t.id].d) best[g.t.id] = { g, d }; } // one line per mission type: the nearest one
-      for (const { g, d } of Object.values(best).sort((a, b) => a.d - b.d)) s.append(prow('📍 ' + g.t.title + ' — ' + Math.round(d) + ' m', () => gpsSet(g.p.x, g.p.z, g.t.title))); }
+      const L3 = Object.values(best).sort((a, b) => a.d - b.d); if (L3.length) { const k = qCard(s, 'Missions disponibles', 'pin', 'la plus proche de chaque type'); for (const { g, d } of L3) qAct(k, { ic: 'pin', t: g.t.title, meta: qD(d), fn: () => gpsSet(g.p.x, g.p.z, g.t.title) }); } }
   },
   parking(s) {
     const st = L.street;
-    if (!st) s.append(pel('p', 'pt', 'Aucune voiture garée en zone payante.\nZone payante = centre-ville (bleu sur la carte), ' + PAID.price + ' $ / h.\nParkings à barrière : ' + LOT_PRICE + ' $ à l’entrée.'));
-    else { const left = Math.max(0, ticketUntil(st.car) - gameNow()); s.append(pel('p', 'pt', '🚗 Garée en zone payante\n' + (left > 0 ? 'Ticket valable encore ' + Math.round(left) + ' min (jeu)' : st.fined ? 'Amende reçue — paie un ticket' : 'Sans ticket !')));
-      for (const hh of [1, 3, 6]) s.append(prow('Payer ' + hh + ' h — ' + PAID.price * hh + ' $', () => payStreet(hh))); }
+    if (!st) { qHero(s, { ic: 'ticket', k: 'Stationnement', v: 'Aucun ticket', sub: 'Aucune voiture garée en zone payante' }); const k = qCard(s, 'Tarifs', 'cash'); qKV(k, 'Zone payante (centre-ville, bleu sur la carte)', PAID.price + ' $ / h'); qKV(k, 'Parkings à barrière', LOT_PRICE + ' $ à l’entrée'); }
+    else { const left = Math.max(0, ticketUntil(st.car) - gameNow()); qHero(s, { ic: 'ticket', k: 'Voiture garée en zone payante', v: left > 0 ? Math.round(left) + ' min' : st.fined ? 'Amende' : 'Sans ticket', sub: left > 0 ? 'Ticket encore valable (temps du jeu)' : st.fined ? 'Amende reçue : paie un ticket' : 'Paie un ticket pour éviter l’amende', tone: left > 0 ? '' : 'bad' });
+      const k = qCard(s, 'Payer un ticket', 'cash'), g = qGrid(k); for (const hh of [1, 3, 6]) qBtn(g, hh + ' h · ' + PAID.price * hh + ' $', () => payStreet(hh), M.money < PAID.price * hh, hh === 1); }
     const lot = lotsParking.slice().sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z))[0];
-    if (lot) s.append(prow('📍 GPS vers le parking le plus proche', () => gpsSet(lot.x, lot.z, 'Parking')));
+    if (lot) qAct(s, { ic: 'pin', t: 'Parking le plus proche', meta: qD(pdist(lot.x, lot.z)), fn: () => gpsSet(lot.x, lot.z, 'Parking') });
   },
   logement(s) {
-    if (!L.props.length) s.append(pel('p', 'pt', 'Aucun bien. Va à l’accueil d’un immeuble (acheter, louer, visiter) ou à l’agence immobilière.'));
-    for (const p of L.props) { const u = doors[p.uid];
-      s.append(pel('p', 'pt', '🏠 ' + u.label + ' — ' + (p.own ? 'à toi' : 'loué') + ' · ' + MODE_LABEL[p.mode] + (p.furnished ? ' · meublé' : ' · vide') + (p.mode === 'invest' ? (p.tenant > 0 ? '\nRecherche de locataire…' : '\nRevenu : ' + unitRent(u, p.furnished) + ' $ / 5 min') : !p.own ? '\nLoyer : ' + unitRent(u, p.furnished) + ' $ dans ' + Math.ceil(p.due) + ' s' : '')));
-      s.append(prow('📍 GPS', () => gpsSet(u.x, u.z, 'Appartement ' + u.label)));
-      if (p.mode !== 'principal') s.append(prow('🏠 Résidence principale', () => setMode(p, 'principal')));
-      if (p.own && p.mode !== 'invest') s.append(prow('📈 Mettre en investissement', () => setMode(p, 'invest')));
-      if (p.mode === 'invest') s.append(prow('🏡 Reprendre comme résidence secondaire', () => setMode(p, 'secondaire'), residences().length >= 2)); }
+    if (!L.props.length) qEmpty(s, 'key', 'Aucun logement', 'Achète, loue ou visite à l’accueil d’un immeuble, ou passe à l’agence immobilière.');
+    for (const p of L.props) { const u = doors[p.uid], k = qCard(s, 'Appartement ' + u.label, 'house', p.own ? 'à toi' : 'loué');
+      qKV(k, 'Usage', MODE_LABEL[p.mode]); qKV(k, 'Ameublement', p.furnished ? 'meublé' : 'vide');
+      if (p.mode === 'invest') qKV(k, 'Revenu', p.tenant > 0 ? 'recherche de locataire…' : unitRent(u, p.furnished) + ' $ / 5 min', 'ok'); else if (!p.own) qKV(k, 'Loyer', unitRent(u, p.furnished) + ' $ dans ' + Math.ceil(p.due) + ' s');
+      qAct(k, { ic: 'pin', t: 'GPS', meta: qD(pdist(u.x, u.z)), fn: () => gpsSet(u.x, u.z, 'Appartement ' + u.label) });
+      if (p.mode !== 'principal') qAct(k, { ic: 'house', t: 'En faire ma résidence principale', fn: () => setMode(p, 'principal') });
+      if (p.own && p.mode !== 'invest') qAct(k, { ic: 'stats', t: 'Mettre en investissement', sub: 'Un locataire paie un loyer', fn: () => setMode(p, 'invest') });
+      if (p.mode === 'invest') qAct(k, { ic: 'key', t: 'Reprendre comme résidence secondaire', dis: residences().length >= 2, fn: () => setMode(p, 'secondaire') }); }
     const a = doors.filter(d => d.type === 'appart' && !d.unit).sort((x, y) => pdist(x.x, x.z) - pdist(y.x, y.z)).slice(0, 3);
-    for (const d of a) s.append(prow('🏢 Immeuble à ' + Math.round(pdist(d.x, d.z)) + ' m — GPS', () => gpsSet(d.x, d.z, 'Immeuble')));
+    if (a.length) { const k = qCard(s, 'Immeubles proches', 'pin', 'accueil'); for (const d of a) qAct(k, { em: '🏢', t: 'Immeuble', meta: qD(pdist(d.x, d.z)), fn: () => gpsSet(d.x, d.z, 'Immeuble') }); }
   },
   publics(s) {
-    s.append(pel('p', 'pt', '🚓 Amendes : ' + L.fines + ' $' + (L.fines ? ' (arrestation au-delà de ' + ARREST_LIMIT + ' $)' : '') + '\n🧾 Impôts : ' + (L.taxes || 0) + ' $\n🏦 Compte : ' + L.bank + ' $ (découvert max −' + DEBT_LIMIT + ' $)\nLe paiement se fait au guichet du bâtiment.'));
+    const due = L.fines + (L.taxes || 0); qHero(s, { ic: 'shield', k: 'À régler', v: due + ' $', sub: due ? 'Paiement au guichet du bâtiment' : 'Tu es en règle', tone: due ? 'bad' : 'ok' });
+    const k = qCard(s, 'Mon dossier', 'scroll'); qKV(k, 'Amendes', L.fines + ' $', L.fines ? 'bad' : ''); if (L.fines) qKV(k, 'Arrestation au-delà de', ARREST_LIMIT + ' $'); qKV(k, 'Impôts', (L.taxes || 0) + ' $', L.taxes ? 'bad' : ''); qKV(k, 'Compte', L.bank + ' $'); qKV(k, 'Découvert maximum', '−' + DEBT_LIMIT + ' $');
     const go = (svc, label) => { const d = doors.filter(x => x.service === svc).sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z))[0]; if (d) gpsSet(d.x, d.z, label); };
-    s.append(prow('🚓 Payer mes amendes → commissariat le plus proche', () => go('police', 'Commissariat'), !L.fines));
-    s.append(prow('🧾 Payer mes impôts → mairie la plus proche', () => go('mairie', 'Mairie'), !L.taxes));
+    qAct(s, { ic: 'shield', t: 'Payer mes amendes', sub: 'GPS vers le commissariat le plus proche', meta: L.fines ? L.fines + ' $' : '', dis: !L.fines, fn: () => go('police', 'Commissariat') });
+    qAct(s, { ic: 'scroll', t: 'Payer mes impôts', sub: 'GPS vers la mairie la plus proche', meta: L.taxes ? L.taxes + ' $' : '', dis: !L.taxes, fn: () => go('mairie', 'Mairie') });
   },
-  fournisseurs(s) { const co = myCompany(); if (!co) { s.append(pel('p', 'pt', 'Il te faut une entreprise : elle se crée à la mairie.')); s.append(prow('📍 GPS vers la mairie', () => { gpsTo('mairie', 'Mairie'); togglePhone(false); })); return; }
-    s.append(pel('p', 'pt', '💰 Trésorerie : ' + Math.round(co.cash) + ' $ · commande ×' + FAC.sq + ' (change la quantité au bureau)'));
-    const { G } = supplierGroups(co, false); if (!G.size) s.append(pel('p', 'pt', 'Aucune matière à acheter pour tes produits.'));
-    for (const [from, L2] of G) { const t = supTerms(L2[0], FAC.sq); s.append(pel('p', 'pt', '🏢 ' + from + ' · livraison ' + fmtMin(t.min))); for (const o of L2) { const tt = supTerms(o, FAC.sq), tot = Math.round((o.p * FAC.sq + tt.fee) * 100) / 100; s.append(prow('🛒 ' + o.n + ' ×' + FAC.sq + ' — ' + tot + ' $', () => { const r = supOrder(co, o, FAC.sq); banner(r.ok ? '🚚 ' + r.msg : '⚠️ ' + r.why, 2600); phoneRender(); })); } }
-    s.append(pel('p', 'pt', '🚚 En route : ' + ((co.inbound || []).length ? co.inbound.map(ib => ib.n + ' × ' + ECO.itemName(ib.id) + ' (' + fmtMin(Math.max(0, ib.due - gameNow())) + ')').join(' · ') : 'rien')));
-    s.append(pel('p', 'pt', '📑 Contrats actifs : ' + (co.contracts || []).length));
-    s.append(prow('🏢 Gestion complète (contrats, commandes, employés…)', () => { togglePhone(false); FAC.tab = 'fournisseurs'; openFactory(); })); },
+  fournisseurs(s) { const co = myCompany();
+    if (!co) { qEmpty(s, 'trade', 'Il te faut une entreprise', 'Elle se crée à la mairie.'); qAct(s, { ic: 'pin', t: 'GPS vers la mairie', pri: true, fn: () => { gpsTo('mairie', 'Mairie'); togglePhone(false); } }); return; }
+    qHero(s, { ic: 'coin', k: co.name || 'Mon entreprise', v: Math.round(co.cash).toLocaleString('fr-FR') + ' $', sub: 'Commande ×' + FAC.sq + ' (quantité réglable au bureau)' });
+    const { G } = supplierGroups(co, false); if (!G.size) qText(s, 'Aucune matière à acheter pour tes produits.', 'dim');
+    for (const [from, L2] of G) { const t = supTerms(L2[0], FAC.sq), k = qCard(s, from, 'box', 'livraison ' + fmtMin(t.min)); for (const o of L2) { const tt = supTerms(o, FAC.sq), tot = Math.round((o.p * FAC.sq + tt.fee) * 100) / 100; qAct(k, { ic: 'cart', t: o.n + ' ×' + FAC.sq, meta: tot + ' $', fn: () => { const r = supOrder(co, o, FAC.sq); banner(r.ok ? '🚚 ' + r.msg : '⚠️ ' + r.why, 2600); } }); } }
+    const k = qCard(s, 'Suivi', 'rocket'); const ib = co.inbound || []; if (!ib.length) qKV(k, 'Livraisons en route', 'aucune'); for (const x of ib) qKV(k, x.n + ' × ' + ECO.itemName(x.id), fmtMin(Math.max(0, x.due - gameNow()))); qKV(k, 'Contrats actifs', String((co.contracts || []).length));
+    qAct(s, { ic: 'settings', t: 'Gestion complète', sub: 'Contrats, commandes, employés…', fn: () => { togglePhone(false); FAC.tab = 'fournisseurs'; openFactory(); } }); },
   internet(s) {
-    utilMigrate(); s.append(pel('p', 'pt', '🔌 Mes contrats' + (L.home === null ? ' · il faut un logement pour souscrire' : '')));
-    for (const [k, u] of Object.entries(UTILS)) s.append(prow(L[k] ? u.ic + ' ' + u.n + ' ✔ actif — résilier' : u.ic + ' Souscrire ' + u.n + ' · ' + u.p + ' $ / semaine', () => utilToggle(k), !L[k] && L.home === null));
-    const bar = pel('input', 'psearch'); bar.placeholder = 'Rechercher dans Cartoon City…'; bar.value = PH.web || ''; s.append(bar);
+    utilMigrate(); const bar = pel('input', 'psearch'); bar.placeholder = 'Rechercher dans Cartoon City…'; bar.value = PH.web || ''; s.append(bar);
     const out = pel('div'); s.append(out);
-    const run = () => { PH.web = bar.value; out.innerHTML = ''; const q = bar.value.toLowerCase().trim(); if (!q) { out.append(pel('p', 'pt dim', 'Ex. : banque, pizza, hôpital, garage, métier, appartement')); return; }
+    const run = () => { PH.web = bar.value; out.innerHTML = ''; const q = bar.value.toLowerCase().trim(); if (!q) { qChips(out, ['banque', 'pizza', 'hôpital', 'garage', 'métier', 'appartement']).querySelectorAll('span').forEach(sp => { sp.onclick = () => { bar.value = sp.textContent; run(); }; }); return; }
       const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), nq = norm(q), hit = (...ss) => ss.some(s => norm(s).includes(nq));
       const res = destinations().filter(([n]) => hit(n));
       for (const d of doors) { if (d.unit) continue; const nm = shopName(d), lab = d.service ? SERVICES[d.service].label : d.type === 'resto' ? 'Restaurant' : d.type === 'epicerie' ? 'Épicerie' : d.type === 'jouets' ? 'Salle de sport' : d.type === 'appart' ? 'Immeuble appartements' : '';
@@ -8334,9 +8427,11 @@ const APP = {
       if (/resto|pizza|manger|faim/.test(q)) res.push(...doors.filter(d => d.type === 'resto').slice(0, 3).map(d => ['🍕 Restaurant n°' + d.id, d.x, d.z]));
       if (/appart|logement|immeuble|louer/.test(q)) res.push(...doors.filter(d => d.type === 'appart').sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z)).slice(0, 3).map(d => ['🏢 Immeuble (accueil)', d.x, d.z]));
       if (/m[ée]tier|job|travail|emploi/.test(q)) for (const [k, j] of Object.entries(JOBS)) { const sp = jobSpots.find(x => x.def.job === k); if (sp) res.push([j.icon + ' ' + j.label, sp.pos.x, sp.pos.z]); }
-      if (!res.length) out.append(pel('p', 'pt dim', 'Aucun résultat'));
-      for (const [n, x, z] of res.slice(0, 15)) { const b = pel('button', 'pr', n + ' · ' + Math.round(pdist(x, z)) + ' m'); b.onclick = () => { gpsSet(x, z, n); }; out.append(b); } };
+      if (!res.length) qText(out, 'Aucun résultat', 'dim');
+      for (const [n, x, z] of res.slice(0, 15)) { const b = pel('button', 'qact'); b.append(QI('pin')); const t = pel('div', 'qtx'); t.append(pel('b', '', n)); b.append(t, pel('em', '', qD(pdist(x, z)))); b.onclick = () => { gpsSet(x, z, n); }; out.append(b); } };
     bar.oninput = run; bar.onkeydown = (e) => e.stopPropagation(); run(); setTimeout(() => bar.focus(), 50);
+    const k = qCard(s, 'Mes contrats', 'bolt', L.home === null ? 'il faut un logement' : 'par semaine');
+    for (const [kk, u] of Object.entries(UTILS)) qAct(k, { em: u.ic, t: u.n, sub: L[kk] ? 'Actif · touche pour résilier' : 'Souscrire', meta: L[kk] ? '✔' : u.p + ' $', dis: !L[kk] && L.home === null, fn: () => utilToggle(kk) });
   },
 };
 function phoneRender() {
@@ -8345,16 +8440,16 @@ function phoneRender() {
   sb.innerHTML = ''; sb.append(pel('span', '', hh), pel('span', 'phm', '💵 ' + M.money + ' $'), pel('span', '', (PH.battery < 20 ? '🪫 ' : '🔋 ') + Math.round(PH.battery) + ' %'));
   const body = $('phBody'); body.innerHTML = ''; PH.mapCanvas = null; PH.gpsBox = null;
   if (!PH.app) {
+    body.style.setProperty('--ac', '#1d2740'); { const W = wxState(), lab = { clair: '☀️ Ciel dégagé', nuageux: '☁️ Nuageux', pluie: '🌧️ Pluie' }[W.s] || ''; const hd = qHero(body, { k: 'Jour ' + GT.day, v: hh, sub: lab }); hd.classList.add('home'); }
     const q = pel('input', 'psearch'); q.placeholder = '🔎 Rechercher une appli'; q.value = PH.q; body.append(q);
     const grid = pel('div', 'pgrid'); body.append(grid);
     const fill = () => { grid.innerHTML = ''; for (const a of APPS.filter(a => a.n.toLowerCase().includes(PH.q.toLowerCase()))) { const b = pel('button', 'papp'); const im = pel('img'); im.src = 'ui/' + a.ic + '.png'; b.append(im, pel('span', '', a.n)); b.onclick = () => phoneGo(a.id); grid.append(b); } };
     q.oninput = () => { PH.q = q.value; fill(); }; q.onkeydown = (e) => e.stopPropagation(); fill();
-    const nt = pel('div', 'pnot'); nt.append(pel('b', '', 'Notifications'));
-    if (!PH.notifs.length) nt.append(pel('p', 'dim', 'Rien de nouveau'));
-    for (const n of PH.notifs.slice(0, 5)) nt.append(pel('p', '', n.hh + ' · ' + n.app + ' — ' + n.text));
-    body.append(nt);
+    const nt = qCard(body, 'Notifications', 'chat', PH.notifs.length ? String(PH.notifs.length) : '');
+    if (!PH.notifs.length) qText(nt, 'Rien de nouveau', 'dim');
+    for (const n of PH.notifs.slice(0, 5)) { const r = pel('div', 'qnot'); r.append(pel('small', '', n.hh + ' · ' + n.app), pel('span', '', n.text)); nt.append(r); }
   } else {
-    const a = APPS.find(x => x.id === PH.app); const h = pel('div', 'phead'); const im = pel('img'); im.src = 'ui/' + a.ic + '.png'; h.append(im, pel('b', '', a.n)); body.append(h);
+    const a = APPS.find(x => x.id === PH.app); body.style.setProperty('--ac', a.c || '#1d2740'); const h = pel('div', 'phead'); const im = pel('img'); im.src = 'ui/' + a.ic + '.png'; h.append(im, pel('b', '', a.n)); body.append(h);
     APP[PH.app](body);
   }
 }
@@ -8977,6 +9072,41 @@ function start() {
       } else if (auto === 'utilnet') {
         const d = doors.find(d => d.type === 'appart' && !d.service); setHome(d, true); L.bank = 100; L.eau = L.elec = false; game.on = true; togglePhone(true); phoneGo('internet');
         const r = []; utilToggle('eau'); r.push('eau=' + L.eau + ' bank=' + L.bank); utilToggle('elec'); r.push('elec=' + L.elec + ' bank=' + L.bank); utilToggle('eau'); r.push('eauResil=' + !L.eau); utilToggle('eau'); phoneRender(); console.log('UTILNET ' + r.join(' '));
+      } else if (auto === 'vdrv') { game.on = true; window.PENDING = (async () => { if (!VCAT.length) await loadVCat(); const out = {}; for (const n of (Q.get('only') || 'Car_250').split(',')) { const v = VCAT.find(q => q.n === n); const c = await buyVeh(null, v, { x: player.pos.x + 4, z: player.pos.z }); player.inCar = c; c.speed = 0; c.fuel = 100;
+            const p0 = c.obj.position.clone(), r0 = c.obj.rotation.y; keys.clear(); keys.add('KeyW'); for (let i = 0; i < 60; i++) { updatePlayerCar(0.05); updateWheels(0.05); } keys.clear(); const W = c.obj.userData.wheels || [];
+            out[n] = { moved: +p0.distanceTo(c.obj.position).toFixed(1), turn: +(c.obj.rotation.y - r0).toFixed(3), wheels: W.length, spin: W.map(w => +w.pv.rotation.x.toFixed(1)), offAxis: W.some(w => Math.abs(w.pv.rotation.y) > 1e-6 || Math.abs(w.pv.rotation.z) > 1e-6), len: +new THREE.Box3().setFromObject(c.obj).getSize(new THREE.Vector3()).z.toFixed(2) }; player.inCar = null; scene.remove(c.obj); }
+          console.log('VDRV ' + JSON.stringify(out).slice(0, 290)); })();
+      } else if (auto === 'vclose') { window.PENDING = (async () => { if (!VCAT.length) await loadVCat(); const L2 = Q.get('only').split(','), X0 = 3000, Y0 = 300, Z0 = 3000; setFreeCam(true);
+          const fl = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x9aa4ad })); fl.position.set(X0, Y0, Z0); scene.add(fl); let cur = [], k = 0;
+          const show = async () => { for (const o of cur) scene.remove(o); cur = []; const n0 = L2[k++]; await loadVeh(n0).catch(() => {}); const n = 'V_' + n0; if (!proto[n]) return;
+            // 4 copies: side, side with the wheels turned 1/8 turn, from above, front 3/4
+            const bs = proto[n].bb.getSize(new THREE.Vector3()), Lm = Math.max(bs.x, bs.z), Wm = Math.min(bs.x, bs.z), xs = [0, Lm + 2.5]; window._VCX = xs[1] / 2; window._VCD = 2 * Lm + 3;
+            for (const [dx, ry, sp] of [[xs[0], Math.PI / 2, 0.8], [xs[1], Math.PI * 0.82, 0]]) { const o = makeObject(n); o.position.set(X0 + dx, Y0 + 0.24, Z0); o.rotation.y = ry; scene.add(o); cur.push(o); if (sp) for (const w of o.userData.wheels || []) w.pv.rotation.x -= sp; for (const w of o.userData.wheels || []) w.pv.traverse(m => { if (m.isMesh && sp) { m.material = m.material.clone(); m.material.color.setHex(0xff2020); } }); }
+            const t = textPlaque(n0 + ' · ' + (proto[n].wheelInfo || []).map(w => w.steer).join('/') + ' · k' + proto[n].k, '#222', 4); t.position.set(X0 + window._VCX, Y0 + bs.y + 2.5, Z0 - 3); scene.add(t); cur.push(t);
+            camera.position.set(X0 + window._VCX, Y0 + window._VCD * 0.55, Z0 + window._VCD * 1.15); controls.target.set(X0 + window._VCX, Y0 + 0.4, Z0); controls.update(); };
+          window.NEXT = async () => { await show(); if (k >= L2.length) window.NEXT = null; setTimeout(() => { if (useAO) composer.render(); else renderer.render(scene, camera); window.DONE = 1; }, 600); }; await show(); if (k >= L2.length) window.NEXT = null; })();
+      } else if (auto === 'vwheel') { window.PENDING = (async () => { if (!VCAT.length) await loadVCat(); const A = +(Q.get('a') || 0), B = +(Q.get('b') || 9999), out = [];
+          for (const vv of VCAT.slice(A, B)) { await loadVeh(vv.n).catch(() => {}); const P2 = proto['V_' + vv.n]; if (!P2) { out.push({ n: vv.n, miss: 1 }); continue; } const o = makeObject('V_' + vv.n), bb = new THREE.Box3().setFromObject(o), sz = bb.getSize(new THREE.Vector3()), W = P2.wheelInfo || [];
+            const bot = W.map(w => w.c.y - w.r), lowW = W.length ? Math.min(...bot) : 0;
+            out.push({ n: vv.n, cat: vv.cat, t: vv.type, hide: vv.hide ? 1 : 0, nw: W.length, piv: (o.userData.wheels || []).length, node: W.length ? 1 : 0, steer: W.map(w => w.steer || 0), shape: W.map(w => w.size ? +(Math.abs(w.size[1] - w.size[2]) / Math.max(w.size[1], w.size[2])).toFixed(2) : 0), thick: W.map(w => w.size ? +(w.size[0] / w.size[1]).toFixed(2) : 0),
+              gnd: W.length ? +(Math.max(...bot) - lowW).toFixed(2) : 0, lift: W.length ? +(lowW - bb.min.y).toFixed(2) : 0, L: +Math.max(sz.x, sz.z).toFixed(2), Wd: +Math.min(sz.x, sz.z).toFixed(2), H: +sz.y.toFixed(2), lr: [W.filter(w => w.c.x < -0.05).length, W.filter(w => w.c.x > 0.05).length], k: P2.k, rg: (() => { const R2 = W.filter(w => w.size && w.size[0] / w.size[1] > 0.15 && Math.abs(w.size[1] - w.size[2]) / Math.max(w.size[1], w.size[2]) < 0.2); if (!R2.length) return -1; const bt = R2.map(w => w.c.y - w.r); return +(Math.max(...bt) - Math.min(...bt)).toFixed(2); })() }); }
+          for (const r of out) console.log('VW ' + JSON.stringify({ n: r.n, nw: r.nw, steer: r.steer, rg: r.rg, lr: r.lr, k: r.k, L: r.L }).slice(0, 290)); console.log('VWDONE ' + out.length); })();
+      } else if (auto === 'dealer2') { game.on = true; L.permis = true; M.money = 2000; L.bank = 60000; window.PENDING = (async () => { if (!VCAT.length) await loadVCat(); const d = doors.filter(x => x.service === 'concession')[0];
+          const steps = [() => { DSTATE.cat = 'car'; DSTATE.page = 0; dealerUI2(d); }, () => { DSTATE.sort = 'conso'; dealerUI2(d); }, () => { DSTATE.sort = 'coffre'; DSTATE.type = ''; dealerUI2(d); }, () => { DSTATE.cat = 'truck'; DSTATE.sort = 'places'; DSTATE.type = ''; DSTATE.page = 0; dealerUI2(d); },
+            async () => { closeMenu(); const v = VCAT.find(q => q.cat === 'car' && !q.hide && !q.business); const c = await buyVeh(d, v); c.hp = 71; c.fuel = 42; carInit(c); c.km = 123.4; c.tire = 55; player.pos.set(c.obj.position.x + 1.5, SW, c.obj.position.z); vehiclePanel(c); },
+            () => { closeMenu(); const c = L.owned[L.owned.length - 1]; player.pos.set(c.obj.position.x + 60, SW, c.obj.position.z); vehicleMenu(c); },
+            async () => { closeMenu(); DSTATE.cat = 'car'; DSTATE.sort = 'prix'; DSTATE.type = ''; DSTATE.energy = ''; DSTATE.page = 0; dealerUI2(d); const n0 = L.owned.length, b0 = M.money + L.bank, b = document.querySelector('#menu .dcar .dbuy'); b.click(); const lab1 = b.textContent; b.click(); await new Promise(r => setTimeout(r, 1500)); console.log('DLBUY ' + JSON.stringify({ confirm: lab1, bought: L.owned.length - n0, paid: b0 - M.money - L.bank, menuOpen: UI.open })); }];
+          let k = 0; const run = async (first) => { try { await steps[k++](); } catch (e) { console.log('DLERR ' + e.message); } console.log('DL step ' + k + ' cards=' + document.querySelectorAll('#menu .dcar').length); if (k >= steps.length) window.NEXT = null; if (!first) setTimeout(() => { window.DONE = 1; }, 700); };
+          window.NEXT = () => run(false); await run(true); })();
+      } else if (auto === 'phoneclick') { game.on = true; M.money = 320; L.bank = 1500; const o = {}; setHome(doors.find(d => d.type === 'appart' && !d.unit), false); L.gps = null; togglePhone(true);
+        phoneGo('banque'); const b0 = L.bank; document.querySelector('#phBody .qbtn').click(); o.deposit = L.bank - b0;
+        phoneHome(); phoneGo('logement'); [...document.querySelectorAll('#phBody .qact')].find(b => /GPS/.test(b.textContent)).click(); o.logGps = !!L.gps; L.gps = null;
+        phoneHome(); phoneGo('internet'); const inp = document.querySelector('#phBody .psearch'); inp.value = 'banque'; inp.oninput(); const res = document.querySelectorAll('#phBody .qact'); o.results = res.length; res[0].click(); o.netGps = !!L.gps; o.appAfter = PH.app;
+        phoneHome(); phoneGo('carte'); o.mapRows = document.querySelectorAll('#phBody .qact').length; phoneHome(); phoneGo('livraison'); document.querySelector('#phBody .qact').click(); o.menuRows = document.querySelectorAll('#phBody .qact').length;
+        console.log('PHCLICK ' + JSON.stringify(o));
+      } else if (auto === 'phoneall') { // every phone app, one screenshot each (home first)
+        game.on = true; M.money = 320; L.bank = 1500; if (Q.get('rich')) { try { setHome(doors.find(d => d.type === 'appart' && !d.unit), false); buyDealerCar(doors.find(d => d.service === 'concession'), ['Car_1_A', 'Citadine', 0, 0, 90]); const c = L.owned[L.owned.length - 1]; c.hp = 62; c.fuel = 35; L.fines = 40; L.taxes = 25; phoneNotify('🔧 Réparateur', 'Exemple de notification'); } catch (e) { console.log('RICHERR ' + e.message); } } togglePhone(true); let qi = 0; const ids = APPS.map(a => a.id).filter(id => !Q.get('only') || Q.get('only').split(',').includes(id));
+        window.NEXT = () => { phoneHome(); try { phoneGo(ids[qi++]); } catch (e) { console.log('PHERR ' + ids[qi - 1] + ' ' + e.message); } if (qi >= ids.length) window.NEXT = null; setTimeout(() => { window.DONE = 1; }, 400); };
       } else if (auto === 'phone') {
         game.on = true; M.money = 120; togglePhone(true); const a = Q.get('app'); if (a) phoneGo(a); if (a === 'internet') { PH.web = 'banque'; phoneRender(); }
         window.MSTATE = { apps: document.querySelectorAll('.papp').length, rows: document.querySelectorAll('#phBody .pr').length };
