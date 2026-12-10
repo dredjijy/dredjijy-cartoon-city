@@ -22,7 +22,8 @@ const MOBILE = !!Q.get('touch') || matchMedia('(pointer:coarse)').matches;
 // graphics quality: bas / moyen / haut (saved). Auto: mobile -> bas, small CPU -> moyen, otherwise haut, then adapted to the measured FPS
 const QSET = { bas: { dpr: 1, shadow: 1024, area: 50, shEvery: 2, lights: 1, ao: false, far: 200, fog: [70, 180], anim: 30, view: 170, detail: 55, nat: 150 },
   moyen: { dpr: 1, shadow: 1024, area: 70, shEvery: 1, lights: 2, ao: false, far: 380, fog: [160, 360], anim: 60, view: 340, detail: 95, nat: 300 },
-  haut: { dpr: 2, shadow: 4096, area: 260, shEvery: 1, lights: 6, ao: true, far: 3000, fog: [600, 1800], anim: 180, view: 1e9, detail: 260 } };
+  haut: { dpr: 1.5, shadow: 2048, area: 140, shEvery: 2, lights: 4, ao: false, far: 900, fog: [350, 850], anim: 80, view: 600, detail: 200, nat: 450 },
+  ultra: { dpr: 2, shadow: 4096, area: 260, shEvery: 1, lights: 6, ao: true, far: 3000, fog: [600, 1800], anim: 180, view: 1e9, detail: 260 } }; // ultra = the former 'haut' (occlusion, 3 km view), only by hand
 let QUAL = Q.get('q') || (() => { try { return localStorage.getItem('cc_quality'); } catch (e) { return null; } })() || 'auto';
 const QAUTO = QUAL === 'auto';
 if (QAUTO) QUAL = MOBILE ? 'bas' : (navigator.hardwareConcurrency || 4) >= 8 ? 'haut' : 'moyen';
@@ -54,6 +55,13 @@ renderer.shadowMap.type = MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
+// quality 'bas' (phones): the standard (physically based) materials are drawn with the simpler Lambert lighting, same colours, textures and shapes
+const LAMB = QUAL === 'bas' && !Q.get('pbr'), LCACHE = new WeakMap();
+function lambOf(m) { if (!m || !m.isMeshStandardMaterial || m.userData.keepPBR) return m; let l = LCACHE.get(m); if (l) return l;
+  l = new THREE.MeshLambertMaterial({ map: m.map, vertexColors: m.vertexColors, transparent: m.transparent, opacity: m.opacity, side: m.side, alphaTest: m.alphaTest, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity, flatShading: m.flatShading, depthWrite: m.depthWrite, depthTest: m.depthTest, toneMapped: m.toneMapped, fog: m.fog, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits, alphaMap: m.alphaMap, name: m.name });
+  l.color = m.color; l.emissive = m.emissive; if (m.onBeforeCompile) l.onBeforeCompile = m.onBeforeCompile; if (m.customProgramCacheKey) l.customProgramCacheKey = m.customProgramCacheKey; l.userData = m.userData; LCACHE.set(m, l); LCACHE.set(l, l); return l; }
+function lambify(root) { root.traverse(o => { if (o.isMesh && o.material) o.material = Array.isArray(o.material) ? o.material.map(lambOf) : lambOf(o.material); }); }
+if (LAMB) { const add0 = scene.add.bind(scene); scene.add = (...objs) => { for (const o of objs) if (o && o.traverse) lambify(o); return add0(...objs); }; }
 const camera = new THREE.PerspectiveCamera(MOBILE ? 50 : 40, innerWidth / innerHeight, 0.5, SHOT ? 3000 : QS.far);
 const controls = new MapControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -368,6 +376,7 @@ function sFoot(name, x, z, rot, sc) { if (SPOLE.test(name)) return [x - 0.3, z -
   for (const [bx, bz] of [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.min.x, b.max.z], [b.max.x, b.max.z]]) { const px = x + (bx * c + bz * s) * sc, pz = z + (-bx * s + bz * c) * sc; x0 = Math.min(x0, px); x1 = Math.max(x1, px); z0 = Math.min(z0, pz); z1 = Math.max(z1, pz); } return [x0, z0, x1, z1]; }
 function sHits(f) { const out = []; const a = Math.floor(f[0] / 6) - 1, b = Math.floor(f[2] / 6) + 1, c = Math.floor(f[1] / 6) - 1, d = Math.floor(f[3] / 6) + 1; for (let i = a; i <= b; i++) for (let j = c; j <= d; j++) for (const e of SREG.get(i + ',' + j) || []) if (!e.gone && Math.min(f[2], e.f[2]) - Math.max(f[0], e.f[0]) > 0.05 && Math.min(f[3], e.f[3]) - Math.max(f[1], e.f[1]) > 0.05) out.push(e); return out; }
 function put(name, x, y, z, rot = 0, sc = 1, sy) {
+  if (put._skip) return; // thinned countryside: the call still happened (same random sequence for the rest of the map), nothing is placed
   if (!proto[name]) { console.warn('missing', name); return; }
   let sfoot = null; if (!put._raw) name = variantOf(name, x, z); /* footprint of the variant actually placed */
   if (SPROP.test(name) && (y === 0 || y < 3) && Math.abs(x) < HALF + 14 && Math.abs(z) < HALF + 14 && !put._raw) { sfoot = sFoot(name, x, z, rot, sc); const hit = sHits(sfoot);
@@ -512,7 +521,7 @@ function clearDoorways() {
 // ---- static city merged per 112 m chunk and per material: a handful of draw calls per chunk instead of one per model,
 // chunks beyond the view radius are not drawn at all (the city is streamed around the player)
 const CHUNKS = [], MRANGE = {}, LAZYHK = {}; const MCH = 112;
-const LAZY = [], LAZY_ON = !Q.get('nolazy') && (QUAL === 'bas' || QUAL === 'moyen'); let lazyMem = 0;
+const LAZY = [], LAZY_ON = !Q.get('nolazy') && QUAL !== 'ultra'; let lazyMem = 0;
 let lazyAt = null;
 // ---- streamed city chunks: the vertex merge runs in a Web Worker (it froze the main thread 15-70 ms per chunk while driving);
 // the main thread only wraps the returned arrays and adds at most one new chunk per frame (spreads the GPU uploads);
@@ -613,7 +622,7 @@ function buildInstances() {
       const im = new THREE.InstancedMesh(part.geo, part.mat, b.mats.length);
       (b.meshes || (b.meshes = [])).push(im);
       for (let i = 0; i < b.mats.length; i++) { _m.multiplyMatrices(b.mats[i], part.mtx); im.setMatrixAt(i, _m); }
-      im.castShadow = QUAL !== 'bas' && !/Tile|Road|Grass|Base_Basket|Court|Kerb|Pebles|ParkRoad|KF_Hill/.test(b.name);
+      im.castShadow = QUAL !== 'bas' && !/Tile|Road|Grass|Base_Basket|Court|Kerb|Pebles|ParkRoad|KF_Hill|Flower|Bush|Pot|Bollard|Trashbin|Pebble|D_Grass|D_Bone|Rock_\d|Lights_|PostBox|Hydrant|Cone/.test(b.name);
       im.receiveShadow = true;
       im.computeBoundingSphere(); if (b.inst) { im.userData.small = /^(Grass|Flower|Flowers|D_Grass|D_Pebble|D_Bone|Bush|KF_Grass|KF_Bush)/.test(b.name); im.userData.near = /^(KF_|N_Conifer|N_Big|N_Poplar)/.test(b.name); INSTC.push(im); }
       scene.add(im); draws++;
@@ -643,6 +652,17 @@ function buildInstances() {
 }
 // draw only what is inside the view radius (fog hides the edge)
 let cullT = 0; const INSTC = [];
+// ---- fluidity (Dec 2026): the static scenery never moves, so its matrices are computed once instead of every frame (same picture, much less CPU)
+const _o3UMW = THREE.Object3D.prototype.updateMatrixWorld;
+function SKIPH(f) { if (this.visible) _o3UMW.call(this, f); } // hidden subtree: no matrix work (static cells; characters hidden by the LOD, back to normal as soon as they are shown)
+const skipHidden = o => { if (o && o.updateMatrixWorld === _o3UMW) o.updateMatrixWorld = SKIPH; };
+const freezeObj = o => { if (!o || !o.matrixAutoUpdate) return 0; o.updateMatrix(); o.matrixAutoUpdate = false; return 1; };
+function freezeStatic() { let n = 0; if (Q.get('nofreeze')) return 0; // comparison tests: the old behaviour
+  for (const c of SCELLS) { for (const o of c.m) n += freezeObj(o); skipHidden(c.g); }
+  for (const o of CHUNKS) n += freezeObj(o); for (const o of INSTC) n += freezeObj(o);
+  for (const b of buckets.values()) if (b.meshes) for (const o of b.meshes) n += freezeObj(o);
+  for (const t of TERRAIN.tiles || []) { n += freezeObj(t.lo); n += freezeObj(t.hi); }
+  scene.updateMatrixWorld(true); console.log('FREEZE ' + n); return n; }
 // dense lawn (Forest Nature grass tufts) rebuilt around the player every few metres: a carpet near the camera, nothing far away
 const GRASS = { ims: null, cx: 1e9, cz: 1e9, t: 0, R: ({ bas: 20, moyen: 28, haut: 38 })[QUAL] || 28, step: ({ bas: 1.9, moyen: 1.55, haut: 1.35 })[QUAL] || 1.55 };
 function nearRiver(x, z) { const P = WORLD.river; if (!P) return false; for (let k = 0; k + 1 < P.length; k++) { const [ax, az] = P[k], [bx, bz] = P[k + 1]; if (Math.min(ax, bx) - 14 > x || Math.max(ax, bx) + 14 < x || Math.min(az, bz) - 14 > z || Math.max(az, bz) + 14 < z) continue; const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, s = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2)); if (Math.hypot(x - ax - vx * s, z - az - vz * s) < 11) return true; } return false; }
@@ -679,19 +699,28 @@ function cullCity(dt) {
   lazyFlush(); // one streamed chunk handed to the GPU per frame at most
   if (inside && player.pos.x < 5100) { inside = null; cullT = 0; } // left a building by another way than its door: back to the street (the city was left detached: the player stood in the void)
   cityDetach(!!inside && (!SHOT || !!Q.get('detach')));
-  cullT -= dt; if (cullT > 0) return; cullT = 0.25;
-  const R = QS.view || 1e9, cx = camera.position.x, cz = camera.position.z;
+  cullT -= dt; if (cullT > 0) return;
+  // spread over 4 steps of 1/16 s (same full pass every 0.25 s, no 15 ms spike); a jump of the camera or a test: everything at once
+  const R = QS.view || 1e9, cx = camera.position.x, cz = camera.position.z, CU = cullCity;
+  const full = cullT < -0.5 || (SHOT && !window.LIVELOD) || !!Q.get('nofreeze') || !CU.at || Math.hypot(cx - CU.at[0], cz - CU.at[1]) > 40; CU.at = [cx, cz];
+  const ph = full ? -1 : (CU.ph = ((CU.ph || 0) + 1) % 4); cullT = 0.0625; if (full) CU.ph = 0;
+  if (ph > 0) { camera.updateMatrixWorld(); _cfr.setFromProjectionMatrix(_cpm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); cullCells(ph, R, cx, cz); return; }
   for (const r of interiors) { const want = !!(inside && inside.room === r), g = r.group; if (!g) continue; if (want && !g.parent) scene.add(g); else if (!want && g.parent === scene) scene.remove(g); }
   const RS = QS.detail || 1e9;
   if (!inside) { const fc = game.freeCam; updateLazy(fc ? cx : player.pos.x, fc ? cz : player.pos.z, Math.min(R, camera.far), Math.min(RS, camera.far)); } /* inside: the street stays built, nothing to rebuild on the way out */
   camera.updateMatrixWorld(); _cfr.setFromProjectionMatrix(_cpm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  const VF = Math.min(camera.far, scene.fog ? scene.fog.far : 1e9), far = Math.min(VF, Math.max(R * 1.6, RS, Math.min(R * 1.3, 700)));
-  for (const c of SCELLS) { const on = Math.hypot(c.x - cx, c.z - cz) - c.reach < far && _cfr.intersectsSphere(c.sph || (c.sph = new THREE.Sphere(new THREE.Vector3(c.x, 20, c.z), c.reach + 30))); c.g.visible = on; if (!on) continue;
-    for (const o of c.m) { if (o.isInstancedMesh) { const s = o.boundingSphere, d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; o.visible = _cfr.intersectsSphere(s) && d < Math.min(VF, QS.nat || 1e9, o.userData.small ? Math.min(R * 0.6, 250) : o.userData.near ? Math.min(R * 1.3, 700) : R * 1.6); }
-      else { const s = o.geometry.boundingSphere, d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; o.visible = d < (o.userData.small ? RS : R); } } }
+  cullCells(full ? -1 : 0, R, cx, cz);
   if (!SCELLS.length) { for (const im of INSTC) { const s = im.boundingSphere; if (!s) continue; const d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; im.visible = d < (im.userData.small ? Math.min(R * 0.6, 250) : im.userData.near ? Math.min(R * 1.3, 700) : R * 1.6); }
     for (const me of CHUNKS) { const s = me.geometry.boundingSphere, d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; me.visible = d < (me.userData.small ? RS : R); } }
-  const R2 = (R * 0.8) ** 2; for (const c of cars) { const o = c.obj, want = (o.position.x - cx) ** 2 + (o.position.z - cz) ** 2 < R2; if (want && !o.parent) scene.add(o); else if (!want && o.parent === scene) scene.remove(o); }
+  const R2 = (R * 0.8) ** 2, pco = player.inCar && player.inCar.obj; for (const c of cars) { const o = c.obj, d2 = (o.position.x - cx) ** 2 + (o.position.z - cz) ** 2, want = d2 < R2; if (want && !o.parent) scene.add(o); else if (!want && o.parent === scene) scene.remove(o); carLOD(o, d2 > 6400 && o !== pco); }
+  for (const v of RVEH) { const o = v.o; if (o && o.userData.far) carLOD(o, (o.position.x - cx) ** 2 + (o.position.z - cz) ** 2 > 6400 && o !== pco); } // beyond 80 m: one piece per material
+  if (pco && pco.userData.farOn) carLOD(pco, false);
+}
+function cullCells(ph, R, cx, cz) { const RS = QS.detail || 1e9;
+  const VF = Math.min(camera.far, scene.fog ? scene.fog.far : 1e9), far = Math.min(VF, Math.max(R * 1.6, RS, Math.min(R * 1.3, 700)));
+  for (let ci = ph < 0 ? 0 : ph; ci < SCELLS.length; ci += ph < 0 ? 1 : 4) { const c = SCELLS[ci]; const on = Math.hypot(c.x - cx, c.z - cz) - c.reach < far && _cfr.intersectsSphere(c.sph || (c.sph = new THREE.Sphere(new THREE.Vector3(c.x, 20, c.z), c.reach + 30))); c.g.visible = on; if (!on) continue;
+    for (const o of c.m) { if (o.isInstancedMesh) { const s = o.boundingSphere, d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; o.visible = _cfr.intersectsSphere(s) && d < Math.min(VF, QS.nat || 1e9, o.userData.small ? Math.min(R * 0.6, 250) : o.userData.near ? Math.min(R * 1.3, 700) : R * 1.6); }
+      else { const s = o.geometry.boundingSphere, d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; o.visible = d < (o.userData.small ? RS : R); } } }
 }
 
 // ---------------------------------------------------------------- city layout
@@ -829,7 +858,7 @@ function sidewalkProps(cx, cz, bi, bj, opts = {}) {
     if (main) for (let t = -18; t <= 18; t += 6.5) { if (!free(t + 1.2, 1.5)) continue; const [x, z] = pos(t + 1.2); put(pick(['Tree_A_5', 'Tree_A_6', 'Tree_A_7', 'Tree_A_5', 'Tree_A_2']), x, SW, z, rr(0, 6.28), rr(1.5, 1.9)); }
     else for (let t = -16; t <= 16; t += 12) if (chance(0.55) && free(t + 4.5, 1.5)) { const [x, z] = pos(t + 4.5); put(pick(['Tree_A_3', 'Tree_A_6', 'Tree_A_7', 'Tree_A_4']), x, SW, z, rr(0, 6.28), rr(1.5, 1.9)); }
     const extras = [['Trashbin_1_A', 0.7], ['Bench_4_A', 0.45], ['Hydrant', 0.45], ['BinB', 0.15], ['PostBox_1_A', 0.2], ['NewspaperH', 0.15], ['Parkomat', 0.25], ['BikePlace', 0.15], ['FlowerPot_5_1_A', 0.3], ['PlantPot_1_A', 0.2], ['BushPot_1_A', 0.15], ['Trashbag_A_1', 0.12], ['SignHolder_1_A', 0.12], ['Bilboard_2_A', 0.07], ['VENTS_1_A', 0]];
-    for (const [nm, p] of extras) if (chance(p)) { const t = rr(-17, 17); if (!free(t, nm === 'Bilboard_2_A' ? 2.6 : 1)) continue; const [x, z] = pos(t, nm === 'Bench_4_A' ? 21.2 : 22.6); put(nm, x, SW, z, rot + (nm === 'Bench_4_A' ? Math.PI / 2 : 0)); }
+    for (const [nm, p] of extras) if (chance(p)) { const t = rr(-17, 17); if (!free(t, nm === 'Bilboard_2_A' ? 2.6 : 1)) continue; if (/^(PlantPot|BushPot)/.test(nm)) continue; /* empty pots of the pack (soil only, no plant): not placed in the streets any more (the draw stays identical for the rest) */ const [x, z] = pos(t, nm === 'Bench_4_A' ? 21.2 : 22.6); put(nm, x, SW, z, rot + (nm === 'Bench_4_A' ? Math.PI / 2 : 0)); }
     if (chance(0.15) && free(10, 2)) { const [x, z] = pos(10, 21.5); put('FoodCart_1_A', x, SW, z, rot); }
   }
   for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (chance(0.5)) put('Bollards_1_A', cx + sx * 22.5, SW, cz + sz * 21, 0);
@@ -2030,6 +2059,14 @@ function buildWorld() {
   const steep = (x, z) => { const h = worldH(x, z); return Math.abs(worldH(x + 3, z) - h) + Math.abs(worldH(x, z + 3) - h) > 2.4; };
   const free = (x, z) => (Math.abs(x) > HALF + 30 || Math.abs(z) > HALF + 30) && z < W.beachZ - 30 && flatF(x, z) > 0.12 && !W.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 15) && !steep(x, z) && !DEPOT_RECTS.some(r => x > r[0] - 6 && x < r[2] + 6 && z > r[1] - 6 && z < r[3] + 6);
   W.freeScatter = free;
+  // empty countryside: no town, village, work zone (forest plot, quarry, farm, airport) and farther than 60 m from any road; the forest biome and the desert are never thinned
+  const RG = new Set(), RC = 20, rk = (x, z) => Math.floor(x / RC) + ',' + Math.floor(z / RC);
+  for (const r of WORLD_ROADS) { const P = r.closed ? r.pts.concat([r.pts[0]]) : r.pts, w = (r.w || 8) / 2 + 60; for (let i = 1; i < P.length; i++) { const [ax2, az2] = P[i - 1], [bx, bz] = P[i], L = Math.hypot(bx - ax2, bz - az2) || 1; for (let t = 0; t <= L; t += 10) { const x = ax2 + (bx - ax2) * t / L, z = az2 + (bz - az2) * t / L; for (let dx = -w; dx <= w + 1; dx += RC) for (let dz = -w; dz <= w + 1; dz += RC) if (dx * dx + dz * dz <= (w + RC) * (w + RC)) RG.add(rk(x + dx, z + dz)); } } }
+  const inR = (x, z, q) => q && x >= q[0] && x <= q[2] && z >= q[1] && z <= q[3];
+  const wild = (x, z) => { if (RG.has(rk(x, z)) || (Math.abs(x) < HALF + 120 && Math.abs(z) < HALF + 120)) return false; for (const T of TOWNS) if (Math.abs(x - T.x) < T.h + 80 && Math.abs(z - T.z) < T.h + 80) return false;
+    for (const v of W.villages || []) { const e = v.road[v.road.length - 1]; if (Math.hypot(x - e[0], z - e[1]) < 200) return false; }
+    for (const q of W.forests || []) if (inR(x, z, q.rect)) return false; for (const q of W.quarries || []) if (inR(x, z, q.rect)) return false; if (W.farm && inR(x, z, W.farm.rect)) return false; if (airportAt(x, z)) return false; return true; };
+  W.wild = wild; const thin = (x, z, keep, B) => B.f < 0.5 && B.d < 0.3 && wild(x, z) && hash2(Math.floor(x * 3.1) + 17, Math.floor(z * 2.7) - 5) > keep; let thinned = 0;
   const has = n => proto[n] ? n : proto[n + '_'] ? n + '_' : null, fam = (p) => Array.from({ length: 8 }, (_, i) => has(p + (i + 1))).filter(Boolean), ex = (a) => a.filter(n => proto[n]);
   const TREES = ['Tree_A_', 'Tree_B_', 'Tree_C_', 'Tree_D_', 'Tree_E_', 'Tree_F_'].flatMap(p => fam(p)), BIG = ex(['N_Big_Tree_1_AD', 'N_Poplar_Tree_2_GC']), CONIF = ex(['N_Conifer_Tree_2_DH']);
   const UNDER = ex(['Bush_1_A_1', 'Bush_1_A_2', 'Bush_1_A_3', 'Bush_1_B_1', 'Bush_1_B_2', 'Bush_1_B_3', 'Bush_1_C_1', 'Bush_1_C_2', 'Bush_1_C_3', 'Bush_2_A_1', 'Bush_2_A_2', 'Bush_2_B_1', 'Bush_2_B_2']);
@@ -2045,9 +2082,9 @@ function buildWorld() {
     const B = biomeW(x, z); if (B.d > 0.55) continue; const td = treeD(x, z);
     const pT = B.f * (smooth(-0.25, 0.25, td) * 0.45) + B.p * (smooth(0.15, 0.5, td) * 0.35 + 0.02) + B.c * 0.05;
     if (r < pT) { if (!free(x, z)) continue; const north = smooth(-2000, -3000, z), L = (hash2(Math.floor(x / 220), Math.floor(z / 220)) < 0.3 + north * 0.5 + B.f * 0.15) && CONIF.length ? CONIF : (hash2(gx, gz) < 0.06 && BIG.length ? BIG : TREES);
-      put(pick(L), x, 0, z, rr(0, 6.28), (L === CONIF ? 1.35 : 1.15) + Math.max(0, td) * 1.2 + rr(-0.15, 0.4)); treeCol(x, z, 0.45); cnt.tree++; continue; }
-    if (r < pT + 0.07 * (B.f * 0.8 + B.c + B.p * 0.5)) { if (!free(x, z)) continue; put(pick(hash2(gx, gz + 3) < 0.55 ? UNDER : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.8)); cnt.under++; continue; }
-    if (r < 0.75 && B.p > 0.4 && fbm(x / 90 + 11, z / 90 - 4) > 0.3) { if (!free(x, z)) continue; put(pick(hash2(gx + 5, gz) < 0.65 ? FLOW : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.6)); cnt.flow++; continue; }
+      put._skip = thin(x, z, 0.2, B); put(pick(L), x, 0, z, rr(0, 6.28), (L === CONIF ? 1.35 : 1.15) + Math.max(0, td) * 1.2 + rr(-0.15, 0.4)); if (!put._skip) treeCol(x, z, 0.45); else thinned++; put._skip = false; cnt.tree++; continue; }
+    if (r < pT + 0.07 * (B.f * 0.8 + B.c + B.p * 0.5)) { if (!free(x, z)) continue; put._skip = thin(x, z, 1, B); if (put._skip) thinned++; put(pick(hash2(gx, gz + 3) < 0.55 ? UNDER : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.8)); put._skip = false; cnt.under++; continue; }
+    if (r < 0.75 && B.p > 0.4 && fbm(x / 90 + 11, z / 90 - 4) > 0.3) { if (!free(x, z)) continue; put._skip = thin(x, z, 1, B); if (put._skip) thinned++; put(pick(hash2(gx + 5, gz) < 0.65 ? FLOW : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.6)); put._skip = false; cnt.flow++; continue; }
     if (r >= 0.985 && B.d > 0.15 && DG.length) { if (!free(x, z)) continue; put(pick(DG), x, 0, z, rr(0, 6.28), rr(1.2, 2)); cnt.dg++; continue; }
     if (r >= 0.993 && td > 0.3 && LOGS.length && free(x, z)) put(pick(LOGS), x, 0, z, rr(0, 6.28), rr(1.2, 1.7));
   }
@@ -2082,12 +2119,12 @@ function buildWorld() {
   cnt.foot = 0; for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 9) for (let gx = -W.play + 20; gx < W.play - 20; gx += 9) {
     if (hash2(gx * 5 + 3, gz * 11 + 2) > 0.22) continue; const [x, z] = jit(gx, gz, 8, 4), B = biomeW(x, z); if (B.d > 0.5) continue;
     const h = worldH(x, z), up = Math.max(worldH(x + 6, z), worldH(x - 6, z), worldH(x, z + 6), worldH(x, z - 6)); if (up - h < 3 || !free(x, z)) continue;
-    const KR = Object.keys(proto).filter(n => /^KF_Rock_[1-6]_[C-E]$/.test(n)); put(pick(KR.length ? KR : ROCKS), x, 0, z, rr(0, 6.28), KR.length ? rr(1.2, 2.4) : rr(0.9, 2.2)); cnt.foot++; }
+    const KR = Object.keys(proto).filter(n => /^KF_Rock_[1-6]_[C-E]$/.test(n)); put._skip = thin(x, z, 0.5, B); if (put._skip) thinned++; put(pick(KR.length ? KR : ROCKS), x, 0, z, rr(0, 6.28), KR.length ? rr(1.2, 2.4) : rr(0.9, 2.2)); put._skip = false; cnt.foot++; }
   put._ck = 0;
   // rock clusters at the foot of the cliffs and in the plains (desert-pack rocks in the desert)
   for (let gz = -W.play + 40; gz < W.beachZ - 50; gz += 70) for (let gx = -W.play + 40; gx < W.play - 40; gx += 70) {
     const [cx2, cz2] = jit(gx, gz, 70, 3); if (fbm(cx2 / 170 - 8, cz2 / 170 + 2) < 0.28) continue; const B = biomeW(cx2, cz2), L = B.d > 0.5 && DR.length ? DR : ROCKS, n = 2 + Math.floor(hash2(gx, gz) * 5);
-    for (let k = 0; k < n; k++) { const x = cx2 + rr(-10, 10), z = cz2 + rr(-10, 10); if (!free(x, z)) continue; const nm = pick(L); put(nm, x, 0, z, rr(0, 6.28), /Rock_(1|10)$|Formation_2/.test(nm) ? rr(0.5, 0.9) : k === 0 ? rr(1.8, 3) : rr(0.8, 1.6)); cnt.rock++; } }
+    for (let k = 0; k < n; k++) { const x = cx2 + rr(-10, 10), z = cz2 + rr(-10, 10); if (!free(x, z)) continue; const nm = pick(L); put._skip = k > 0 && thin(x, z, 0, B); if (put._skip) thinned++; put(nm, x, 0, z, rr(0, 6.28), /Rock_(1|10)$|Formation_2/.test(nm) ? rr(0.5, 0.9) : k === 0 ? rr(1.8, 3) : rr(0.8, 1.6)); put._skip = false; cnt.rock++; } }
   // desert: cactus colonies, rocks on the crests, bones / pebbles in the hollows
   for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += 9) for (let gx = -W.play + 20; gx < W.desertX + 250; gx += 9) {
     const [x, z] = jit(gx, gz, 9, 5), r = hash2(gx * 5 + 2, gz * 3 + 9); if (r > 0.3 && r < 0.97) continue; const dw = desertW(x, z); if (dw < 0.45) continue; const col = fbm(x / 110 + 30, z / 110 - 12);
@@ -2099,7 +2136,7 @@ function buildWorld() {
   put._inst = 0;
   // boats moored on the lakes
   if (proto.I_Boat) for (const [, lx, lz, lr] of W.lakes) for (let i = 0; i < 2; i++) { const a = rr(0, 6.28); put('I_Boat', lx + Math.cos(a) * lr * 0.8, 0.16, lz + Math.sin(a) * lr * 0.75 * 0.8, a, 2); }
-  prof('scatter-end'); console.log('SCEN ' + JSON.stringify(cnt));
+  prof('scatter-end'); cnt.thinned = thinned; console.log('SCEN ' + JSON.stringify(cnt));
 }
 function environment() {
   buildWorld();
@@ -2181,16 +2218,35 @@ function makeObject(name) {
   for (const p of PR.parts) if (p.wid >= 0 && PR.wheelInfo) { // one pivot per wheel at its own centre
     let pv = piv[p.wid]; if (!pv) { const W = PR.wheelInfo[p.wid]; pv = piv[p.wid] = new THREE.Group(); pv.position.copy(W.c); g.add(pv); (g.userData.wheels = g.userData.wheels || []).push({ pv, r: Math.max(0.12, W.r) }); }
     const m = new THREE.Mesh(p.geo, p.mat); m.position.copy(pv.position).negate(); m.castShadow = true; pv.add(m); }
-  for (const p of PR.wcut ? PR.parts.filter(p => !(p.wid >= 0)) : PR.parts) {
+  const VM = VEH_RE.test(name) && !Q.get('nocarmerge'); // vehicles: the fixed pieces of the body merged per material (13 pieces -> about 3 draws), the wheels keep their pivots; same geometry, same materials
+  if (VM && !PR.bodyM) { const body = PR.parts.filter(p => !(p.wid >= 0) && !p.wheel); PR.bodyM = mergeByMat(body); PR.farM = mergeByMat(PR.parts.map(p => ({ geo: p.geo, mat: p.mat, mtx: p.wid >= 0 ? _I4 : p.mtx }))); }
+  if (VM) { const nearK = g.children.slice(); for (const q of PR.bodyM) { const m = new THREE.Mesh(q.geo, q.mat); m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false; g.add(m); nearK.push(m); }
+    const far = new THREE.Group(); far.visible = false; far.matrixAutoUpdate = false; for (const q of PR.farM) { const m = new THREE.Mesh(q.geo, q.mat); m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false; far.add(m); } // seen from far away (beyond 80 m): the whole vehicle in one piece per material, wheels at rest
+    g.add(far); g.userData.far = far; g.userData.nearK = nearK; }
+  for (const p of VM ? PR.parts.filter(p => p.wheel && !(p.wid >= 0)) : PR.wcut ? PR.parts.filter(p => !(p.wid >= 0)) : PR.parts) {
     const m = new THREE.Mesh(p.geo, p.mat); m.applyMatrix4(p.mtx); m.castShadow = true; m.receiveShadow = true;
     if (p.wheel) { // pivot at the wheel's centre so it rolls around its axle (car length is on Z, axle on X)
       p.geo.computeBoundingBox(); const b = p.geo.boundingBox.clone().applyMatrix4(p.mtx), c = b.getCenter(new THREE.Vector3());
       const pv = new THREE.Group(); pv.position.copy(c); m.position.sub(c); pv.add(m); g.add(pv);
       (g.userData.wheels = g.userData.wheels || []).push({ pv, r: Math.max(0.15, (b.max.y - b.min.y) / 2) });
     } else g.add(m);
+    if (VM) g.userData.nearK.push(m.parent === g ? m : m.parent);
   }
   return g;
 }
+// geometries of one model merged per material, in the model's own space; only pieces with exactly the same vertex data are merged together (nothing is dropped)
+const _I4 = new THREE.Matrix4();
+function mergeByMat(list) { const G = new Map();
+  for (const p of list) { const g = p.geo, A = g.attributes; const sig = Object.keys(A).sort().map(k => k + ':' + A[k].itemSize + ':' + A[k].array.constructor.name + ':' + !!A[k].normalized).join(',') + '|' + (g.index ? 1 : 0) + '|' + Object.keys(g.morphAttributes || {}).length + '|' + (g.groups ? g.groups.length : 0);
+    const k = p.mat.uuid + '|' + sig; let e = G.get(k); if (!e) G.set(k, e = { mat: p.mat, list: [], ok: Object.keys(g.morphAttributes || {}).length === 0 && !(g.groups && g.groups.length) }); e.list.push(p); }
+  const out = [];
+  for (const e of G.values()) { const geos = e.list.map(p => { const c = p.geo.clone(); c.applyMatrix4(p.mtx); if (p.mtx.determinant() < 0) flipWinding(c); return c; }); // a mirrored piece keeps its faces turned outwards
+    if (geos.length === 1 || !e.ok) { for (const c of geos) out.push({ geo: c, mat: e.mat }); continue; }
+    const m = mergeGeometries(geos, false); if (m) { m.computeBoundingSphere(); out.push({ geo: m, mat: e.mat }); for (const c of geos) c.dispose(); } else for (const c of geos) out.push({ geo: c, mat: e.mat }); }
+  return out; }
+function flipWinding(g) { if (g.index) { const I = g.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } g.index.needsUpdate = true; return; }
+  for (const k of Object.keys(g.attributes)) { const A = g.attributes[k], n = A.itemSize, a = A.array; for (let i = 0; i < A.count; i += 3) for (let j = 0; j < n; j++) { const t = a[(i + 1) * n + j]; a[(i + 1) * n + j] = a[(i + 2) * n + j]; a[(i + 2) * n + j] = t; } A.needsUpdate = true; } }
+function carLOD(o, far) { const U = o.userData; if (!U.far || !!U.farOn === far) return; U.farOn = far; for (const k of U.nearK) k.visible = !far; U.far.visible = far; }
 const SCELLS = [], _cfr = new THREE.Frustum(), _cpm = new THREE.Matrix4();
 const nodeKey = (i, j) => i + ',' + j;
 function neighbors(i, j) { const r = []; if (i > 0) r.push([i - 1, j]); if (i < N) r.push([i + 1, j]); if (j > 0) r.push([i, j - 1]); if (j < N) r.push([i, j + 1]); return r; }
@@ -2221,7 +2277,8 @@ const RVEH = [], RROUTES = []; let RVIC = [];
 function routeLane(pts, off) { // polyline shifted to the right of the travel direction by `off`, with cumulative lengths
   const out = []; for (let i = 0; i < pts.length; i++) { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L; out.push([pts[i][0] - uz * off, pts[i][1] + ux * off]); }
   const cum = [0]; for (let i = 1; i < out.length; i++) cum.push(cum[i - 1] + Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1])); return { p: out, cum, len: cum[cum.length - 1] }; }
-function routeAt(r, s) { let i = 1; while (i < r.cum.length - 1 && r.cum[i] < s) i++; const a = r.p[i - 1], b = r.p[i], seg = r.cum[i] - r.cum[i - 1] || 1, t = Math.max(0, Math.min(1, (s - r.cum[i - 1]) / seg)); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, Math.atan2(b[0] - a[0], b[1] - a[1])]; }
+const _RA = [0, 0, 0]; // shared result: every caller destructures it at once (no array per vehicle per frame)
+function routeAt(r, s) { const C = r.cum; let lo = 1, hi = C.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (C[m] < s) lo = m + 1; else hi = m; } const i = lo; /* same index as the old linear scan: first i >= 1 with cum[i] >= s (or the last one) */ const a = r.p[i - 1], b = r.p[i], seg = C[i] - C[i - 1] || 1, t = Math.max(0, Math.min(1, (s - C[i - 1]) / seg)); _RA[0] = a[0] + (b[0] - a[0]) * t; _RA[1] = a[1] + (b[1] - a[1]) * t; _RA[2] = Math.atan2(b[0] - a[0], b[1] - a[1]); return _RA; }
 async function initRouteTraffic() {
   const MOBQ = MOBILE ? 0.5 : 1, Y_OUT = RT + 0.24, Y_TOWN = RT + 0.24;
   const add = (pts, off, kind, y, n) => { for (const dir of [1, -1]) { const P2 = dir > 0 ? pts : pts.slice().reverse(); const r = routeLane(P2, off); r.kind = kind; r.y = y; r.n = Math.max(1, Math.round(n * MOBQ)); r.gates = []; RROUTES.push(r); } };
@@ -2256,10 +2313,11 @@ async function initRouteTraffic() {
 let RTF = 0;
 function updateRouteTraffic(dt) {
   if (!RVEH.length) return; const pc = player.inCar && player.inCar.obj, PX = player.pos.x, PZ = player.pos.z;
-  const PCARS = parkedPlayerCars.filter(c => c.owned).map(c => c.obj.position).concat(pc && !parkedPlayerCars.some(c => c.obj === pc) ? [pc.position] : []);
-  RVIC = RVEH.filter(v => v.r.kind === 'ic'); const byR = new Map(); for (const v of RVEH) { let l = byR.get(v.r); if (!l) byR.set(v.r, l = []); l.push(v); }
+  const RT_ = updateRouteTraffic, PCARS = RT_.pc || (RT_.pc = []); PCARS.length = 0; let pcIn = false; for (const c of parkedPlayerCars) { if (c.owned) PCARS.push(c.obj.position); if (c.obj === pc) pcIn = true; } if (pc && !pcIn) PCARS.push(pc.position);
+  RVIC = RT_.ic || (RT_.ic = []); RVIC.length = 0; const RTOWN = RT_.tw || (RT_.tw = []); RTOWN.length = 0; const byR = RT_.byR || (RT_.byR = new Map()); for (const l of byR.values()) l.length = 0; // lists reused every frame (no new arrays)
+  for (const v of RVEH) { if (v.r.kind === 'ic') RVIC.push(v); else if (v.r.kind === 'town') RTOWN.push(v); let l = byR.get(v.r); if (!l) byR.set(v.r, l = []); l.push(v); }
   for (const [r, l] of byR) { l.sort((a, b) => a.s - b.s); for (let i = 0; i < l.length; i++) l[i].lead = l[i + 1] || null; }
-  const DT0 = dt, FAR2 = (((QS.fog && QS.fog[1]) || 600) + 60) ** 2, CX = camera.position.x, CZ = camera.position.z; RTF = (RTF + 1) % 3; const RTOWN = RVEH.filter(o => o.r.kind === 'town');
+  const DT0 = dt, FAR2 = (((QS.fog && QS.fog[1]) || 600) + 60) ** 2, CX = camera.position.x, CZ = camera.position.z; RTF = (RTF + 1) % 3;
   for (const v of RVEH) { // vehicles beyond the fog: simulated one frame out of three with the accumulated time (same movement, a third of the work)
     v._acc = (v._acc || 0) + DT0; const fx0 = v.o.position.x - CX, fz0 = v.o.position.z - CZ; if (v.r.kind !== 'ic' && fx0 * fx0 + fz0 * fz0 > FAR2 && (v.uid % 3) !== RTF) continue; const dt = Math.min(0.5, v._acc); v._acc = 0; const r = v.r; let target = v.cruise; v._wt = v.v < 0.3 && v.s >= 0 ? (v._wt || 0) + dt : 0; if (v._wt > 8 && !(v.free > 0)) { v.free = 2.5; v._wt = 0; FREEN.r++; } if (v.free > 0) v.free -= dt; // stuck 8 s by a crossing vehicle that waits too (deadlock): it moves off for 2.5 s
     if (v.lead) { const gap = v.lead.s - v.s; if (gap < 40) target = Math.min(target, Math.max(0, (gap - (v.truck ? 12 : 8)) * 0.9)); } // safety distance, progressive if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('// safety di' + ':' + target);
@@ -2281,6 +2339,7 @@ function updateRouteTraffic(dt) {
   }
 }
 const INTLOCK = new Map(), FREEN = { c: 0, r: 0 };
+const _PCE = { obj: null, uid: -1, player: true }, _CP = new THREE.Vector3(), _CT = new THREE.Vector3();
 function updateCars(dt) {
   // emergency vehicle with siren (player on duty, or a called tow truck / ambulance): traffic ahead of it pulls over to the right and stops
   const em = []; try { if (sirenOn()) em.push(player.inCar.obj); for (const k of (typeof callouts !== 'undefined' ? callouts : [])) if (k.o && k.o.parent) em.push(k.o); } catch (e) {} if (window.EMTEST) em.push(window.EMTEST);
@@ -2289,12 +2348,13 @@ function updateCars(dt) {
   for (const o of cars) { const k = Math.floor(o.obj.position.x / CGc) * 4096 + Math.floor(o.obj.position.z / CGc); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(o); }
   const near = (c) => { const gx = Math.floor(c.obj.position.x / CGc), gz = Math.floor(c.obj.position.z / CGc), out = near.o || (near.o = []); out.length = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const a = grid.get((gx + i) * 4096 + gz + j); if (a) for (const o of a) out.push(o); } return out; };
   const fr2 = ((QS.view || 400) * 0.8) ** 2, cx0 = camera.position.x, cz0 = camera.position.z;
+  let target = 0, cc = null; const T0 = (t, w) => { if (t < target) { target = t; cc.blk = w; } }; // one closure per frame (was one per car)
   for (const c of cars) {
     if (EVB.length && evBlocked(c.obj.position, 25)) continue; // road event: traffic stops and waits
     // far cars (not drawn): simulated 4x less often with the accumulated time
     let dtc = dt; if ((c.obj.position.x - cx0) ** 2 + (c.obj.position.z - cz0) ** 2 > fr2 && !c.route) { c._a = (c._a || 0) + dt; c._i = (c._i || 0) + 1; if (c._i % 12) continue; dtc = Math.min(0.6, c._a); c._a = 0; }
     // simple following: slow down if a car ahead on same lane
-    let target = c.speed; const nb = near(c); c.pblk = c.blk; c.blk = null; const T0 = (t, w) => { if (t < target) { target = t; c.blk = w; } };
+    target = c.speed; cc = c; const nb = near(c); c.pblk = c.blk; c.blk = null;
     if (c.mode === 'lane') {
       for (const o of nb) if (o !== c && o.mode === 'lane' && o.a[0] === c.a[0] && o.a[1] === c.a[1] && o.b[0] === c.b[0] && o.b[1] === c.b[1]) {
         const gap = (o.t - c.t) * c.seg.s.distanceTo(c.seg.e);
@@ -2302,7 +2362,7 @@ function updateCars(dt) {
       }
     }
     if (c.mode === 'lane') {
-      const inter = intersections.get(c.b[0] + ',' + c.b[1]);
+      if (c._ib !== c.b) { c._ib = c.b; c._inter = intersections.get(c.b[0] + ',' + c.b[1]); } const inter = c._inter; // looked up once per segment
       if (inter) {
         const rem = c.seg.s.distanceTo(c.seg.e) * (1 - c.t);
         const st = lightState(inter, c.seg.d[0] !== 0 ? 'x' : 'z');
@@ -2320,7 +2380,7 @@ function updateCars(dt) {
     // any other moving vehicle in front (turning cars, buses, cross traffic): brake instead of driving through it
     { const ry = c.obj.rotation.y, fx = -Math.sin(ry), fz = -Math.cos(ry), px = c.obj.position.x, pz = c.obj.position.z;
       c.uid = c.uid || (updateCars.uid = (updateCars.uid || 0) + 1);
-      const pc = player.inCar && player.inCar.obj, others = pc ? nb.concat([{ obj: pc, uid: -1, player: true }]) : nb; // the player's car is an obstacle too
+      const pc = player.inCar && player.inCar.obj; if (pc) { _PCE.obj = pc; nb.push(_PCE); } const others = nb; // the player's car is an obstacle too (nb is this car's own scratch list)
       c._wt = c.v < 0.2 ? (c._wt || 0) + dtc : 0; if (c._wt > 8 && c.pblk && typeof c.pblk === 'object' && !(c.free > 0)) { c.free = 2.5; c._wt = 0; FREEN.c++; } if (c.free > 0) c.free -= dtc;
       for (const o of others) { if (o === c || ((o.waitLock || o.blk === 'sortie') && c.mode === 'turn') || (c.free > 0 && !o.player && !(o.mode === 'lane' && c.mode === 'lane' && o.a === c.a && o.b === c.b))) continue; const rx = o.obj.position.x - px, rz = o.obj.position.z - pz; if (rx * rx + rz * rz > 300) continue;
         const along = rx * fx + rz * fz, lat = Math.abs(rx * fz - rz * fx); if (!(along > 0 && along < 16 && lat < 2.2)) continue;
@@ -2362,7 +2422,7 @@ function updateCars(dt) {
       const len = c.curve.getLength();
       c.ct += c.v * dtc / len;
       if (c.ct >= 1) { c.mode = 'lane'; c.t = 0; if (INTLOCK.get(c.lockKey) === c) INTLOCK.delete(c.lockKey); }
-      else { const p = c.curve.getPoint(c.ct), tg = c.curve.getTangent(c.ct); c.obj.position.copy(p); c.obj.rotation.y = Math.atan2(tg.x, tg.z) + Math.PI; if (c.route) c.obj.position.addScaledVector(tg.normalize(), 3); }
+      else { const p = c.curve.getPoint(c.ct, _CP), tg = c.curve.getTangent(c.ct, _CT); c.obj.position.copy(p); c.obj.rotation.y = Math.atan2(tg.x, tg.z) + Math.PI; if (c.route) c.obj.position.addScaledVector(tg.normalize(), 3); }
     }
   }
 }
@@ -2407,10 +2467,12 @@ function spawnPeds(perBlock) {
   window.REPORT && (window.REPORT.npcModels = models.length, window.REPORT.npcs = peds.length + players.length);
   console.log('NPC ' + models.length + ' models, ' + (peds.length + players.length) + ' npcs');
 }
+const _PP = [0, 0, 0, 0];
 function perimPos(off, s) { // s in [0,4): square path
   const side = Math.floor(((s % 4) + 4) % 4), t = (((s % 1) + 1) % 1) * 2 - 1;
-  const v = t * off;
-  return [[v, -off, 1, 0], [off, v, 0, 1], [-v, off, -1, 0], [-off, -v, 0, -1]][side];
+  const v = t * off, o = _PP; // shared result (callers destructure it at once)
+  if (side === 0) { o[0] = v; o[1] = -off; o[2] = 1; o[3] = 0; } else if (side === 1) { o[0] = off; o[1] = v; o[2] = 0; o[3] = 1; } else if (side === 2) { o[0] = -v; o[1] = off; o[2] = -1; o[3] = 0; } else { o[0] = -off; o[1] = -v; o[2] = 0; o[3] = -1; }
+  return o;
 }
 function updatePeds(dt) { const dtAll = dt;
   updatePeds.f = (updatePeds.f || 0) + 1;
@@ -2469,16 +2531,18 @@ function stackTops(name, x0, z0) {
 }
 function updateSmoke(dt) {
   if (!smokeMesh) return;
-  puffs.forEach((p, i) => {
+  const cx = camera.position.x, cz = camera.position.z, R2 = (Math.min(QS.view || 600, 600) + 60) ** 2, all = SHOT && !window.LIVELOD; let i = 0; // only the chimneys around the camera are animated and drawn
+  for (const p of puffs) {
     p.age += dt; if (p.age > p.life) { p.age -= p.life; p.dx = rr(-0.4, 0.4); p.dz = rr(-0.4, 0.4); }
+    if (p.s.y < -50 || (!all && (p.s.x - cx) ** 2 + (p.s.z - cz) ** 2 > R2)) continue;
     const k = p.age / p.life;
     const sc = (0.9 + k * 3.2) * (k > 0.85 ? (1 - k) / 0.15 : 1) * (p.s.small ? 0.16 : 1);
     const g = p.s.small ? 0.25 : 1; _p.set(p.s.x + (p.dx * k * 6 + k * 5) * g, p.s.y + k * 10 * g, p.s.z + p.dz * k * 6 * g);
     _s.setScalar(Math.max(0.01, sc));
     _q.identity();
-    _m.compose(_p, _q, _s); smokeMesh.setMatrixAt(i, _m);
-  });
-  smokeMesh.instanceMatrix.needsUpdate = true;
+    _m.compose(_p, _q, _s); smokeMesh.setMatrixAt(i++, _m);
+  }
+  smokeMesh.count = i; smokeMesh.instanceMatrix.needsUpdate = true;
 }
 const flyers = [];
 function initFlyers() {
@@ -3503,7 +3567,7 @@ async function loadLateChars() {
 function buildLateInstances() { let n = 0;
   for (const b of buckets.values()) { if (b.merged || b.meshes || !b.mats.length || !proto[b.name]) continue;
     for (const part of proto[b.name].parts) { const im = new THREE.InstancedMesh(part.geo, part.mat, b.mats.length); (b.meshes || (b.meshes = [])).push(im);
-      for (let i = 0; i < b.mats.length; i++) { _m.multiplyMatrices(b.mats[i], part.mtx); im.setMatrixAt(i, _m); } im.castShadow = QUAL !== 'bas'; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); n++; } }
+      for (let i = 0; i < b.mats.length; i++) { _m.multiplyMatrices(b.mats[i], part.mtx); im.setMatrixAt(i, _m); } im.castShadow = QUAL !== 'bas'; im.receiveShadow = true; im.computeBoundingSphere(); freezeObj(im); scene.add(im); n++; } }
   return n; }
 let AP_STATE = 'wait';
 async function loadLateAirport() { if (AP_STATE !== 'wait') return; AP_STATE = 'loading';
@@ -3522,9 +3586,19 @@ async function preloadAll() { const st = (p, t) => { try { loadProgress(p, t); }
   st(95, 'Chargement des aéroports'); await loadLateAirport().catch(() => {});
   st(96.5, 'Préparation du streaming'); if (LAZY_ON && mergeWorker()) { let t0 = performance.now(), nv = 0; const seen = new Set(); for (const L of LAZY) for (const it of L.items) { if (seen.has(it.geo)) continue; seen.add(it.geo); mwGeoId(it.geo); nv += it.geo.attributes.position.count; if (performance.now() - t0 > 25) { await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); } } console.log('MWGEO ' + seen.size + ' geos ' + (nv / 1e6).toFixed(2) + 'M verts'); }
   st(97, 'Préparation de la ville'); { const p = player.pos; let n = 0; for (const L of LAZY) { if (L.me) continue; const d = Math.hypot(L.sph.center.x - p.x, L.sph.center.z - p.z) - L.sph.radius; if (d > (MOBILE ? 60 : (QS.view || 400) + 40)) continue; /* phones: only what is around the spawn (memory) */ const g = mergeStatic(L.items); const me = new THREE.Mesh(g, L.mat); for (const it of L.items) if (it.hk && HIDDEN.has(it.hk)) zeroRange(me, it.vo, it.vc); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; if (++n % 12 === 0) await new Promise(r => setTimeout(r, 0)); } lazyAt = [p.x, p.z]; }
-  st(99, 'Préparation des effets'); try { await (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve(renderer.compile(scene, camera))); } catch (e) {} }
+  st(99, 'Préparation des effets'); try { await warmShaders(); } catch (e) { console.log('WARM error ' + (e && e.message)); } }
+// every shader the game can need compiled before playing: three.js only compiles what is visible, so the hidden scenery (cells out of view, far cars,
+// characters beyond the animation range, streamed chunks) and the materials of every model not placed yet are shown for the compile only, then put back
+async function warmShaders() { if (Q.get('nowarm')) return renderer.compileAsync ? renderer.compileAsync(scene, camera) : renderer.compile(scene, camera); // comparison tests: the old compile
+  const hid = []; scene.traverse(o => { if (o.visible === false) { hid.push(o); o.visible = true; } });
+  const g = new THREE.Group(), seen = new Set(); g.position.set(6000, -60, -600);
+  for (const P of Object.values(proto)) for (const pt of (P && P.parts) || []) { if (!pt.mat || seen.has(pt.mat)) continue; seen.add(pt.mat); const m = new THREE.Mesh(pt.geo, pt.mat); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; g.add(m); const im = new THREE.InstancedMesh(pt.geo, pt.mat, 1); im.frustumCulled = false; im.castShadow = im.receiveShadow = true; g.add(im); }
+  scene.add(g); const n0 = renderer.info.programs.length;
+  let pr; try { pr = renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve(renderer.compile(scene, camera)); } finally { scene.remove(g); for (const o of hid) o.visible = false; } // the list of shaders is built synchronously: everything is put back at once (no frame drawn with the hidden objects shown, no game change undone)
+  try { await pr; } finally { for (const o of g.children) if (o.isInstancedMesh) o.dispose(); }
+  console.log('WARM programs ' + n0 + ' -> ' + renderer.info.programs.length + ' (hidden ' + hid.length + ', materials ' + seen.size + ')'); }
 function onWorldReady() { setTimeout(() => { try { addAdSites(); placeAdBoards(); placeWallAds(); logoNpcVans(); } catch (e) { console.warn('ads', e); } }, 2500); setTimeout(() => { const co = myCompany(); if (co && co.logo) applyLogo(co); }, 2000); // saved logo back on the billboards after a reload
-  prof('ready'); if (REC) { const all = Object.keys(INDEX || {}); const used = all.filter(n => REC.has(n) || /^(Character_|Characters_1_Animations|PoliceMan)/.test(n)); console.log('RECN ' + used.length + ' / ' + all.length); for (let i = 0; i < used.length; i += 80) console.log('RECL ' + used.slice(i, i + 80).join(' ')); window.RECLIST = used; } WORLD_READY = true; loadProgress(100, 'Ville prête'); const ld = document.getElementById('ld'); if (ld) setTimeout(() => ld.classList.add('done'), 800);
+  if (LAMB) lambify(scene); freezeStatic(); prof('ready'); if (REC) { const all = Object.keys(INDEX || {}); const used = all.filter(n => REC.has(n) || /^(Character_|Characters_1_Animations|PoliceMan)/.test(n)); console.log('RECN ' + used.length + ' / ' + all.length); for (let i = 0; i < used.length; i += 80) console.log('RECL ' + used.slice(i, i + 80).join(' ')); window.RECLIST = used; } WORLD_READY = true; loadProgress(100, 'Ville prête'); const ld = document.getElementById('ld'); if (ld) setTimeout(() => ld.classList.add('done'), 800);
   if (CHAR && CHAR.model) setPlayerModel(skinned[CHAR.model] ? CHAR.model : (Object.keys(skinned).find(n => n.startsWith(CHAR.model.split('_').slice(0, 3).join('_') + '_')) || CHAR.model), CHAR.colors); // saved style not here yet: same body/outfit family until the second pack arrives
   setInterval(() => { try { syncOwnMarks(); } catch (e) {} }, 2000); READY_ALL = SHOT && !Q.get('preload') ? Promise.resolve() : preloadAll(); prof('preload-start'); READY_ALL.then(() => { prof('preload-done'); console.log('PRELOADMEM ' + (lazyMem / 1e6).toFixed(2) + 'M verts ~' + (lazyMem * 32 / 1e6).toFixed(0) + 'MB'); console.log('PRELOAD built=' + LAZY.filter(L => L.me).length + '/' + LAZY.length + ' skinned=' + Object.keys(skinned).length + ' ap=' + AP_STATE); }); READY_ALL.then(() => { READY_ALL.done = true; });
   if (LAUNCH_WAIT !== undefined) { const f = LAUNCH_WAIT; LAUNCH_WAIT = undefined; READY_ALL.then(() => setTimeout(() => { document.body.classList.remove('loading'); window.startGame(f); }, 300)); }
@@ -5526,20 +5600,26 @@ let sigMesh, sigHalo, sigT = 1; const BLACK = new THREE.Color(0);
 const SIGOFF = { g: new THREE.Color(0x0b3315), y: new THREE.Color(0x3a2a05), r: new THREE.Color(0x3a0909) };
 const SIGCOL = { g: new THREE.Color(0x5cff86), y: new THREE.Color(0xffd84a), r: new THREE.Color(0xff4a4a) };
 function initSignals() {
-  sigMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.085, 10, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), signals.length);
+  sigMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.085, 8, 5), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), signals.length);
   signals.forEach((s, i) => { _m.makeTranslation(s.p.x, s.p.y, s.p.z); sigMesh.setMatrixAt(i, _m); sigMesh.setColorAt(i, SIGCOL.r); });
   sigMesh.computeBoundingSphere(); sigMesh.frustumCulled = false;
   scene.add(sigMesh);
   // glow around the lit lamp (additive, so an unlit lamp's black halo is invisible)
-  sigHalo = new THREE.InstancedMesh(new THREE.SphereGeometry(0.15, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.6, depthWrite: false }), signals.length);
+  sigHalo = new THREE.InstancedMesh(new THREE.SphereGeometry(0.15, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.6, depthWrite: false }), signals.length);
   signals.forEach((s, i) => { _m.makeTranslation(s.p.x, s.p.y, s.p.z); sigHalo.setMatrixAt(i, _m); sigHalo.setColorAt(i, BLACK); });
   sigHalo.computeBoundingSphere(); sigHalo.frustumCulled = false; scene.add(sigHalo);
 }
+const _sigFr = new THREE.Frustum(), _sigPM = new THREE.Matrix4(), _sigS = new THREE.Sphere();
 function updateSignals(dt) {
   simTime += dt; sigT += dt;
   if (!sigMesh || sigT < 0.25) return; sigT = 0;
-  signals.forEach((s, i) => { const on = lightState(s.inter, s.axis) === s.c; sigMesh.setColorAt(i, on ? SIGCOL[s.c] : SIGOFF[s.c]); sigHalo.setColorAt(i, SIGCOL[s.c]); _m.makeTranslation(s.p.x, s.p.y, s.p.z); if (!on) _m.scale(new THREE.Vector3(0, 0, 0)); sigHalo.setMatrixAt(i, _m); });
-  sigMesh.instanceColor.needsUpdate = true; sigHalo.instanceColor.needsUpdate = true; sigHalo.instanceMatrix.needsUpdate = true;
+  // only the lamps near the camera and in its view are drawn (the light states keep running for all of them: lightState is computed, not stored)
+  camera.updateMatrixWorld(); _sigFr.setFromProjectionMatrix(_sigPM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const cx = camera.position.x, cz = camera.position.z, R2 = Math.min(160, QS.view || 160) ** 2, all = SHOT && !window.LIVELOD; let n = 0, h = 0;
+  for (const s of signals) { if (!all && ((s.p.x - cx) ** 2 + (s.p.z - cz) ** 2 > R2 || !_sigFr.intersectsSphere(_sigS.set(s.p, 1)))) continue;
+    const on = lightState(s.inter, s.axis) === s.c; _m.makeTranslation(s.p.x, s.p.y, s.p.z); sigMesh.setMatrixAt(n, _m); sigMesh.setColorAt(n++, on ? SIGCOL[s.c] : SIGOFF[s.c]);
+    if (on) { sigHalo.setMatrixAt(h, _m); sigHalo.setColorAt(h++, SIGCOL[s.c]); } }
+  sigMesh.count = n; sigHalo.count = h; sigMesh.instanceMatrix.needsUpdate = true; sigMesh.instanceColor.needsUpdate = true; sigHalo.instanceColor.needsUpdate = true; sigHalo.instanceMatrix.needsUpdate = true;
 }
 
 // ================================================================ MISSIONS
@@ -5830,9 +5910,11 @@ function addRider(car) {
 }
 function updateRiders() {
   if (player.inCar && !isTwo(player.inCar.obj) && player.ch) player.ch.o.visible = false; // the body is never left standing beside the car
-  for (const r of riders) { if (!r.car.obj.parent) { r.ch.o.visible = false; continue; } r.ch.o.visible = true; placeRider(r.ch, r.car.obj); seatPose(r.ch, true); }
+  // the seated pose only has to be applied again where the animation still runs (beyond the animation range the bones do not move: the last pose stays)
+  const LV = !SHOT || window.LIVELOD, A2 = LV ? QS.anim * QS.anim : Infinity, cx = camera.position.x, cz = camera.position.z, near = (o) => { if (A2 === Infinity) return true; const p = o.parent === scene ? o.position : o.getWorldPosition(_lp); return (p.x - cx) ** 2 + (p.z - cz) ** 2 < A2; };
+  for (const r of riders) { if (!r.car.obj.parent) { r.ch.o.visible = false; continue; } r.ch.o.visible = true; placeRider(r.ch, r.car.obj); if (!r.ch.bones || near(r.car.obj)) seatPose(r.ch, true); }
   if (L.sitting && !player.inCar) { seatPose(player.ch); player.ch.o.position.y = player.pos.y + sitDrop(player.ch, L.sitting.y || 0.45); player.ch.o.rotation.y = L.sitting.rot; }
-  for (const s of sitters) seatPose(s);
+  for (const s of sitters) if (!s.bones || s.o.visible !== false && near(s.o)) seatPose(s);
   if (player.inCar && isTwo(player.inCar.obj)) { player.ch.o.visible = true; placeRider(player.ch, player.inCar.obj); seatPose(player.ch, true); }
 }
 // ================================================================ PUBLIC BUILDINGS: counters, tables, contracts
@@ -7015,7 +7097,7 @@ function buildTerrace(d) {
 const TERR = { y: 0.0 };
 
 // ---- rolling wheels: angle follows the distance driven
-function spinWheels(obj, v, dt) { const w = obj && obj.userData.wheels; if (!w) return; for (const x of w) x.pv.rotation.x -= v * dt / x.r; }
+function spinWheels(obj, v, dt) { const w = obj && obj.userData.wheels; if (!w || obj.userData.farOn) return; for (const x of w) x.pv.rotation.x -= v * dt / x.r; }
 function updateWheels(dt) {
   for (const c of cars) spinWheels(c.obj, c.v || 0, dt);
   if (typeof buses !== 'undefined') for (const b of buses) spinWheels(b.obj, b.v || b.speed || 0, dt);
@@ -7475,6 +7557,13 @@ const _lp = new THREE.Vector3();
 // objects out of range are detached from the scene graph (not just hidden): three.js then neither walks their bones
 // nor updates their matrices every frame — the main CPU cost of a frame with hundreds of walkers and cars
 function pedAttach(p) { const want = !p.away && !p.o.userData.lodHidden; if (want && !p.o.parent) scene.add(p.o); else if (!want && p.o.parent === scene) scene.remove(p.o); }
+const _chFr = new THREE.Frustum(), _chPM = new THREE.Matrix4(), _chS = new THREE.Sphere(), _chV = new THREE.Vector3(); let chT = 0;
+function charCull(dt) { chT -= dt; if (chT > 0 || (SHOT && !window.LIVELOD)) return; chT = 0.2;
+  camera.updateMatrixWorld(); _chFr.setFromProjectionMatrix(_chPM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const cx = camera.position.x, cz = camera.position.z, far2 = Math.min(QS.view || 600, camera.far) ** 2, sh2 = 30 * 30;
+  for (const m of mixers) { const o = m.getRoot(); if (!o || !o.parent) continue; const L = o.userData.cm || (o.userData.cm = (() => { const a = []; o.traverse(x => { if (x.isSkinnedMesh) a.push(x); }); return a; })());
+    if (o.parent === scene) _chV.copy(o.position); else o.getWorldPosition(_chV); const d2 = (_chV.x - cx) ** 2 + (_chV.z - cz) ** 2, on = d2 < far2 && _chFr.intersectsSphere(_chS.set(_chV.setY(_chV.y + 0.9), 1.6)), cast = d2 < sh2;
+    for (const x of L) { x.visible = on; x.castShadow = cast; } } }
 function animLOD(dt) {
   const LIVE = !SHOT || window.LIVELOD, fx = camera.position.x, fz = camera.position.z, near = !LIVE ? 1e9 : QS.anim, far2 = near * near, mid2 = (near * 0.45) ** 2;
   for (const m of mixers) {
@@ -7487,7 +7576,7 @@ function animLOD(dt) {
   // street pedestrians beyond the animation range are not drawn
   // every other animated character (workers, seated people, counters): hidden with its animation beyond the animation range
   if (LIVE) { animLOD._t = (animLOD._t || 0) - dt; if (animLOD._t <= 0) { animLOD._t = 0.3; const far3 = far2 * 1.6;
-    for (const m of mixers) { const o = m.getRoot(); if (!o || o.userData.pedObj) continue; if (!o.userData.statLOD) { if (!o.parent || peds.some(q => q.o === o) || players.some(q => q.o === o) || (o.parent !== scene && o.parent.type !== 'Scene' && o.parent.parent !== scene)) { if (peds.some(q => q.o === o) || players.some(q => q.o === o)) o.userData.pedObj = 1; continue; } o.userData.statLOD = 1; }
+    for (const m of mixers) { const o = m.getRoot(); if (!o || o.userData.pedObj) continue; if (!o.userData.statLOD) { if (!o.parent || peds.some(q => q.o === o) || players.some(q => q.o === o) || (o.parent !== scene && o.parent.type !== 'Scene' && o.parent.parent !== scene)) { if (peds.some(q => q.o === o) || players.some(q => q.o === o)) o.userData.pedObj = 1; continue; } o.userData.statLOD = 1; if (!Q.get('nofreeze')) skipHidden(o); }
       if (inside) continue; o.getWorldPosition(_lp); const hide = (_lp.x - fx) ** 2 + (_lp.z - fz) ** 2 > far3; if (o.visible === hide) o.visible = !hide; } } }
   if (LIVE) for (const p of peds) { if (p.away) continue; const d2 = (p.o.position.x - fx) ** 2 + (p.o.position.z - fz) ** 2; const hide = d2 > far2 * 1.6; if (hide !== !!p.o.userData.lodHidden) { p.o.userData.lodHidden = hide; pedAttach(p); } }
 }
@@ -7510,7 +7599,7 @@ function adaptQuality(dt) {
   if (true) return;
   FPS.t += dt; FPS.n++;
   if (FPS.t >= 4) { const fps = FPS.n / FPS.t; FPS.t = 0; FPS.n = 0;
-    if (fps < 32) { FPS.low++; if (FPS.low >= 2) { const next = QUAL === 'haut' ? 'moyen' : QUAL === 'moyen' ? 'bas' : null; if (next) { applyQuality(next, true); FPS.low = 0; } else FPS.done = true; } }
+    if (fps < 32) { FPS.low++; if (FPS.low >= 2) { const next = QUAL === 'ultra' ? 'haut' : QUAL === 'haut' ? 'moyen' : QUAL === 'moyen' ? 'bas' : null; if (next) { applyQuality(next, true); FPS.low = 0; } else FPS.done = true; } }
     else { FPS.low = 0; if (fps > 50) FPS.done = true; } }
 }
 function applyQuality(q, auto) {
@@ -8553,7 +8642,7 @@ function frame() {
   if (game.on) updatePhone(dt);
   if (!game.on || game.freeCam) controls.update();
   updateCars(dt); updateRouteTraffic(dt); updatePeds(dt); updateCutters(dt); updateSmoke(dt); updateFlyers(dt, t);
-  animLOD(dt); cullCity(dt); updateTerrainLOD(dt); updateGrass(dt);
+  animLOD(dt); charCull(dt); cullCity(dt); updateTerrainLOD(dt); updateGrass(dt);
   if (!SHOT) { shFrame++; renderer.shadowMap.autoUpdate = false; if (shFrame % QS.shEvery === 0) renderer.shadowMap.needsUpdate = true; adaptQuality(dt); }
   updateRiders(); updateWheels(dt); updateActors(dt); if (game.on) updatePedLife(dt);
   updateShadowCam();
@@ -8562,7 +8651,7 @@ function frame() {
   const T2 = performance.now(); DYN.js += T1 - T0; DYN.rd += T2 - T1; perfTick(T0, T1, T2);
 }
 function start() {
-  setupPost();
+  setupPost(); freezeStatic(); // static scenery: matrices computed once (again at 'ready' for what was added meanwhile)
   if (SHOT && !Q.get('preload')) try { renderer.compile(scene, camera); } catch (e) {} // tests: compiled here; the game compiles every shader asynchronously in preloadAll (no frozen frame at 92 %)
   // interiors, shop items and pictures: loaded by preloadAll() before the game starts
   if (SHOT) {
@@ -8609,7 +8698,7 @@ function start() {
         const names = (Q.get('v') || 'C_Fire_Truck,C_Ambulance,C_Police,C_Taxi,C_Pizza_Time,C_Thunderball,C_car3,Taxi_1').split(',').filter(n => proto[n]);
         const x0 = 2000, z0 = 0;
         const gnd = new THREE.Mesh(new THREE.PlaneGeometry(80, 80).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x777777 })); gnd.position.set(x0, 0.4, z0); scene.add(gnd);
-        names.forEach((n, i) => { const o = makeObject(n); o.position.set(x0 - 12 + i * 5, 0.64, z0); o.rotation.y = i * 0.8; scene.add(o); if (isTwo(o)) addRider({ obj: o }); });
+        names.forEach((n, i) => { const o = makeObject(n); o.position.set(x0 - 12 + i * 5, 0.64, z0); o.rotation.y = i * 0.8; scene.add(o); if (isTwo(o)) addRider({ obj: o }); if (Q.get('forcefar')) carLOD(o, true); });
         // arrow showing the direction of travel (-Z)
         const ar = new THREE.Mesh(new THREE.ConeGeometry(1, 3, 12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff0000 })); ar.position.set(x0, 1, z0 - 9); scene.add(ar);
         window.MSTATE = names.map(n => n + ':' + proto[n].bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(1)).join('x'));
@@ -9072,10 +9161,96 @@ function start() {
       } else if (auto === 'utilnet') {
         const d = doors.find(d => d.type === 'appart' && !d.service); setHome(d, true); L.bank = 100; L.eau = L.elec = false; game.on = true; togglePhone(true); phoneGo('internet');
         const r = []; utilToggle('eau'); r.push('eau=' + L.eau + ' bank=' + L.bank); utilToggle('elec'); r.push('elec=' + L.elec + ' bank=' + L.bank); utilToggle('eau'); r.push('eauResil=' + !L.eau); utilToggle('eau'); phoneRender(); console.log('UTILNET ' + r.join(' '));
+      } else if (auto === 'vehmesh') { if (Q.get('preload')) { window.PENDING = new Promise(res => { const w = () => { if (READY_ALL) READY_ALL.then(() => { console.log('VM ready'); res(); }); else setTimeout(w, 500); }; setTimeout(w, 0); }); } else { const by = {}; let M = 0, U = 0, W = 0; for (const c of cars) { let m = 0; const mats = new Set(); let w = 0; c.obj.traverse(x => { if (x.isMesh) { m++; mats.add(x.material.uuid + (x.castShadow ? 's' : '')); } if (/wheel|tire|tyre|roue/i.test(x.name)) w++; }); M += m; U += mats.size; W += w; const k = c.obj.userData.name || '?'; const e = by[k] || (by[k] = [0, m, mats.size]); e[0]++; } console.log('VM ' + JSON.stringify({ cars: cars.length, meshesPerCar: +(M / cars.length).toFixed(1), matsPerCar: +(U / cars.length).toFixed(1), wheelNodes: +(W / cars.length).toFixed(1) })); console.log('VM2 ' + JSON.stringify(Object.entries(by).sort((a, b) => b[1][0] - a[1][0]).slice(0, 14)).slice(0, 290)); window.DONE = 1; }
+      } else if (auto === 'jank') { game.on = true; window.LIVELOD = 1; window.PENDING = (async () => { const say = (k, o) => { const t = JSON.stringify(o); for (let i = 0; i < t.length; i += 270) console.log('JK ' + k + ' ' + t.slice(i, i + 270)); };
+          camera.far = QS.far; camera.updateProjectionMatrix(); if (scene.fog) { scene.fog.near = QS.fog[0]; scene.fog.far = QS.fog[1]; } renderer.shadowMap.enabled = QS.shadow > 0 && !MOBILE; sun.castShadow = renderer.shadowMap.enabled; useAO = QS.ao && !MOBILE;
+          if (Q.get('preload')) { await READY_ALL; console.log('JK preloaded'); }
+          const mode = Q.get('m') || 'drive';
+          if (mode === 'drive') { const c = cars[0]; player.pos.set(c.obj.position.x + 2, RT, c.obj.position.z + 2); step(); toggleCar(); }
+          for (let i = 0; i < 20; i++) { cullT = 0; terrT = 0; step(); animLOD(0.016); } await new Promise(r => setTimeout(r, 1500));
+          const F = { signals: () => updateSignals(1 / 60), zones: () => { initWarehouses(); updateZones(); }, dayNight: () => updateDayNight(1 / 60), game: () => updateGame(1 / 60), phone: () => updatePhone(1 / 60), cars: () => updateCars(1 / 60), traffic: () => updateRouteTraffic(1 / 60), peds: () => updatePeds(1 / 60), cutters: () => updateCutters(1 / 60), smoke: () => updateSmoke(1 / 60), flyers: () => updateFlyers(1 / 60, 1), animLOD: () => animLOD(1 / 60), charCull: () => charCull(1 / 60), cullCity: () => cullCity(1 / 60), terrain: () => updateTerrainLOD(1 / 60), grass: () => updateGrass(1 / 60), riders: () => updateRiders(), wheels: () => updateWheels(1 / 60), actors: () => updateActors(1 / 60), pedLife: () => updatePedLife(1 / 60), shadowCam: () => updateShadowCam() };
+          const gl = renderer.getContext(), TU = { n: 0, px: 0, list: {} }; for (const fn of ['texSubImage2D', 'texImage2D', 'compressedTexImage2D']) { const o = gl[fn].bind(gl); gl[fn] = (...A) => { TU.n++; const el = A.find(x => x && typeof x === 'object' && (x.width || x.videoWidth)); const w = el ? el.width : A[3], h = el ? el.height : A[4]; TU.px += (w * h) || 0; const k = fn + ' ' + w + 'x' + h + (el ? ' ' + (el.constructor && el.constructor.name) : ''); TU.list[k] = (TU.list[k] || 0) + 1; return o(...A); }; }
+          const PG = [], PGN = []; let pg0 = renderer.info.programs.length; const pgSeen = new Set(renderer.info.programs);
+          const NF = +(Q.get('n') || 600), fr = [], tot = {}; let sh = 0; const h0 = performance.memory ? performance.memory.usedJSHeapSize : 0; let gcDrops = 0, lastH = h0;
+          if (mode === 'drive') keys.add('KeyW');
+          if (Q.get('prof')) { window.JKREADY = 1; while (!window.JKGO) await new Promise(r => setTimeout(r, 100)); }
+          for (let i = 0; i < NF; i++) { const T = {}; const f0 = performance.now();
+            if (mode === 'drive') { if (i % 200 === 120) keys.add('KeyD'); if (i % 200 === 140) keys.delete('KeyD'); }
+            if (mode === 'fly') { player.pos.x += 0.5; } // 30 m/s straight east
+            for (const k in F) { const a = performance.now(); try { F[k](); } catch (e) {} const d = performance.now() - a; T[k] = d; tot[k] = (tot[k] || 0) + d; }
+            renderer.shadowMap.autoUpdate = false; if (++sh % QS.shEvery === 0) renderer.shadowMap.needsUpdate = true;
+            let a = performance.now(); renderer.render(scene, camera); T.render = performance.now() - a; tot.render = (tot.render || 0) + T.render;
+            const pgN = renderer.info.programs.length; if (pgN !== pg0) { PG.push([i, pgN - pg0, Math.round(T.render)]); pg0 = pgN; for (const pr of renderer.info.programs) if (!pgSeen.has(pr)) { pgSeen.add(pr); PGN.push(pr.name + ':' + String(pr.cacheKey).replace(/[^,]*,/g, (m) => m).slice(0, 0) + (pr.cacheKey.length)); } }
+            const ft = performance.now() - f0; const top = Object.entries(T).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, v]) => k + ':' + v.toFixed(0)); fr.push([ft, i, top]);
+            if (performance.memory) { const h = performance.memory.usedJSHeapSize; if (h < lastH - 5e6) gcDrops++; lastH = h; }
+            if (i % 30 === 0) { await new Promise(r => setTimeout(r, 0)); if (i % 60 === 0) console.log('JK prog ' + i + ' ' + Math.round(performance.now())); } }
+          const fts = fr.map(f => f[0]).sort((x, y) => x - y), avg = fts.reduce((x, y) => x + y, 0) / fts.length;
+          say('SUM', { mode, q: QUAL, mobile: MOBILE, frames: NF, avg: +avg.toFixed(1), p50: +fts[NF >> 1].toFixed(1), p95: +fts[Math.floor(NF * 0.95)].toFixed(1), p99: +fts[Math.floor(NF * 0.99)].toFixed(1), max: +fts[NF - 1].toFixed(1), over33: fts.filter(x => x > 33).length, over50: fts.filter(x => x > 50).length, gcDrops, heapMB: performance.memory ? +((performance.memory.usedJSHeapSize - h0) / 1e6).toFixed(0) : null, moved: player.pos.toArray().map(Math.round), inCar: !!player.inCar });
+          for (const k in tot) tot[k] = +(tot[k] / NF).toFixed(2); say('AVG', Object.entries(tot).sort((x, y) => y[1] - x[1]).slice(0, 12));
+          say('SPIKES', fr.slice().sort((x, y) => y[0] - x[0]).slice(0, 14).map(f => [Math.round(f[0]), f[1], f[2].join(' ')]));
+          say('TEX', { uploads: TU.n, mpx: +(TU.px / 1e6).toFixed(1), top: Object.entries(TU.list).sort((x, y) => y[1] - x[1]).slice(0, 12) }); say('PROGRAMS', { newDuringRun: PG, names: PGN }); say('LAZY', { busy: MW.busy, ok: MW.ok, hasWorker: !!MW.w });
+          window.DONE = 1; })();
+      } else if (auto === 'jsprof') { game.on = true; window.LIVELOD = 1; window.PENDING = (async () => { const say = (k, o) => { const t = JSON.stringify(o); for (let i = 0; i < t.length; i += 270) console.log('JP ' + k + ' ' + t.slice(i, i + 270)); };
+          camera.far = QS.far; camera.updateProjectionMatrix(); if (scene.fog) { scene.fog.near = QS.fog[0]; scene.fog.far = QS.fog[1]; } renderer.shadowMap.enabled = QS.shadow > 0 && !MOBILE; sun.castShadow = renderer.shadowMap.enabled; useAO = QS.ao && !MOBILE;
+          if (Q.get('px')) player.pos.set(+Q.get('px'), 0, +Q.get('pz'));
+          for (let i = 0; i < 12; i++) { cullT = 0; terrT = 0; step(); animLOD(0.016); } await new Promise(r => setTimeout(r, 1500));
+          const F = { updateSignals: () => updateSignals(0.016), zones: () => { initWarehouses(); updateZones(); }, updateDayNight: () => updateDayNight(0.016), updateGame: () => updateGame(0.016), updatePhone: () => updatePhone(0.016), updateCars: () => updateCars(0.016), updateRouteTraffic: () => updateRouteTraffic(0.016), updatePeds: () => updatePeds(0.016), updateCutters: () => updateCutters(0.016), updateSmoke: () => updateSmoke(0.016), updateFlyers: () => updateFlyers(0.016, 1), animLOD: () => animLOD(0.016), charCull: () => charCull(0.016), cullCity: () => cullCity(0.016), updateTerrainLOD: () => updateTerrainLOD(0.016), updateGrass: () => updateGrass(0.016), updateRiders: () => updateRiders(), updateWheels: () => updateWheels(0.016), updateActors: () => updateActors(0.016), updatePedLife: () => updatePedLife(0.016), updateShadowCam: () => updateShadowCam() };
+          for (let i = 0; i < 30; i++) { for (const k in F) try { F[k](); } catch (e) {} renderer.render(scene, camera); } await new Promise(r => setTimeout(r, 500)); const T = {}, TX = {}; for (const k in F) T[k] = 0; const N = 60; let tMat = 0, tSh = 0, tMain = 0;
+          for (let i = 0; i < N; i++) { for (const k in F) { const a = performance.now(); try { F[k](); } catch (e) {} const d = performance.now() - a; T[k] += d; TX[k] = Math.max(TX[k] || 0, d); }
+            let a = performance.now(); scene.updateMatrixWorld(); camera.updateMatrixWorld(); tMat += performance.now() - a;
+            const sh = renderer.shadowMap.enabled; renderer.shadowMap.autoUpdate = true; a = performance.now(); renderer.render(scene, camera); const full = performance.now() - a;
+            renderer.shadowMap.enabled = false; a = performance.now(); renderer.render(scene, camera); const ns = performance.now() - a; renderer.shadowMap.enabled = sh; tMain += ns; tSh += full - ns; }
+          for (const k in T) T[k] = +(T[k] / N).toFixed(2); say('JS', Object.entries(T).sort((a, b) => b[1] - a[1]).slice(0, 10)); say('MAX', Object.entries(TX).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => [k, +v.toFixed(1)]));
+          let all = 0, meshes = 0, vis = 0, auto = 0, groups = 0, inst = 0, skinned = 0, lights = 0; scene.traverse(o => { all++; if (o.matrixAutoUpdate) auto++; if (o.isMesh) meshes++; if (o.isInstancedMesh) inst++; if (o.isSkinnedMesh) skinned++; if (o.isLight) lights++; if (o.type === 'Group' || o.type === 'Object3D') groups++; }); scene.traverseVisible(() => vis++);
+          let a = performance.now(); for (let i = 0; i < 10; i++) scene.updateMatrixWorld(true); const forced = (performance.now() - a) / 10;
+          a = performance.now(); let c = 0; for (let i = 0; i < 10; i++) scene.traverseVisible(() => c++); const trav = (performance.now() - a) / 10;
+          say('SCENE', { all, vis, meshes, inst, skinned, groups, lights, matrixAuto: auto, children: scene.children.length });
+          say('TIME', { q: QUAL, mobile: MOBILE, matWorld: +(tMat / N).toFixed(2), matWorldForced: +forced.toFixed(2), traverseVisible: +trav.toFixed(2), renderMain: +(tMain / N).toFixed(2), renderShadow: +(tSh / N).toFixed(2), calls: renderer.info.render.calls, programs: renderer.info.programs.length, mixers: mixers.length, peds: peds.length, cars: cars.length });
+          window.DONE = 1; })();
+      } else if (auto === 'perfmap') { game.on = true; window.LIVELOD = 1; window.PENDING = (async () => { const say = (k, o) => { const t = JSON.stringify(o); for (let i = 0; i < t.length; i += 270) console.log('PM ' + k + ' ' + t.slice(i, i + 270)); };
+          camera.far = QS.far; camera.updateProjectionMatrix(); if (scene.fog) { scene.fog.near = QS.fog[0]; scene.fog.far = QS.fog[1]; } renderer.shadowMap.enabled = QS.shadow > 0 && !MOBILE; sun.castShadow = renderer.shadowMap.enabled; useAO = QS.ao && !MOBILE; // the real in-game settings, not the screenshot ones
+          if (Q.get('px')) player.pos.set(+Q.get('px'), 0, +Q.get('pz'));
+          for (let i = 0; i < 12; i++) { cullT = 0; terrT = 0; step(); animLOD(0.016); cullCity(0.016); } await new Promise(r => setTimeout(r, 1500)); for (let i = 0; i < 6; i++) { cullT = 0; terrT = 0; step(); cullCity(0.016); } // cullCity: what the game really keeps in the scene (cars beyond the range, far versions)
+          // 1. what the GPU draws here (the screenshot place: start of the game)
+          renderer.info.autoReset = false; renderer.info.reset(); if (useAO) composer.render(); else renderer.render(scene, camera); const inf = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures, shadow: renderer.shadowMap.enabled, ao: useAO, dpr: renderer.getPixelRatio(), q: QUAL, far: camera.far, mobile: MOBILE };
+          renderer.info.reset(); const sh = renderer.shadowMap.enabled; renderer.shadowMap.enabled = false; renderer.render(scene, camera); inf.noShadowCalls = renderer.info.render.calls; inf.noShadowTris = renderer.info.render.triangles; renderer.shadowMap.enabled = sh; renderer.info.autoReset = true; say('INFO', inf);
+          camera.updateMatrixWorld(); const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); const by = {};
+          const triOf = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+          scene.traverseVisible(x => { if (!x.isMesh) return; let n, k;
+            if (x.isInstancedMesh) { if (!x.count || (x.boundingSphere && !fr.intersectsSphere(x.boundingSphere))) return; const b = [...buckets.values()].find(b => b.meshes && b.meshes.includes(x)); k = 'I:' + String(b ? b.name : '?').replace(/_[A-Z0-9]$/, '').replace(/_\d+$/, ''); n = x.count; }
+            else { if (x.frustumCulled && !fr.intersectsObject(x)) return; n = 1; if (TERRAIN.tiles.some(t => t.lo === x || t.hi === x)) k = 'terrain'; else if (CHUNKS.includes(x)) k = 'chunk(fusion)'; else if (x.isSkinnedMesh) k = 'perso'; else { let p = x; while (p.parent && p.parent !== scene && !p.userData.name) p = p.parent; k = 'M:' + String(p.userData.name || x.name || x.type).replace(/_\d+$/, '').slice(0, 20); } }
+            const e = by[k] || (by[k] = { draws: 0, inst: 0, tris: 0 }); e.draws++; e.inst += n; e.tris += Math.round(triOf(x.geometry) * n); });
+          { const U = []; scene.traverseVisible(x => { if (!x.isInstancedMesh || !x.count) return; const b = [...buckets.values()].find(b => b.meshes && b.meshes.includes(x)); if (b) return; x.geometry.computeBoundingBox(); const bs = x.geometry.boundingBox.getSize(new THREE.Vector3()), m0 = new THREE.Matrix4(); x.getMatrixAt(0, m0); const p0 = new THREE.Vector3().setFromMatrixPosition(m0); x.getMatrixAt(x.count - 1, m0); const p1 = new THREE.Vector3().setFromMatrixPosition(m0); U.push([x.count, Math.round(triOf(x.geometry)), bs.toArray().map(v => +v.toFixed(2)), p0.toArray().map(Math.round), p1.toArray().map(Math.round), x.material && x.material.color ? x.material.color.getHexString() : '', x.material && x.material.map ? 'map' : '', Object.keys(x.userData).join('/'), x.castShadow]); }); say('UNK', U); }
+          { const R2 = new Map(); scene.traverseVisible(x => { if (!x.isSkinnedMesh) return; let p = x; while (p.parent && p.parent !== scene) p = p.parent; const e = R2.get(p) || { n: 0, t: 0 }; e.n++; e.t += triOf(x.geometry); R2.set(p, e); }); const ds = [...R2.keys()].map(o => Math.round(o.position.distanceTo(camera.position))); say('PERSO', { roots: R2.size, meshesPerRoot: +([...R2.values()].reduce((a, e) => a + e.n, 0) / Math.max(1, R2.size)).toFixed(1), trisPerRoot: Math.round([...R2.values()].reduce((a, e) => a + e.t, 0) / Math.max(1, R2.size)), within30: ds.filter(d => d < 30).length, within80: ds.filter(d => d < 80).length, beyond150: ds.filter(d => d > 150).length, peds: peds.length }); }
+          const rows = Object.entries(by).sort((a, b) => b[1].tris - a[1].tris); let tt = 0, td = 0; for (const [, e] of rows) { tt += e.tris; td += e.draws; } say('VIS', { tris: tt, draws: td, top: rows.slice(0, 40).map(([k, e]) => [k, e.draws, e.inst, Math.round(e.tris / 1000) + 'k']) }); if (Q.get('quick')) { let vd = 0; for (const [k, e] of rows) if (/^M:(Taxi|SportCar|PickUp|Van|PostCar|Bus|Car_|IceCream|IceTruck|Ambulance|PoliceCar|Truck|SMAT|C_F|C_M|RVCar|V_)/.test(k)) vd += e.draws; say('VEHDRAWS', { vehDraws: vd, far: cars.filter(c => c.obj.userData.farOn).length, nearIn: cars.filter(c => c.obj.parent && !c.obj.userData.farOn).length }); window.DONE = 1; return; }
+          // 2. the whole map: placed props by zone
+          const C = 20, roadG = new Set(), gk = (x, z) => Math.floor(x / C) + ',' + Math.floor(z / C);
+          for (const r of WORLD_ROADS) { const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts, w = (r.w || 8) / 2 + 22; for (let i = 1; i < P2.length; i++) { const [ax, az] = P2[i - 1], [bx, bz] = P2[i], L = Math.hypot(bx - ax, bz - az); for (let t = 0; t <= L; t += 8) { const x = ax + (bx - ax) * t / L, z = az + (bz - az) * t / L; for (let dx = -w; dx <= w; dx += C) for (let dz = -w; dz <= w; dz += C) roadG.add(gk(x + dx, z + dz)); } } }
+          const inR = (x, z, r) => x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3];
+          const zone = (x, z) => { if (Math.abs(x) < HALF + 40 && Math.abs(z) < HALF + 40) return 'ville'; for (const T of TOWNS) if (Math.abs(x - T.x) < T.h + 40 && Math.abs(z - T.z) < T.h + 40) return 'ville'; for (const v of WORLD.villages) { const e = v.road[v.road.length - 1]; if (Math.hypot(x - e[0], z - e[1]) < 170) return 'village'; }
+            for (const f of WORLD.forests) if (inR(x, z, f.rect)) return 'foret'; for (const q of WORLD.quarries) if (inR(x, z, q.rect)) return 'carriere'; if (WORLD.farm && WORLD.farm.rect && inR(x, z, WORLD.farm.rect)) return 'ferme'; if (airportAt(x, z)) return 'aeroport'; for (const A of WORLD.aires || []) if (Math.hypot(x - A.x, z - A.z) < 100) return 'aire';
+            if (mountainH(x, z) > 0) return 'montagne'; if (z > WORLD.beachZ - 40) return 'plage'; if (biomeW(x, z).d > 0.5) return 'desert'; if (roadG.has(gk(x, z))) return 'bord_route'; return 'vide'; };
+          const vc = {}, vOf = (n) => { if (vc[n] !== undefined) return vc[n]; let c = 0; const P3 = proto[n]; if (P3 && P3.parts) for (const q of P3.parts) { const g = q.geo || q.geometry; if (g) c += (g.index ? g.index.count : g.attributes.position.count) / 3; } return vc[n] = c; };
+          const Z = {}, cat = (n) => /Tree|Conif|Pine|Palm|KF_Tree|Birch/i.test(n) ? 'arbre' : /Bush|Grass|Flower|Fern|Plant|Mushroom|Clover/i.test(n) ? 'buisson_herbe' : /Rock|Stone|Pebles|Cliff|Boulder/i.test(n) ? 'rocher' : /Cactus|D_/.test(n) ? 'desert' : /Pot/.test(n) ? 'pot' : 'autre';
+          for (const r of PUTLOG) { const n = String(r[0]); const z = zone(r[1], r[3]), c = cat(n), k = z + '/' + c; const e = Z[k] || (Z[k] = [0, 0]); e[0]++; e[1] += vOf(n); }
+          { const TN = {}; for (const r of PUTLOG) { const n = String(r[0]); const z = zone(r[1], r[3]); if (z !== 'vide' && z !== 'ville') continue; const k = z + ':' + n.replace(/_[A-Z]?\d*_?$/, ''); TN[k] = (TN[k] || 0) + 1; } say('NAMES', Object.entries(TN).sort((a, b) => b[1] - a[1]).slice(0, 40)); }
+          say('ZONES', Object.entries(Z).sort((a, b) => b[1][1] - a[1][1]).map(([k, e]) => [k, e[0], Math.round(e[1] / 1000) + 'k']));
+          // 3. pots in town: which models
+          const pots = {}; for (const r of PUTLOG) { const n = String(r[0]); if (/Pot/.test(n)) pots[n] = (pots[n] || 0) + 1; } say('POTS', pots);
+          // 4. terrain and memory
+          let tv = 0; for (const t of TERRAIN.tiles) tv += triOf(t.lo.geometry); say('TERRAIN', { tiles: TERRAIN.tiles.length, tris: Math.round(tv), perTile: Math.round(tv / TERRAIN.tiles.length), size: TERRAIN.size, TS: TERRAIN.TS });
+          let gb = 0; const seen = new Set(); scene.traverse(o => { if (!o.geometry || seen.has(o.geometry)) return; seen.add(o.geometry); for (const a of Object.values(o.geometry.attributes)) gb += a.array.byteLength; if (o.geometry.index) gb += o.geometry.index.array.byteLength; });
+          let pb = 0; for (const P3 of Object.values(proto)) for (const q of P3.parts || []) { const g = q.geo || q.geometry; if (!g || seen.has(g)) continue; seen.add(g); for (const a of Object.values(g.attributes)) pb += a.array.byteLength; }
+          say('MEM', { sceneGeoMB: Math.round(gb / 1e6), protoOnlyGeoMB: Math.round(pb / 1e6), heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : null, puts: PUTLOG.length, protos: Object.keys(proto).length, lazy: LAZY.length, chunks: CHUNKS.length });
+        })();
       } else if (auto === 'vdrv') { game.on = true; window.PENDING = (async () => { if (!VCAT.length) await loadVCat(); const out = {}; for (const n of (Q.get('only') || 'Car_250').split(',')) { const v = VCAT.find(q => q.n === n); const c = await buyVeh(null, v, { x: player.pos.x + 4, z: player.pos.z }); player.inCar = c; c.speed = 0; c.fuel = 100;
             const p0 = c.obj.position.clone(), r0 = c.obj.rotation.y; keys.clear(); keys.add('KeyW'); for (let i = 0; i < 60; i++) { updatePlayerCar(0.05); updateWheels(0.05); } keys.clear(); const W = c.obj.userData.wheels || [];
             out[n] = { moved: +p0.distanceTo(c.obj.position).toFixed(1), turn: +(c.obj.rotation.y - r0).toFixed(3), wheels: W.length, spin: W.map(w => +w.pv.rotation.x.toFixed(1)), offAxis: W.some(w => Math.abs(w.pv.rotation.y) > 1e-6 || Math.abs(w.pv.rotation.z) > 1e-6), len: +new THREE.Box3().setFromObject(c.obj).getSize(new THREE.Vector3()).z.toFixed(2) }; player.inCar = null; scene.remove(c.obj); }
           console.log('VDRV ' + JSON.stringify(out).slice(0, 290)); })();
+      } else if (auto === 'potshot') { window.PENDING = (async () => { const L2 = Object.keys(proto).filter(n => new RegExp('^(' + (Q.get('f') || 'FlowerPot_5_1|PlantPot_\\d|BushPot_1') + ')_[A-G]$').test(n)).sort(), X0 = 3000, Y0 = 300, Z0 = 3000; setFreeCam(true);
+          const fl = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x9aa4ad })); fl.position.set(X0, Y0, Z0); scene.add(fl);
+          L2.forEach((n, i) => { const o = makeObject(n), bb = new THREE.Box3().setFromObject(o), x = X0 + (i % 6) * 2.6, z = Z0 + Math.floor(i / 6) * 2.6; o.position.set(x, Y0 - bb.min.y + 0.01, z); scene.add(o); const t = textPlaque(n.replace(/Pot_/, 'P_'), '#222', 1.1); t.position.set(x, Y0 + 0.05, z + 1.05); t.rotation.x = -Math.PI / 2; scene.add(t); });
+          console.log('POTS ' + L2.length); camera.position.set(X0 + 6.5, Y0 + 9, Z0 + 2.6 * Math.ceil(L2.length / 6) + 2); controls.target.set(X0 + 6.5, Y0, Z0 + 1.3 * Math.ceil(L2.length / 6)); controls.update(); })();
       } else if (auto === 'vclose') { window.PENDING = (async () => { if (!VCAT.length) await loadVCat(); const L2 = Q.get('only').split(','), X0 = 3000, Y0 = 300, Z0 = 3000; setFreeCam(true);
           const fl = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x9aa4ad })); fl.position.set(X0, Y0, Z0); scene.add(fl); let cur = [], k = 0;
           const show = async () => { for (const o of cur) scene.remove(o); cur = []; const n0 = L2[k++]; await loadVeh(n0).catch(() => {}); const n = 'V_' + n0; if (!proto[n]) return;

@@ -579,7 +579,7 @@ small.ko{color:#c0392b!important;font-weight:800}
       <tr><td><img class="kk" src="ui/keys/escape.png"></td><td>fermer un menu</td></tr>
       <tr><td>Mobile</td><td>gauche : joystick · droite : caméra</td></tr>
     </table></details></div>
-    <div class="tab" id="tGfx" style="display:none"><div id="qualRow">Qualité graphique : <select id="qualSel" onchange="setQuality(this.value)"><option value="auto">Auto (s'adapte)</option><option value="bas">Bas (téléphones, vieux PC)</option><option value="moyen">Moyen</option><option value="haut">Haut (ombres fines, occlusion)</option></select></div>
+    <div class="tab" id="tGfx" style="display:none"><div id="qualRow">Qualité graphique : <select id="qualSel" onchange="setQuality(this.value)"><option value="auto">Auto (s'adapte)</option><option value="bas">Bas (téléphones, vieux PC)</option><option value="moyen">Moyen</option><option value="haut">Haut (ombres, vue 600 m)</option><option value="ultra">Ultra (occlusion, vue 3 km, PC puissant)</option></select></div>
       <div id="qualRow">Résolution : <select id="resSel"><option value="auto">Auto (nette dès que possible)</option><option value="1">100 % (la plus nette)</option><option value="0.85">85 %</option><option value="0.7">70 %</option></select></div>
       <label><input type="checkbox" id="fpsChk"> Afficher les FPS</label></div>
     <div class="tab" id="tSnd" style="display:none"><label>Volume général <input type="range" id="volAll" min="0" max="100" value="80"></label><p class="warn">Aucun son n’est fourni dans tes packs : le réglage est enregistré et s’appliquera dès que des sons seront ajoutés.</p></div>
@@ -627,6 +627,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261210a" defer></script>
+<script src="city.js?v=20261210b" defer></script>
 </body>
 </html>
