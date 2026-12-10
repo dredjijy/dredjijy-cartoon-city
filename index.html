@@ -546,7 +546,7 @@ small.ko{color:#c0392b!important;font-weight:800}
 #start #scrMenu .btn.mb.play{grid-column:1/-1;min-height:74px;font-size:20px!important;padding:14px 18px!important;background:linear-gradient(180deg,#ffe58a 0%,#ffc61a 55%,#f0a800 100%)!important;color:#1d2740!important;border:0!important;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 7px 0 #a06c00,0 16px 34px rgba(255,193,7,.3)!important}
 #start #scrMenu .btn.mb.play img{width:48px;height:48px}#start #scrMenu .btn.mb.play small{opacity:.75}
 #start #scrMenu .btn.mb.play:active{transform:translateY(5px)!important;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 2px 0 #a06c00!important}
-#start #scrMenu .btn.mb.quit{grid-column:1/-1;min-height:0;justify-content:center;padding:6px!important;background:transparent!important;border:0!important;box-shadow:none!important;font-size:13px!important;color:#94a3b8!important}#scrMenu .mb.quit img{width:20px;height:20px}#scrMenu .mb.quit small{display:none}#scrMenu .mb.quit span{flex-direction:row}#start #scrMenu .btn.mb.quit:hover{color:#fff!important;transform:none}
+#start #scrMenu .btn.mb.quit{grid-column:1/-1;min-height:0;justify-content:center;padding:6px!important;background:transparent!important;border:0!important;box-shadow:none!important;font-size:13px!important;color:#94a3b8!important}#scrMenu .mb.quit img{width:20px;height:20px}#scrMenu .mb.quit small{display:none}#scrMenu .mb.quit span{flex-direction:row}#start #scrMenu .btn.mb.quit:hover{color:#fff!important;transform:none}#start #scrMenu .btn.mb.quit.del{margin-top:-6px;font-size:12px!important;color:#64748b!important}#start #scrMenu .btn.mb.quit.del:hover,#start #scrMenu .btn.mb.quit.del.arm{color:#f87171!important}#start #scrMenu .btn.mb.quit.del.arm{font-weight:700}
 #scrMenu .mb:not(.play):hover{background:rgba(255,255,255,.16)!important}
 @media (max-height:560px){#scrMenu.card{max-width:min(720px,94vw)!important;padding:12px 16px 8px!important}#scrMenu .mh{flex-direction:row;justify-content:space-between;margin-bottom:10px;gap:12px}#scrMenu .mgrid{grid-template-columns:repeat(4,1fr);gap:8px}#scrMenu .mb{min-height:46px;padding:8px 10px!important;font-size:13px!important;gap:8px}#scrMenu .mb img{width:26px;height:26px}#scrMenu .mb small{display:none}#start #scrMenu .btn.mb.play{min-height:54px;font-size:17px!important;justify-content:center}#start #scrMenu .btn.mb.play img{width:34px;height:34px}#start #scrMenu .btn.mb.quit{padding:4px!important}}
 /* loading */
@@ -655,6 +655,7 @@ body.touch #needs.v2{background:linear-gradient(180deg,rgba(22,30,52,.95),rgba(1
       <button class="btn mb" onclick="startGame(true)"><img src="ui/ic/search.png" alt=""><span>Visiter<small>Caméra libre</small></span></button>
       <button class="btn mb" id="btnSet"><img src="ui/ic/settings.png" alt=""><span>Paramètres<small>Touches, graphismes, son</small></span></button>
       <button class="btn mb quit" id="btnQuit"><img src="ui/ic/close.png" alt=""><span>Quitter<small>La partie est sauvegardée</small></span></button>
+      <button class="btn mb quit del" id="btnDelChar"><span>🗑️ Supprimer mon personnage</span></button>
     </div>
   </div>
   <div class="card scr wide" id="scrSet">
@@ -724,6 +725,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261210f" defer></script>
+<script src="city.js?v=20261210g" defer></script>
 </body>
 </html>
