@@ -567,6 +567,38 @@ body.loading #ld .ldt i::after{content:'';position:absolute;inset:0;background:l
 @media (max-height:500px){#scrLoad.on{padding-top:8vh}}
 body.loading #ld .ldh span{font-size:inherit!important}
 @media (prefers-reduced-motion:reduce){#start::before,#start #titleGo::after,body.loading #ld .ldt i::after,.logo span{animation:none!important}}
+
+/* ===== premium needs card (Dec 2026): wallet, clock, needs with the UI pack icons ===== */
+#needs.v2{width:248px!important;padding:12px 14px 12px!important;gap:10px!important;border-radius:20px!important;background:linear-gradient(180deg,rgba(22,30,52,.86),rgba(12,18,36,.86))!important;border:1px solid rgba(255,255,255,.12)!important;box-shadow:0 18px 40px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.08)!important;color:#e2e8f0!important;font:600 12px system-ui,'Segoe UI',sans-serif!important;backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3)}
+#needs.v2>div:first-child{font-size:inherit}
+#needs.v2 img{width:22px;height:22px;object-fit:contain;flex:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+#needs.v2 .w{display:flex;align-items:center;gap:8px;cursor:pointer;padding:2px 2px 8px;border-bottom:1px solid rgba(255,255,255,.08)}
+#needs.v2 .w img{width:30px;height:30px}
+#needs.v2 .w b{font-size:22px;font-weight:900;color:#4ade80;letter-spacing:-.3px;flex:1;white-space:nowrap;text-shadow:0 0 18px rgba(74,222,128,.25)}
+#needs.v2 .w .bk{display:flex;align-items:center;gap:4px;font-size:12px;font-weight:800;color:#e2e8f0;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:99px;padding:3px 9px 3px 4px;white-space:nowrap}
+#needs.v2 .w .bk img{width:18px;height:18px}
+#needs.v2 .pas{display:flex;align-items:center;gap:6px;cursor:pointer;color:#94a3b8;font-size:11.5px}#needs.v2 .pas img{width:18px;height:18px}#needs.v2 .pas b{font-weight:900}#needs.v2 .pas b.up{color:#4ade80}#needs.v2 .pas b.dn{color:#f87171}#needs.v2 .pas small{opacity:.8}
+#needs.v2 .tm{display:flex;align-items:center;gap:8px}#needs.v2 .tm b{font-size:16px;font-weight:900;color:#fff;font-variant-numeric:tabular-nums}#needs.v2 .tm span{color:#94a3b8;font-size:11.5px;white-space:nowrap}
+#needs.v2 .nd{display:flex;flex-direction:column;align-items:stretch!important;gap:7px}
+#needs.v2 .n{display:grid!important;grid-template-columns:24px 62px minmax(40px,1fr) 28px;align-items:center;gap:7px}
+#needs.v2 .n .l{font-size:11.5px;color:#cbd5e1;font-weight:700}
+#needs.v2 .n i{display:block;width:100%;min-width:40px;height:9px;border-radius:9px;background:rgba(255,255,255,.1);box-shadow:inset 0 1px 2px rgba(0,0,0,.35);overflow:hidden}
+#needs.v2 .n i b{display:block;height:100%;border-radius:9px;transition:width .6s ease;background:linear-gradient(90deg,#22c55e,#86efac);box-shadow:0 0 10px rgba(74,222,128,.45)}
+#needs.v2 .n.md i b{background:linear-gradient(90deg,#f59e0b,#fde047);box-shadow:0 0 10px rgba(250,204,21,.4)}
+#needs.v2 .n.lo i b{background:linear-gradient(90deg,#ef4444,#fb7185);box-shadow:0 0 12px rgba(239,68,68,.6)}
+#needs.v2 .n .v{text-align:right;font-weight:900;font-size:12px;color:#fff;font-variant-numeric:tabular-nums}
+#needs.v2 .n.lo .v{color:#fca5a5}#needs.v2 .n.lo img{animation:ccNeed 1s ease-in-out infinite}
+@keyframes ccNeed{50%{transform:scale(1.18);filter:drop-shadow(0 0 6px rgba(239,68,68,.9))}}
+#needs.v2 .xs{display:flex;flex-direction:column;align-items:stretch!important;gap:5px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08)}
+#needs.v2 .xs em{display:flex;align-items:center;gap:6px;font-style:normal;font-size:11.5px;color:#e2e8f0;background:rgba(255,255,255,.05);border-radius:10px;padding:4px 8px}#needs.v2 .xs em img{width:18px;height:18px}
+/* phones in landscape: compact card at the top right, the needs in one row (icon + mini bar) */
+@media (max-height:500px){#needs.v2{width:214px!important;padding:8px 10px!important;gap:6px!important;border-radius:16px!important;transform:none!important;top:6px!important;right:62px!important}
+  #needs.v2 .w{padding:0 0 5px}#needs.v2 .w img{width:22px;height:22px}#needs.v2 .w b{font-size:17px}#needs.v2 .w .bk{font-size:10.5px;padding:2px 7px 2px 3px}#needs.v2 .w .bk img{width:14px;height:14px}
+  #needs.v2 .pas{font-size:10px}#needs.v2 .pas small{display:none}#needs.v2 .tm b{font-size:13px}#needs.v2 .tm span{font-size:10px}#needs.v2 .tm img{width:16px;height:16px}
+  #needs.v2 .nd{flex-direction:row;gap:6px}#needs.v2 .n{display:flex!important;flex-direction:column;align-items:center;gap:3px;flex:1}#needs.v2 .n .l,#needs.v2 .n .v{display:none}#needs.v2 .n img{width:20px;height:20px}#needs.v2 .n i{width:100%;min-width:0;height:5px;flex:none}
+  #needs.v2 .xs{padding-top:5px;gap:4px;flex-direction:row!important;flex-wrap:wrap}#needs.v2 .xs em{font-size:10px;padding:2px 6px}#needs.v2 .xs em img{width:14px;height:14px}#needs.v2 .xs em.gps{display:none}#needs.v2 .xs:not(:has(em:not(.gps))){display:none}
+  #tZin,#tZout{left:auto!important;bottom:auto!important;right:10px!important;width:40px!important;height:40px!important;font-size:18px!important}#tZin{top:62px!important}#tZout{top:106px!important}} /* zoom buttons under the phone button, clear of the card */
+@media (max-width:700px) and (min-height:501px){#needs.v2{width:200px!important;transform:none!important}#needs.v2 .n{grid-template-columns:20px 1fr 24px}#needs.v2 .n .l{display:none}}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1d2740"><link rel="apple-touch-icon" href="ui/app192.png"><meta name="mobile-web-app-capable" content="yes">
 </head>
@@ -612,7 +644,7 @@ body.loading #ld .ldh span{font-size:inherit!important}
   <div class="card scr" id="scrMenu">
     <div class="mh"><div class="logo"><span>C</span><span>a</span><span>r</span><span>t</span><span>o</span><span>o</span><span>n</span> <span>C</span><span>i</span><span>t</span><span>y</span></div><p id="menuWho"></p></div>
     <div class="mgrid">
-      <button class="btn mb play" onclick="startGame(false)"><img src="ui/ic/player.png" alt=""><span>Jouer solo<small>Reprendre ta vie en ville</small></span></button>
+      <button class="btn mb play go" onclick="startGame(false)"><img src="ui/ic/player.png" alt=""><span>Jouer solo<small>Reprendre ta vie en ville</small></span></button>
       <button class="btn mb" id="btnOnline"><img src="ui/ic/planet.png" alt=""><span>Jouer en ligne<small>Avec d’autres joueurs</small></span></button>
       <button class="btn mb" data-go="scrSex"><img src="ui/ic/body.png" alt=""><span>Mon personnage<small>Identité, corps, style</small></span></button>
       <button class="btn mb" onclick="startGame(true)"><img src="ui/ic/search.png" alt=""><span>Visiter<small>Caméra libre</small></span></button>
@@ -687,6 +719,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261210c" defer></script>
+<script src="city.js?v=20261210d" defer></script>
 </body>
 </html>

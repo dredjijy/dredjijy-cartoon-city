@@ -2237,7 +2237,7 @@ function makeObject(name) {
 // geometries of one model merged per material, in the model's own space; only pieces with exactly the same vertex data are merged together (nothing is dropped)
 const _I4 = new THREE.Matrix4();
 function mergeByMat(list) { const G = new Map();
-  for (const p of list) { const g = p.geo, A = g.attributes; const sig = Object.keys(A).sort().map(k => k + ':' + A[k].itemSize + ':' + A[k].array.constructor.name + ':' + !!A[k].normalized).join(',') + '|' + (g.index ? 1 : 0) + '|' + Object.keys(g.morphAttributes || {}).length + '|' + (g.groups ? g.groups.length : 0);
+  for (const p of list) { const g = p.geo, A = g.attributes; const sig = Object.keys(A).sort().map(k => k + ':' + A[k].itemSize + ':' + A[k].array.constructor.name + ':' + !!A[k].normalized + ':' + A[k].gpuType + ':' + !!A[k].isInterleavedBufferAttribute).join(',') + '|' + (g.index ? 1 : 0) + '|' + Object.keys(g.morphAttributes || {}).length + '|' + (g.groups ? g.groups.length : 0);
     const k = p.mat.uuid + '|' + sig; let e = G.get(k); if (!e) G.set(k, e = { mat: p.mat, list: [], ok: Object.keys(g.morphAttributes || {}).length === 0 && !(g.groups && g.groups.length) }); e.list.push(p); }
   const out = [];
   for (const e of G.values()) { const geos = e.list.map(p => { const c = p.geo.clone(); c.applyMatrix4(p.mtx); if (p.mtx.determinant() < 0) flipWinding(c); return c; }); // a mirrored piece keeps its faces turned outwards
@@ -4221,6 +4221,7 @@ const L = {
   furn: [], props: [], visiting: null, carry: null, sitting: null, gps: null, gpsLabel: '', drops: [], placing: null, lastFine: '',
 };
 const NEED_ICONS = { faim: '🍔', soif: '💧', hygiene: '🧼', sommeil: '😴', sante: '❤️' };
+const NEED_NAMES = { faim: 'Faim', soif: 'Soif', hygiene: 'Hygiène', sommeil: 'Sommeil', sante: 'Santé' }, NEED_PICS = { faim: 'Burger.png', soif: 'ic/potion.png', hygiene: 'Cloud.png', sommeil: 'Lighting.png', sante: 'Heart.png' }; // icons of the UI pack
 // ---- items
 const ITEMS = {
   eau: { n: 'Bouteille d’eau', p: 2, drink: 35 }, soda: { n: 'Soda', p: 3, drink: 25, eat: 5 }, lait: { n: 'Lait', p: 3, drink: 20, eat: 5 },
@@ -5126,12 +5127,19 @@ function updateNeedsHud() {
   { const mi = document.getElementById('mission'), jb = document.getElementById('job'); if (mi && jb && jb.style.display !== 'none') { const y = Math.round(mi.getBoundingClientRect().bottom + 8) + 'px'; if (jb.style.top !== y) jb.style.top = y; } }
   const el = document.getElementById('needs'); if (!el) return;
   const mo = document.getElementById('money'); if (mo && mo.textContent !== M.money + ' $') mo.textContent = M.money + ' $';
-  const n = L.needs; const pi = passiveIncome(); let h = '<p class="cash" onclick="_fin()"><span>💵 ' + M.money + ' $</span><small>🏦 ' + L.bank + ' $</small></p>' + (pi.rent || pi.cost ? '<p class="pas" onclick="_fin()">📈 Passif <b>' + (pi.rent - pi.cost >= 0 ? '+' : '−') + Math.abs(pi.rent - pi.cost) + ' $</b>/jour</p>' : '') + '<em>🕗 ' + hourStr() + ' · Jour ' + GT.day + ' · ' + phase(GT.min / 60) + '</em>';
-  for (const k of Object.keys(NEED_ICONS)) { const v = Math.round(n[k]), c = v < 20 ? '#ff5a3c' : v < 45 ? '#ffc21a' : '#3cff8a'; h += '<div><span>' + NEED_ICONS[k] + '</span><i><b style="width:' + v + '%;background:' + c + '"></b></i></div>'; }
-  if (L.sick) h += '<em>🤒 Malade</em>';
-  h += wevHud(); if (wxState().s === 'pluie' && !inside) h += '<em>🌧️ Pluie</em>';
-  const car = player.inCar; if (car) h += '<em>⛽ ' + Math.round(car.fuel ?? 100) + ' % · 🔧 ' + Math.round(car.hp ?? 100) + ' %</em>';
-  if (L.gps && !inside) h += '<em>📍 ' + L.gpsLabel + ' : ' + Math.round(Math.hypot(L.gps.x - player.pos.x, L.gps.z - player.pos.z)) + ' m</em>';
+  // premium card (Dec 2026): wallet, clock, the five needs with the icons of the UI pack, then the situation lines (sick, rain, car, GPS)
+  if (!el.classList.contains('v2')) el.classList.add('v2');
+  const n = L.needs, pi = passiveIncome(), fm = (x) => Math.round(x).toLocaleString('fr-FR'), ic = (f) => '<img src="ui/' + f + '" alt="">', net = pi.rent - pi.cost;
+  let h = '<div class="w" onclick="_fin()">' + ic('Cash.png') + '<b>' + fm(M.money) + ' $</b><span class="bk">' + ic('ic/ingot.png') + fm(L.bank) + ' $</span></div>'
+    + (pi.rent || pi.cost ? '<div class="pas" onclick="_fin()">' + ic('ic/stats.png') + 'Revenus passifs <b class="' + (net >= 0 ? 'up' : 'dn') + '">' + (net >= 0 ? '+' : '−') + fm(Math.abs(net)) + ' $</b><small>/ jour</small></div>' : '')
+    + '<div class="tm">' + ic('zx_clock.png') + '<b>' + hourStr() + '</b><span>Jour ' + GT.day + ' · ' + phase(GT.min / 60) + '</span></div><div class="nd">';
+  for (const k of Object.keys(NEED_ICONS)) { const v = Math.max(0, Math.min(100, Math.round(n[k]))), lv = v < 20 ? 'lo' : v < 45 ? 'md' : 'ok'; h += '<div class="n ' + lv + '" title="' + NEED_NAMES[k] + ' ' + v + ' %">' + ic(NEED_PICS[k]) + '<span class="l">' + NEED_NAMES[k] + '</span><i><b style="width:' + v + '%"></b></i><span class="v">' + v + '</span></div>'; }
+  h += '</div>'; const x = [];
+  if (L.sick) x.push(ic('ic/warn.png') + 'Malade');
+  { const w = wevHud(); if (w) x.push(w.replace(/^<em class="wev">/, '').replace(/<\/em>$/, '')); } if (wxState().s === 'pluie' && !inside) x.push(ic('Cloud.png') + 'Pluie');
+  const car = player.inCar; if (car) x.push(ic(car.electric ? 'ic/bolt.png' : 'ic/fire.png') + (car.electric ? 'Batterie ' : 'Essence ') + Math.round(car.fuel ?? 100) + ' % · ' + ic('Hammer.png') + 'État ' + Math.round(car.hp ?? 100) + ' %');
+  if (L.gps && !inside) x.push('\u0001' + ic('Location_Pin.png') + L.gpsLabel + ' · ' + fm(Math.hypot(L.gps.x - player.pos.x, L.gps.z - player.pos.z)) + ' m');
+  if (x.length) h += '<div class="xs">' + x.map(t => t[0] === '\u0001' ? '<em class="gps">' + t.slice(1) + '</em>' : '<em>' + t + '</em>').join('') + '</div>';
   if (el._h !== h) { el._h = h; el.innerHTML = h; }
 }
 function lifePrompt() {
@@ -9744,6 +9752,7 @@ function start() {
           give('F:I_Lamp_05'); startPlace('F:I_Lamp_05'); L.placing.pos.set(r2.ox + sp[0] + 0.3, 0, r2.oz + sp[1]); L.placing.y = 0.5; decoCheck(); confirmPlace();
           player.pos.set(r2.ox + sp[0] - 0.4, 0, r2.oz + sp[1]); pickFurniture(); const left = furnOf(inside.door.id).map(e => e.m + '@' + e.y); out.afterPickingTable = left;
           console.log('DA2 ' + JSON.stringify(out)); })();
+      } else if (auto === 'hudshot') { game.on = true; Object.assign(L.needs, { faim: 15, soif: 40, hygiene: 72, sommeil: 55, sante: 92 }); L.sick = !!Q.get('sick'); M.money = 12450; L.bank = 3800; L.gps = new THREE.Vector3(player.pos.x + 300, 0, player.pos.z + 120); L.gpsLabel = 'Maison'; for (let i = 0; i < 4; i++) step(); updateNeedsHud(); { const i = document.querySelector('#needs .n i'), b = i && i.querySelector('b'), c = i && getComputedStyle(i), d = b && getComputedStyle(b); console.log('HUDI ' + JSON.stringify(i ? { iw: i.getBoundingClientRect().width, ih: i.getBoundingClientRect().height, idisp: c.display, ibg: c.backgroundColor, bw: b.getBoundingClientRect().width, bdisp: d.display, bbg: d.backgroundImage.slice(0, 60), bh: b.getBoundingClientRect().height, op: c.opacity, vis: c.visibility } : null)); }
       } else if (auto === 'deco3') { window.PENDING = (async () => { game.on = true; M.money = 1e6; await loadInteriorPack(); const O = {};
           const b2 = doors.filter(d => d.type === 'appart' && !d.unit)[4]; const us2 = unitsOf(b2); us2.forEach(u => u.npc = false); acquire(us2[0], true, true, 'principal'); await goUnit(us2[0]); for (let i = 0; i < 4; i++) step(); let r = inside.room;
           toggleDeco(true); const P = propOf(us2[0].id), F = furnOf(inside.door.id), inv0 = JSON.stringify(L.inv); const sofa = F.find(e => /^I_Sofa/.test(e.m)), lib = F.find(e => e.m === 'I_Library');
