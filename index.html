@@ -599,6 +599,11 @@ body.loading #ld .ldh span{font-size:inherit!important}
   #needs.v2 .xs{padding-top:5px;gap:4px;flex-direction:row!important;flex-wrap:wrap}#needs.v2 .xs em{font-size:10px;padding:2px 6px}#needs.v2 .xs em img{width:14px;height:14px}#needs.v2 .xs em.gps{display:none}#needs.v2 .xs:not(:has(em:not(.gps))){display:none}
   #tZin,#tZout{left:auto!important;bottom:auto!important;right:10px!important;width:40px!important;height:40px!important;font-size:18px!important}#tZin{top:62px!important}#tZout{top:106px!important}} /* zoom buttons under the phone button, clear of the card */
 @media (max-width:700px) and (min-height:501px){#needs.v2{width:200px!important;transform:none!important}#needs.v2 .n{grid-template-columns:20px 1fr 24px}#needs.v2 .n .l{display:none}}
+
+/* phones: no blur behind the game interface (redrawn every frame over the 3D view on a phone GPU): same panels, solid backgrounds */
+body.touch #hudBtns button,body.touch #mission,body.touch #job,body.touch #needs,body.touch #needs.v2,body.touch #prompt,body.touch #help,body.touch #minimap,body.touch #top .btn,body.touch #top button,body.touch #decoBar,body.touch #covPanel{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+body.touch #mission,body.touch #job,body.touch #prompt,body.touch #help,body.touch #hudBtns button,body.touch #top .btn,body.touch #top button{background:rgba(15,23,42,.9)!important}
+body.touch #needs.v2{background:linear-gradient(180deg,rgba(22,30,52,.95),rgba(12,18,36,.95))!important}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1d2740"><link rel="apple-touch-icon" href="ui/app192.png"><meta name="mobile-web-app-capable" content="yes">
 </head>
@@ -719,6 +724,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261210d" defer></script>
+<script src="city.js?v=20261210e" defer></script>
 </body>
 </html>
