@@ -392,6 +392,7 @@ const DESIG_SET = new Set(Object.values(DESIG));
 const DESIG_ALT = { }; // storefront models of the user's pack used when the main one is too big for the lot
 function desigModel(kind) { const b = DESIG[kind]; if (!b) return null; if (proto[b + '_A']) return b + '_A'; if (proto[b]) return b; return Object.keys(proto).sort().find(n => modelBase(n) === b) || null; }
 const PUTREC = [], NOGREEN = [];
+const YARD_DRIVES = []; // [x0, z0, x1, z1] in front of each yard barrier (driveway + the truck's turn in): no street furniture, tree or lamp there
 // street furniture registry (main city, ground level): nothing is ever placed inside another object
 const SPROP = /^(Tree_|Lights_|StreetLamp|Lamp_Court|Trashbin|BinB|BinG|Hydrant|Bench_|PlantPot|BushPot|FlowerPot|BusStop|Kiosk|FoodCart|PostBox|NewspaperH|Parkomat|BikePlace|Bilboard|SignHolder|RoadSign|Sign_|Cone_|Bollard|Fountain|Mailbox|Bush_)/, SPOLE = /^(Tree_|Lights_|StreetLamp|Lamp_Court|RoadSign|Sign_)/;
 const SREG = new Map(); const sregK = (x, z) => Math.floor(x / 6) + ',' + Math.floor(z / 6);
@@ -406,6 +407,7 @@ function put(name, x, y, z, rot = 0, sc = 1, sy) {
     if (hit.length) { if (SPOLE.test(name) && hit.every(e => !SPOLE.test(e.n))) { for (const e of hit) { e.gone = true; if (e.h) hideInstance(e.h); } } else { put.skipped = (put.skipped || 0) + 1; return; } } }
   if (y === 0 && TERRAIN.ready) y = worldH(x, z); // countryside props sit on the relief (0 wherever the ground is kept flat)
   if (/^(Tree|Bush|Bench)/.test(name) && y < 2.5 && NOGREEN.some(r => x > r[0] && x < r[2] && z > r[1] && z < r[3])) return; // fenced truck yards stay clear
+  if (YARD_DRIVES.length && SPROP.test(name) && !/^(BusStop|SignHolder_3_A)/.test(name) && YARD_DRIVES.some(r => x > r[0] && x < r[2] && z > r[1] && z < r[3])) return; // yard entrances stay clear (bus stops are moved in the line data instead)
   if (name === 'Parkomat') parkomats.push({ x, z });
   PUTLOG.push([name, x, y, z, rot, sc, put._sz || 0]); const rec = { log: PUTLOG.length - 1, key: null, idx: -1 }; PUTREC.push(rec);
   if (/^Basketball_Stand_/.test(name)) hoops.push({ x, z });
@@ -1190,6 +1192,7 @@ function privateYard(cx, cz, gx, access, label) {
 // private warehouse yard (GDD §20.1/20.2): building at the back, private parking spots, delivery zones, fenced with a barrier
 const whYards = [];
 function blockWarehouse(cx, cz, bi, bj, size) {
+  YARD_DRIVES.push([cx - 7, cz + 20, cx + 7, cz + 26.5]);
   NOGREEN.push([cx - 19.8, cz - 19.8, cx + 19.8, cz + 19.8]);
   blockBase(cx, cz, { interior: 'StreetTile_1_A_1' });
   sidewalkProps(cx, cz, bi, bj, { excl: Object.assign(busExcl(bi, bj), { S: [[-5.5, 5.5]] }), noBays: true }); // trees on the sidewalk outside the fence, never inside the yard
@@ -1197,50 +1200,58 @@ function blockWarehouse(cx, cz, bi, bj, size) {
   const nm = 'Building_Factory_1_A', f = footprint(nm, 0), w = f.maxx - f.minx, d = f.maxz - f.minz, x0 = cx - 19.5, z0 = cz - 19; // building in the back-left corner, the rest is truck yard
   put._raw = true; putAt(nm, x0, z0, SW, 0); put._raw = false; placed.push({ nm, x0, z0, x1: x0 + w, z1: z0 + d });
   flat(39, 38, cx, SW + 0.015, cz); // asphalt yard
-  const Y = { cx, cz, size, door: new THREE.Vector3(cx, SW, z0 + d + 1.2) }; whYards.push(Y); 
-  // painted bays sized for the pack trucks (~9.5 m): private parking 4.2 x 12 m at the back-right, delivery zones 4.5 x 10 m in front of the building
+  const Y = { cx, cz, size, door: new THREE.Vector3(x0 + w + 1.2, SW, z0 + d - 1.6) }; whYards.push(Y); // office corner of the building (east wall, near the front), out of the lane and of every box
   const S = ECO.WAREHOUSE[size], box = (x, z, bw, bl, mat) => { flat(0.15, bl, x - bw / 2, SW + 0.03, z, mat); flat(0.15, bl, x + bw / 2, SW + 0.03, z, mat); flat(bw, 0.15, x, SW + 0.03, z - bl / 2, mat); };
-  Y.bays = Array.from({ length: S.parking }, (_, k) => new THREE.Vector3(cx - 6 + k * 4.2 + 2.1, SW, cz - 13)); for (const p of Y.bays) box(p.x, p.z, 4.2, 12, paintMat);
-  Y.zonesPos = Array.from({ length: S.zones }, (_, k) => new THREE.Vector3(cx - 17 + k * 4.6, SW, cz + 6.5)); for (const p of Y.zonesPos) box(p.x, p.z, 4.4, 10, paintMat);
+  // layout (x to the east, z toward the gate; building in the back-left corner x -19.5..-9.2, z -19..0): one lane from the barrier straight to the back fence (x 0.5..7.9),
+  // every box entered forward from it — truck parking along the east fence (right turn, nose to the fence), delivery zones in front of the building (left turn, nose to the
+  // west fence) and, for the big warehouse, two more at the back (straight on, nose to the back fence). Nothing stands in the yard.
+  const boxX = (xc, zc, len, wid, closedE) => { flat(len, 0.15, xc, SW + 0.03, zc - wid / 2, paintMat); flat(len, 0.15, xc, SW + 0.03, zc + wid / 2, paintMat); flat(0.15, wid, xc + (closedE ? len / 2 : -len / 2), SW + 0.03, zc, paintMat); };
+  Y.bays = Array.from({ length: S.parking }, (_, k) => new THREE.Vector3(cx + 13.9, SW, cz - 16.9 + k * 4.2)); Y.bayAx = 'x'; for (const p of Y.bays) boxX(p.x, p.z, 12, 4.2, true);
+  Y.zonesPos = []; Y.zoneBoxes = [];
+  for (let k = 0; k < S.zones; k++) { if (k < 2) { const p = new THREE.Vector3(cx - 13.4, SW, cz + 2.9 + k * 4.6); Y.zonesPos.push(p); Y.zoneBoxes.push({ ax: 'x', hl: 6, hw: 2.3 }); boxX(p.x, p.z, 12, 4.6, false); }
+    else { const p = new THREE.Vector3(cx - 6.35 + (k - 2) * 4.5, SW, cz - 13.4); Y.zonesPos.push(p); Y.zoneBoxes.push({ ax: 'z', hl: 6, hw: 2.25 }); box(p.x, p.z, 4.5, 12, paintMat); } }
   groundSign('🚚 Parking camions', '#37474f', Y.bays.length ? Y.bays[Math.floor(Y.bays.length / 2)].x : cx, cz - 5.5, 0);
   Y.lot = privateYard(cx, cz, 0, () => { const s = L.wh && L.wh['y' + whYards.indexOf(Y)]; return !!(s && s.mode); }, ECO.WAREHOUSE[size].n);
   groundSign('📦 ' + ECO.WAREHOUSE[size].n + ' (privé)', '#5d4037', cx - 12, cz + 19.2, 0);
 }
 function blockFactory(cx, cz, bi, bj, big) {
-  let FSPOT; { const pos = new THREE.Vector3(cx + 6, SW, cz + 21); const mk = makeMarker(0xffb74d, 6); mk.position.copy(pos); jobSpots.push(FSPOT = { kind: 'factory', yard: { cx, cz }, big: !!big, owner: big ? 'Groupe Cartoon Industries' : null, def: { label: big ? '🏭 Groupe Cartoon Industries' : '🏭 Usine', sell: true }, pos, mk }); groundSign(big ? '🏭 Groupe Cartoon Industries · achat ressources' : '🏭 Usine · achat ressources', '#6d4c41', cx - 4, cz + 19.2, 0); }
+  YARD_DRIVES.push([cx - 7, cz + 20, cx + 7, cz + 26.5]);
+  let FSPOT; { const pos = new THREE.Vector3(cx + 7.8, SW, cz + 21); const mk = makeMarker(0xffb74d, 6); mk.position.copy(pos); jobSpots.push(FSPOT = { kind: 'factory', yard: { cx, cz }, big: !!big, owner: big ? 'Groupe Cartoon Industries' : null, def: { label: big ? '🏭 Groupe Cartoon Industries' : '🏭 Usine', sell: true }, pos, mk }); groundSign(big ? '🏭 Groupe Cartoon Industries · achat ressources' : '🏭 Usine · achat ressources', '#6d4c41', cx - 4, cz + 19.2, 0); }
   blockBase(cx, cz, { interior: 'StreetTile_1_A_1' });
   sidewalkProps(cx, cz, bi, bj, { excl: Object.assign(busExcl(bi, bj), { S: [[-4.2, 4.2]] }), noBays: true });
+  put('ParkingRoad_A_5', cx, SW - 0.3, cz + 20, 0); // driveway across the pavement to the barrier (same piece as the warehouses)
   FSPOT.yard.lot = privateYard(cx, cz, 0, big ? () => true : () => !!myCompany(), big ? 'Groupe Cartoon Industries' : 'Usine');
-  if (big) {
-    putAt('Building_Factory_4_A', cx - 20, cz - 20, SW, 0);
-    put('ChimneyPowerPlant_3_A', cx + 14, SW, cz + 13, 0); smokers.push(new THREE.Vector3(cx + 14, SW + 30, cz + 13));
-    put('ChimneyPowerPlant_2_A', cx + 14, SW, cz + 2, 0); smokers.push(new THREE.Vector3(cx + 14, SW + 19.5, cz + 2));
-    putC('GasTank_2_A', cx + 10, cz - 12, SW, 0);
-    smokers.push(...stackTops('Building_Factory_4_A', cx - 20, cz - 20));
-  } else {
-    putAt('Building_Factory_4_A', cx - 20, cz - 20, SW, 0); // the factory model is reserved for factories
-    for (let i = 0; i < 5; i++) put(pick(['Container_1_1', 'Container_1_2', 'Container_1_3', 'Container_1_4']), cx + 4 + i * 3, SW, cz - 15.5, 0); // containers along the back fence
-    put('GasTank_1_A', cx + 0.5, SW, cz - 16, 0);
-    // entrance of the factory (reception + management office inside), loading / unloading zone in front of the dock, visitors' car park along the east fence
-    { const f = footprint('Building_Factory_4_A', 0), fz = cz - 20 + (f.maxz - f.minz); registerDoor(cx - 15, fz + 0.7, 0, 1); const dd = doors[doors.length - 1]; dd.type = 'service'; dd.service = 'usine'; dd.fspot = FSPOT; FSPOT.door = dd;
-      groundSign('🏭 Accueil · bureau de direction', '#6d4c41', cx - 15, fz + 2.6, 0);
-      const hz = [fz + 1.2, fz + 6.6], zx = [cx - 10, cx - 2.5]; FSPOT.yard.zone = new THREE.Vector3((zx[0] + zx[1]) / 2, SW, (hz[0] + hz[1]) / 2);
-      for (const [x0, x1, z0, z1] of [[zx[0], zx[1], hz[0], hz[0]], [zx[0], zx[1], hz[1], hz[1]], [zx[0], zx[0], hz[0], hz[1]], [zx[1], zx[1], hz[0], hz[1]]]) flat(Math.max(0.18, x1 - x0), Math.max(0.18, z1 - z0), (x0 + x1) / 2, SW + 0.03, (z0 + z1) / 2, yelMat);
-      for (let k = 0; k < 7; k++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 4.6).rotateX(-Math.PI / 2), yelMat); m.rotation.y = 0; m.position.set(zx[0] + 0.6 + k * 1.05, SW + 0.031, (hz[0] + hz[1]) / 2); m.rotateY(0.6); scene.add(m); }
-      groundSign('📦 Zone de chargement · déchargement', '#f9a825', (zx[0] + zx[1]) / 2, hz[1] + 1.2, 0);
-      const cars = FSPOT.yard.cars = [9.8, 12.4, 15, 17.6].map(z => new THREE.Vector3(cx + 15.5, SW, cz + z));
-      for (const c of cars) { flat(5, 0.15, c.x, SW + 0.03, c.z - 1.3, paintMat); } flat(5, 0.15, cars[3].x, SW + 0.03, cars[3].z + 1.3, paintMat); flat(0.15, 10.6, cx + 13, SW + 0.03, cz + 13.7, paintMat);
-      groundSign('🅿️ Parking visiteurs', '#1565c0', cx + 15.5, cz + 7.6, 0);
-      cars.forEach((c, k) => { if (k % 2 === 0 && chance(0.8)) parkCar(pick(CARS), c.x + 0.3, c.z, Math.PI / 2); }); }
-    put('ChimneyPowerPlant_3_A', cx + 15, SW, cz + 4, 0); smokers.push(new THREE.Vector3(cx + 15, SW + 30, cz + 4));
-    put('ChimneyPowerPlant_2_A', cx + 15, SW, cz - 6, 0); smokers.push(new THREE.Vector3(cx + 15, SW + 19.5, cz - 6));
-    smokers.push(...stackTops('Building_Factory_4_A', cx - 20, cz - 20));
-  }
-  // truck parking: 2 painted bays (4.2 x 12 m) right of the entrance lane, loading dock sign; pallets kept on the sides so the lane from the barrier stays free
-  { const box = (x, z, bw, bl) => { flat(0.15, bl, x - bw / 2, SW + 0.03, z, paintMat); flat(0.15, bl, x + bw / 2, SW + 0.03, z, paintMat); flat(bw, 0.15, x, SW + 0.03, z - bl / 2, paintMat); };
-    FSPOT.yard.bays = [new THREE.Vector3(cx + 3.6, SW, cz - 3), new THREE.Vector3(cx + 7.8, SW, cz - 3)]; if (!big) { for (const b of FSPOT.yard.bays) box(b.x, b.z, 4.2, 12); groundSign('🚚 Parking camions', '#37474f', cx + 5.7, cz + 4.5, 0); } }
-  if (big) { for (let i = 0; i < 8; i++) put(pick(['Pallet_1_1', 'Barrel_1_1', 'WoodStock_1', 'PipesBulk']), cx + (i % 2 ? rr(12, 18) : rr(-18, -12)), SW, cz + rr(15.5, 18), rr(0, 6)); put('ForkLift', cx - 4, SW, cz + 8, 1.2); }
-  else { for (let i = 0; i < 5; i++) put(pick(['Pallet_1_1', 'Barrel_1_1', 'WoodStock_1', 'PipesBulk']), cx + rr(-18.5, -12.5), SW, cz + rr(16, 18.5), rr(0, 6)); put('ForkLift', cx - 9.5, SW, cz + 16.5, 1.2); }
+  // ---- yard layout (x to the east, z toward the gate). Building in the back-left corner (x -20..-1.8, z -20..+8.6), barrier in the middle of the front fence.
+  // Everything tall stands in one back row (chimneys against the building's east wall, tank and containers / stock along the back fence),
+  // so the rest of the yard is one free manoeuvre area: 2 truck bays facing the back row, a truck-sized loading dock in front of the building,
+  // the visitors' car park along the east fence near the gate, the small stock and the forklift in the front-left corner (away from the dock and the door).
+  // the world is drawn from one seeded random sequence: this layout draws its own values, then the sequence is put back exactly where the previous layout left it,
+  // so every block built after the factories (buildings, props, parked cars) stays identical
+  const seed0 = seed;
+  putAt('Building_Factory_4_A', cx - 20, cz - 20, SW, 0); // the factory model is reserved for factories
+  put('ChimneyPowerPlant_3_A', cx + 1.1, SW, cz - 17.2, 0); smokers.push(new THREE.Vector3(cx + 1.1, SW + 30, cz - 17.2));
+  put('ChimneyPowerPlant_2_A', cx + 1.1, SW, cz - 11.1, 0); smokers.push(new THREE.Vector3(cx + 1.1, SW + 19.5, cz - 11.1));
+  smokers.push(...stackTops('Building_Factory_4_A', cx - 20, cz - 20));
+  if (big) { putC('GasTank_2_A', cx + 9.9, cz - 15, SW, 0);
+    for (const [nm, x, z, r] of [['PipesBulk', 17.9, -17.4, 0], ['WoodStock_1', 17.9, -13.2, 0], ['Pallet_1_1', 15.6, -18.7, 0], ['Pallet_1_1', 15.6, -17.1, 0.3], ['Barrel_1_1', 15.3, -15.2, 0], ['Barrel_1_1', 16.1, -15.0, 0], ['Barrel_1_1', 15.7, -14.2, 0]]) put(nm, cx + x, SW, cz + z, r); }
+  else { put('GasTank_1_A', cx + 6.5, SW, cz - 17.8, 0); for (let i = 0; i < 5; i++) put(pick(['Container_1_1', 'Container_1_2', 'Container_1_3', 'Container_1_4']), cx + 9.6 + i * 2.2, SW, cz - 17.3, 0); }
+  const box = (x, z, bw, bl, mat = paintMat) => { flat(0.15, bl, x - bw / 2, SW + 0.03, z, mat); flat(0.15, bl, x + bw / 2, SW + 0.03, z, mat); flat(bw, 0.15, x, SW + 0.03, z - bl / 2, mat); };
+  // truck parking: 2 bays of 4.4 x 12 m, entered nose first from the free area, 1.4 m short of the back row (the big site's tank reaches further: its bays start later)
+  { const bz = big ? -3.4 : -7.6; FSPOT.yard.bays = [new THREE.Vector3(cx + 7.2, SW, cz + bz), new THREE.Vector3(cx + 11.6, SW, cz + bz)]; for (const b of FSPOT.yard.bays) box(b.x, b.z, 4.4, 12); }
+  // loading / unloading dock: a truck-sized box (12 x 4.6 m) along the building front, where a 9.4 m truck lands after one left turn behind the barrier (tested with the driving
+  // physics); the reception door is at the west end of the facade, beside the box
+  { const zx = [cx - 15.9, cx - 3.9], hz = [cz + 9.3, cz + 13.9]; FSPOT.yard.zone = new THREE.Vector3((zx[0] + zx[1]) / 2, SW, (hz[0] + hz[1]) / 2);
+    flat(zx[1] - zx[0], 0.18, (zx[0] + zx[1]) / 2, SW + 0.03, hz[0], yelMat); flat(zx[1] - zx[0], 0.18, (zx[0] + zx[1]) / 2, SW + 0.03, hz[1], yelMat); flat(0.18, hz[1] - hz[0], zx[0], SW + 0.03, (hz[0] + hz[1]) / 2, yelMat); flat(0.18, hz[1] - hz[0], zx[1], SW + 0.03, (hz[0] + hz[1]) / 2, yelMat);
+    for (let k = 0; k < 9; k++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 4.2).rotateX(-Math.PI / 2), yelMat); m.position.set(zx[0] + 1.3 + k * 1.175, SW + 0.031, (hz[0] + hz[1]) / 2); m.rotateY(0.6); scene.add(m); } }
+  if (!big) { const f = footprint('Building_Factory_4_A', 0), fz = cz - 20 + (f.maxz - f.minz); registerDoor(cx - 17.8, fz + 0.7, 0, 1); const dd = doors[doors.length - 1]; dd.type = 'service'; dd.service = 'usine'; dd.fspot = FSPOT; FSPOT.door = dd; } // reception + management office inside (west end of the facade)
+  // visitors' car park: 5 bays of 2.6 x 5 m along the east fence, between the gate and the free area (nothing in front of them)
+  { const cars = FSPOT.yard.cars = [7.9, 10.5, 13.1, 15.7, 18.3].map(z => new THREE.Vector3(cx + 17.4, SW, cz + z));
+    for (const c of cars) flat(5, 0.15, c.x, SW + 0.03, c.z - 1.3, paintMat); flat(5, 0.15, cars[4].x, SW + 0.03, cars[4].z + 1.3, paintMat); flat(0.15, 13, cx + 14.9, SW + 0.03, cz + 13.1, paintMat);
+    cars.forEach((c, k) => { if (k % 2 === 0 && chance(0.8)) parkCar(pick(CARS), c.x + 0.3, c.z, Math.PI / 2); }); }
+  // small stock in one row along the front fence, left of the barrier, forklift parked in front of it: the walk from the barrier to the door and the trucks' turn stay free
+  for (const [nm, x, z, r] of [['PipesBulk', -17.5, 18.4, Math.PI / 2], ['WoodStock_1', -13.2, 18.8, Math.PI / 2], ['Pallet_1_1', -10.6, 18.8, 0.2], ['Barrel_1_1', -9.2, 18.9, 0], ['Barrel_1_1', -8.5, 18.4, 0]]) put(nm, cx + x, SW, cz + z, r);
+  put('ForkLift', cx - 12.5, SW, cz + 16.9, 0);
+  seed = seed0; { const burn = (n) => { for (let i = 0; i < n; i++) rnd(); }; if (big) burn(32); else { burn(5); for (let k = 0; k < 2; k++) if (chance(0.8)) burn(1); burn(20); } }
 }
 
 const consLots = [];
@@ -2673,6 +2684,7 @@ async function main() {
   await tick(86.5, 'Chargement des décors'); await loadExtras(); prof('extras'); await loadX3(); prof('x3');
   say('Construction de la ville…'); await tick(87, 'Construction du terrain');
   catBuildings(); await tick(87.2, 'Construction du terrain'); initCarsList(); await tick(87.4, 'Construction du terrain');
+  for (const [i, j] of YARD_BLOCKS) { const cx = blockC(i), cz = blockC(j); YARD_DRIVES.push([cx - 7, cz + 20, cx + 7, cz + 26.5]); NOGREEN.push([cx - 19.9, cz - 19.9, cx + 19.9, cz + 19.9]); } // the ring of trees reaches the city corners: none inside a yard or in front of its gate
   environment(); prof('environment'); await tick(88, 'Construction de la ville');
   initBusLines();
   roads();
@@ -4683,6 +4695,15 @@ async function assignServices() {
       if ((d.type === 'resto' || d.type === 'epicerie' || d.service === 'cafe' || d.service === 'pharmacie' || d.service === 'supermarche') && AW.length && !/^Building_19_/.test(d.bld && d.bld.nm || '')) put(AW[d.id % AW.length], d.x - ox * 0.7, SW + Math.max(1.9, Math.min(2.4, (d.bld ? d.bld.h : 10) - 1.3)), d.z - oz * 0.7, rot + Math.PI);
       if ((d.service === 'cafe' || d.type === 'resto') && CB.length) put(CB[d.id % CB.length], d.x + ox * 0.6 + px * 1.6, SW, d.z + oz * 0.6 + pz * 1.6, rot);
       if (d.type === 'appart' && FP.length && d.id % 3 === 0) for (const s of [-1.6, 1.6]) put(FP[(d.id + (s > 0 ? 1 : 0)) % FP.length], d.x - ox * 0.2 + px * s, SW, d.z - oz * 0.2 + pz * s, rot); } }
+  { const RS = doors.filter(isResidence); if (RS.length) { const k = MOBILE ? 0.5 : 1, CW = 340 * k, CH = 64 * k, COLS = 6, rows = Math.ceil(RS.length / COLS), cv = document.createElement('canvas'); cv.width = CW * COLS; cv.height = CH * rows; const g = cv.getContext('2d');
+      RS.forEach((d, i) => { const x0 = (i % COLS) * CW, y0 = Math.floor(i / COLS) * CH, nm = resName(d); g.save(); g.translate(x0, y0); g.scale(k, k); g.fillStyle = '#3e4a59'; g.beginPath(); g.roundRect(3, 3, 334, 58, 14); g.fill(); g.strokeStyle = '#d7dde4'; g.lineWidth = 4; g.stroke();
+        let fs = 34; const fam = 'px system-ui, Segoe UI, sans-serif'; g.font = '700 ' + fs + fam; while (fs > 16 && g.measureText(nm).width > 306) { fs -= 2; g.font = '700 ' + fs + fam; } g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(nm, 170, 34); g.restore(); });
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, transparent: true });
+      RS.forEach((d, i) => { const P0 = d.bld && d.bld.p, H0 = d.bld ? d.bld.h : 6, ax = Math.abs(d.out[0]) > 0.5, face = P0 ? (ax ? (d.out[0] > 0 ? P0.x1 : P0.x0) : (d.out[1] > 0 ? P0.z1 : P0.z0)) : null, fw = P0 ? (ax ? P0.z1 - P0.z0 : P0.x1 - P0.x0) : 4;
+        const px = face === null ? d.x : ax ? face : d.x, pz = face === null ? d.z : ax ? d.z : face, pw = Math.min(2.4, Math.max(1.5, fw * 0.5)), ph = pw * 64 / 340, geo = new THREE.PlaneGeometry(pw, ph), uv = geo.attributes.uv, c0 = (i % COLS) / COLS, r0 = Math.floor(i / COLS);
+        for (let v = 0; v < uv.count; v++) uv.setXY(v, c0 + uv.getX(v) / COLS, 1 - (r0 + 1 - uv.getY(v)) / rows);
+        const m = new THREE.Mesh(geo, mat); m.position.set(px + d.out[0] * 0.06, SW + Math.max(2.5, Math.min(3.2, H0 - 0.8)), pz + d.out[1] * 0.06); m.rotation.y = Math.atan2(d.out[0], d.out[1]); scene.add(m); SIGNLOG.push({ k: 'residence', x: m.position.x, z: m.position.z, y: m.position.y, d, w: pw }); });
+      console.log('RESNAMES n=' + RS.length + ' atlas=' + cv.width + 'x' + cv.height + ' e.g. ' + RS.slice(0, 4).map(resName).join(' / ')); } }
   for (const d of doors) {
     const s = d.service ? SERVICES[d.service] : null;
     if (s) { // sign fixed flat on the facade, above the door (never on a stand, never floating)
@@ -4710,7 +4731,16 @@ const SHOP_NAMES = { resto: ['Chez Marcel', 'Pizza Bella', 'Le Bistrot du Coin',
   banque: ['Banque Cartoon', 'Crédit Urbain', 'Banque du Port', 'Caisse Populaire'], assurance: ['Assur’Auto', 'Protecta', 'Bouclier Assurances'], immobilier: ['Immo Cité', 'Toit & Clés', 'Agence du Parc'],
   emploi: ['Job Direct', 'Intérim Plus', 'Travail Express'], meubles: ['Maison & Déco', 'Bois Joli', 'MeubleCity'], fleuriste: ['Au Jardin Vert', 'Fleurs de Ville', 'La Serre Joyeuse', 'Le Petit Botaniste', 'Feuilles & Pétales'], concession: ['Auto Prestige', 'Garage Moderne', 'CityCars'], hotel: ['Hôtel du Centre', 'Grand Hôtel Lumière', 'Hôtel Bellevue'],
   bureaux: ['Tour Horizon', 'Centre d’Affaires Delta', 'Espace Pro'], police: ['Commissariat central', 'Commissariat de quartier'], mairie: ['Hôtel de ville'], pub: ['Affichage Plus', 'PubCity'], jouets: ['FitZone', 'Gym Club', 'Sport Énergie'], station: ['Station Rapido', 'Carbu’Express'] };
-function shopName(d) { const k = d.service || d.type, L2 = SHOP_NAMES[k]; if (!L2) return null; if (!d.sname) { const same = doors.filter(x => (x.service || x.type) === k && !x.unit); d.sname = L2[same.indexOf(d) % L2.length] + (same.indexOf(d) >= L2.length ? ' ' + (Math.floor(same.indexOf(d) / L2.length) + 1) : ''); } return d.sname; }
+// residences: every apartment building of the towns has its own name (fixed per building, all different), shown on a plaque above its entrance and in the menus
+const RES_PRE = ['Résidence', 'Le Clos', 'Les Jardins', 'Villa', 'Le Parc', 'Les Terrasses', 'Le Domaine', 'Les Hauts', 'Le Carré', 'Les Allées', 'Le Square', 'La Cour'];
+const RES_NOUN = ['des Tilleuls', 'des Lilas', 'du Lac', 'des Pins', 'Saint-Michel', 'des Peupliers', 'du Moulin', 'des Acacias', 'de la Fontaine', 'des Cèdres', 'du Soleil', 'des Roses', 'des Érables', 'Bellevue', 'des Orchidées', 'de la Colline', 'des Saules', 'du Verger', 'des Platanes', 'Beauséjour', 'des Mimosas', 'du Belvédère', 'des Glycines', 'Mont-Joli'];
+const isResidence = (d) => d && d.type === 'appart' && !d.unit && !d.service && !d.village;
+function resName(d) { if (!isResidence(d)) return null; if (d.rname) return d.rname;
+  const R = resName.L || (resName.L = doors.filter(isResidence)), all = [];
+  for (let n = 0; n < RES_NOUN.length; n++) for (let p = 0; p < RES_PRE.length; p++) all.push(RES_PRE[(p + n * 5) % RES_PRE.length] + ' ' + RES_NOUN[n]); // every prefix with every name, mixed so that neighbours differ
+  const order = all.map((v, i) => [((i * 2654435761) >>> 0) % 1000003, v]).sort((a, b) => a[0] - b[0]).map(e => e[1]);
+  R.forEach((x, i) => { x.rname = order[i % order.length] + (i >= order.length ? ' ' + (Math.floor(i / order.length) + 1) : ''); }); return d.rname; }
+function shopName(d) { if (isResidence(d)) return resName(d); const k = d.service || d.type, L2 = SHOP_NAMES[k]; if (!L2) return null; if (!d.sname) { const same = doors.filter(x => (x.service || x.type) === k && !x.unit); d.sname = L2[same.indexOf(d) % L2.length] + (same.indexOf(d) >= L2.length ? ' ' + (Math.floor(same.indexOf(d) / L2.length) + 1) : ''); } return d.sname; }
 const NPC_SECTORS = { agro: ['NutriVal', 'Saveurs d’Ici', 'AgroLéa'], scierie: ['Bois Royal', 'ScieNord', 'ForêtPro'], mobilier: ['Bois Joli', 'Atelier Moderne', 'DécoMaison'], metal: ['MétalPro', 'Acier Franc', 'FerUni'],
   construction: ['BétonMax', 'BâtiSud', 'Pierre & Ciment'], chimie: ['ChimiA', 'Labo Vert', 'PolyCité'], electronique: ['Électra', 'NovaTech', 'CircuitPlus'], automobile: ['Autoria', 'Moteurs Cartoon', 'VéloceMotors'],
   ferme: ['Ferme du Vallon', 'Les Champs Dorés', 'Verdure & Co'], general: ['Groupe Cartoon Industries'] };
@@ -4825,13 +4855,13 @@ function serviceMenu(d) {
       r.push({ t: '💼 Employé de bureau — GPS vers des bureaux', fn: () => gpsTo('bureaux', 'Bureaux') }, { t: '🏭 Ouvrier d’usine — GPS', fn: () => { const s = nearestSpot('factory'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Usine'; } } }, { t: '📦 Manutention en entrepôt — GPS', fn: () => { const s = nearestSpot('warehouse'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Entrepôt'; } } });
       return openMenu(T, r, 'Choisis un métier : le GPS t’y emmène (cercle blanc sur la minicarte).');
     }
-    if (kind === 'pub') { closeMenu(); FAC.adv = {}; openFactory(); return; } // advertising agency: the campaign set-up screen
+    if (kind === 'pub') { closeMenu(); FAC.adv = { door: d }; openFactory(); return; } // advertising agency: the campaign set-up screen (the only place where a campaign is ordered)
     const here = inside && inside.door ? { x: inside.door.x, z: inside.door.z } : player.pos; // distances from the agency itself, not from the interior
     if (kind === 'immobilier') {
       const blds = doors.filter(x => x.type === 'appart' && !x.unit && !x.service).map(x => ({ x, d: Math.hypot(x.x - here.x, x.z - here.z) })).sort((a, b) => a.d - b.d).slice(0, 6);
-      const r = [{ sep: '📂 Mes biens : ' + (L.props.length ? L.props.map(p => doors[p.uid].label + ' (' + MODE_LABEL[p.mode] + ')').join(', ') : 'aucun') }];
+      const r = [{ sep: '📂 Mes biens : ' + (L.props.length ? L.props.map(p => (resName(doors[p.uid].of) ? resName(doors[p.uid].of) + ' · appt ' : '') + doors[p.uid].label + ' (' + MODE_LABEL[p.mode] + ')').join(', ') : 'aucun') }];
       for (const { x, d } of blds) { const free = unitsOf(x).filter(u => !u.npc && !propOf(u.id)); const min = free.length ? Math.min(...free.map(u => unitPrice(u, false))) : 0;
-        r.push({ t: '🏢 Immeuble à ' + Math.round(d) + ' m — ' + free.length + ' appartement(s) libre(s)' + (free.length ? ' · dès ' + min + ' $' : '') + ' — GPS', fn: () => { L.gps = new THREE.Vector3(x.x, 0, x.z); L.gpsLabel = 'Immeuble'; } }); }
+        r.push({ t: '🏢 ' + (resName(x) || 'Immeuble') + ' à ' + Math.round(d) + ' m — ' + free.length + ' appartement(s) libre(s)' + (free.length ? ' · dès ' + min + ' $' : '') + ' — GPS', fn: () => { L.gps = new THREE.Vector3(x.x, 0, x.z); L.gpsLabel = resName(x) || 'Immeuble'; } }); }
       r.push({ sep: '🏪 Commerces et bureaux (achat = tu reçois le loyer · location = tu le paies)' }); { const shops = doors.filter(x => !x.unit && bizPrice(x) && x.service !== 'mairie' && x.service !== 'police').map(x => ({ x, dd: Math.hypot(x.x - here.x, x.z - here.z) })).sort((a, b) => a.dd - b.dd).slice(0, 8);
         for (const { x, dd } of shops) { r.push({ sep: (shopName(x) || bizKey(x)) + ' · ' + Math.round(dd) + ' m' }); for (const row of bizRows(x)) if (!row.sep) r.push(row); } }
       r.push({ sep: '🏭 Usines à vendre ou à louer' }); facSpots().forEach((s, i) => { const dd = Math.round(Math.hypot(s.pos.x - here.x, s.pos.z - here.z)); const fr = factoryRows(i); r.push({ sep: 'Usine à ' + dd + ' m' }); for (const x of fr) if (!x.sep) r.push(x); r.push({ t: 'GPS vers cette usine', fn: () => { L.gps = s.pos.clone(); L.gpsLabel = 'Usine'; } }); });
@@ -5282,7 +5312,7 @@ function lifePrompt() {
     return decoRoom() ? 'B : mode déco (meubles, sol, murs)' : '';
   }
   const d = nearDoor(); if (d && d.service) return 'E : ' + SERVICES[d.service].label;
-  if (d && d.type === 'appart' && L.props.some(p => doors[p.uid] && doors[p.uid].of === d)) return 'E : entrer dans mon immeuble';
+  if (d && d.type === 'appart' && L.props.some(p => doors[p.uid] && doors[p.uid].of === d)) return 'E : entrer dans mon immeuble' + (resName(d) ? ' · ' + resName(d) : '');
   if (nearBench()) return 'E : s’asseoir';
   return '';
 }
@@ -5657,7 +5687,7 @@ async function enterDoor(door) {
     const room = door.built || await buildInterior(door);
     inside = { door, room }; if (room.group && !room.group.parent) scene.add(room.group); cullT = 0;
     player.pos.copy(room.spawn); player.heading = Math.PI; cam.yaw = 0; cam.pitch = 0.75; cam.prevDist = cam.dist; cam.dist = 8;
-    banner(door.type === 'lobby' ? (door.kind === 'hopital' ? '🏥 Hall de l’hôpital' : '🏢 Hall de l’immeuble') : door.service ? SERVICES[door.service].label : INT_TYPES[door.type].label, 1400);
+    banner(door.type === 'lobby' ? (door.kind === 'hopital' ? '🏥 Hall de l’hôpital' : '🏢 Hall · ' + (resName(door.of) || 'immeuble')) : door.service ? SERVICES[door.service].label : INT_TYPES[door.type].label, 1400);
   } finally { entering = false; }
 }
 function exitInterior(force) {
@@ -5686,7 +5716,7 @@ function interiorAction() {
 function interiorPrompt() {
   if (!inside && !player.inCar && WH.list) { const w = WH.list.find(w => Math.hypot(w.d.x - player.pos.x, w.d.z - player.pos.z) < 2.2); if (w) return 'E : ' + ECO.WAREHOUSE[w.size].n + ' (comptoir)'; }
   if (inside) return inside.room.exit.distanceTo(player.pos) < 1.8 ? 'E : sortir' : (inside.door.type === 'lobby' ? '' : inside.door.service ? SERVICES[inside.door.service].label : INT_TYPES[inside.door.type].label);
-  const d = nearDoor(); if (d && whOf(d)) return 'E : ' + ECO.WAREHOUSE[whOf(d).size].n + ' (comptoir)'; return d ? 'E : entrer · ' + INT_TYPES[d.type].label : '';
+  const d = nearDoor(); if (d && whOf(d)) return 'E : ' + ECO.WAREHOUSE[whOf(d).size].n + ' (comptoir)'; return d ? 'E : entrer · ' + (resName(d) || INT_TYPES[d.type].label) : '';
 }
 // cut-away: hide the walls between the camera and the room
 function updateInterior(dt) {
@@ -5712,6 +5742,7 @@ const BUS_LINES = [
 const BUS_MODELS = ['RVCar_A', 'RVCar_B', 'RVCar_C', 'RVCar_D', 'RVCar_E', 'RVCar_F', 'RVCar_G', 'RVCar_H', 'RVCar_J', 'RVCar_K', 'RVCar_L'];
 const busStops = [], buses = [];
 const STOP_U = 0.55; // position of the stop along a 56 m segment
+const YARD_BLOCKS = [[0, 0], [1, 0], [0, 1], [12, 12], [14, 14], [1, 1], [0, 2]]; // factories and warehouses of the main city, as the plan in main() ends up (block 2,0 became a gas station)
 const STOP_NAMES = ['Mairie', 'Grand Parc', 'Gare', 'Marché', 'Stade', 'Hôpital', 'Bibliothèque', 'Usine', 'Musée', 'Lycée', 'Port', 'Théâtre', 'Cinéma', 'Piscine', 'Église', 'Banque', 'Poste', 'Zoo', 'Université', 'Centre', 'Fontaine', 'Basket', 'Pompiers', 'Commissariat', 'Hôtel', 'Pharmacie', 'Boulangerie', 'Square', 'Belvédère', 'Les Tours'];
 function expandLoop(loop) {
   const nodes = [];
@@ -5746,13 +5777,15 @@ function initBusLines() {
         model: ['BusStop_A', 'BusStop_B', 'BusStop_C'][li % 3],
         pos: new THREE.Vector3(qx, SW, qz), name: STOP_NAMES[nameI++ % STOP_NAMES.length],
       };
+      if (edge === 'S' && Math.abs(t) < 9 && YARD_BLOCKS.some(([i, j]) => i === bi && j === bj) && dx) { // in front of a yard barrier: 10.5 m to the side, same street, same segment
+        const t2 = t <= 0 ? -10.5 : 10.5, a2 = along + (t2 - t) / dx; if (a2 > STOP + 1 && a2 < P - STOP - 1) { stop.tEx = t; stop.t = t2; stop.segT = (a2 - STOP) / (P - 2 * STOP); stop.pos.set(ax + dx * a2 + rx * 6, SW, az + dz * a2 + rz * 6); } }
       L.stops[k] = stop; busStops.push(stop);
     });
   });
 }
 function busExcl(bi, bj) {
   const ex = {};
-  for (const st of busStops) if (st.block === bi + ',' + bj) (ex[st.edge] || (ex[st.edge] = [])).push([st.t - 3.4, st.t + 3.4]);
+  for (const st of busStops) if (st.block === bi + ',' + bj) { const t = st.tEx ?? st.t; (ex[st.edge] || (ex[st.edge] = [])).push([t - 3.4, t + 3.4]); } // first place of a moved stop: the pavement furniture (and its random draws) stays as it was
   return ex;
 }
 function spawnBuses() {
@@ -6406,7 +6439,7 @@ function initWarehouses() {
   if (WH.list) return; whState(); WH.list = [];
   whYards.forEach((Y, i) => {
     const S = ECO.WAREHOUSE[Y.size], zy = Y.door.z + 4;
-    const zones = ECO.makeZones(S.zones).map((z, k) => { z.pos = Y.zonesPos[k].clone(); const r = stopRing(0x22c55e); r.position.copy(z.pos); r.position.y = SW + 0.06; z.ring = r; return z; });
+    const zones = ECO.makeZones(S.zones).map((z, k) => { z.pos = Y.zonesPos[k].clone(); if (Y.zoneBoxes) z.box = Y.zoneBoxes[k]; const r = stopRing(0x22c55e); r.position.copy(z.pos); r.position.y = SW + 0.06; z.ring = r; return z; });
     const park = Y.bays.map(p => { const r = stopRing(0x60a5fa); r.scale.setScalar(0.8); r.position.copy(p); r.position.y = SW + 0.06; return p; });
     const d = { id: 'y' + i, x: Y.door.x, z: Y.door.z, out: [0, 1], yard: Y }; WH.list.push({ d, size: Y.size, zones, park });
   });
@@ -6432,7 +6465,8 @@ function updateZones() {
       if (r.ok) { const p = destPos(L.resM); delivMarker(p); L.gps = p.clone(); L.gpsLabel = L.resM.dest; banner('📦 ' + r.n + ' ' + ECO.itemName(L.resM.res) + ' chargés (capacité ' + cap + ') · direction ' + L.resM.dest, 2600); } return; } }
   const spots = []; if (WH.comptoir && L.comptoir.rented) spots.push({ zs: WH.comptoir.zones, st: L.comptoir.store, name: 'Comptoir général' });
   for (const w of WH.list) { const s = myWh(w); if (s) spots.push({ zs: w.zones, st: s.store, name: ECO.WAREHOUSE[w.size].n }); }
-  const near = spots.map(sp => ({ sp, z: sp.zs.find(z => z.pos.distanceTo(player.pos) < 2.6) })).find(x => x.z);
+  const inZ = (z) => { if (!z.box) return z.pos.distanceTo(player.pos) < 2.6; const a = Math.abs(player.pos.x - z.pos.x), c = Math.abs(player.pos.z - z.pos.z); return z.box.ax === 'x' ? a < z.box.hl - 0.8 && c < z.box.hw : c < z.box.hl - 0.8 && a < z.box.hw; }; // painted box: the vehicle's centre inside it
+  const near = spots.map(sp => ({ sp, z: sp.zs.find(inZ) })).find(x => x.z);
   const nearAny = spots.find(sp => sp.zs.some(z => z.pos.distanceTo(player.pos) < 14));
   if (!near) { if (nearAny && t > WH.msgT && ECO.zonesFree(nearAny.zs, t) === 0) { WH.msgT = t + 4; banner('⏳ Toutes les zones de livraison sont occupées : attends qu’une zone se libère', 2500); } return; }
   const CG = cargoOf(car), items = [...Object.entries(J.inv).filter(([k, v]) => v > 0 && ECO.RAW[k]), ...Object.entries(CG).filter(([k, v]) => v > 0).map(([k, v]) => [k, v, 1])]; if (!items.length) { if (t > WH.msgT) { WH.msgT = t + 5; banner('Rien à décharger (ressources récoltées)', 1500); } return; }
@@ -6612,15 +6646,38 @@ function placeLogoBoards() { // the logo on the 10 nearest street billboards (bo
     g.userData.keepIn = false; scene.add(g); LOGO_MESHES.push(g); } }
 // ---- advertising: 4 poster layouts, shown in turn on the city billboards (player campaigns + NPC companies)
 const AD_MODELS = ['logo à gauche, nom et slogan', 'grand logo centré', 'bandeau couleur avec le nom', 'logo répété en motif'];
-const AD_PRICES = [[1, 150], [3, 400], [7, 800]];
-function adCanvas(co, model, noBorder) { const W = 512, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), lg = co.logo || defaultLogo(co), lc = logoCanvas(lg, 256);
+// ready-made advertising texts (the player picks one; each one fits every poster layout: wrapped on two lines at most, checked by the 'adfit' test)
+const AD_TEXTS = {
+  general: ['Fabriqué dans notre ville', 'La qualité avant tout', 'Votre partenaire de confiance', 'Toujours plus près de vous', 'Le bon choix, tout simplement', 'Depuis toujours à vos côtés', 'Ici, on aime bien faire', 'Simple, fiable, efficace', 'Le savoir-faire local', 'Pensé pour vous', 'L’excellence au quotidien', 'Faites le bon choix', 'On s’occupe de tout', 'Votre satisfaction d’abord', 'Le meilleur de la ville', 'Une équipe à votre écoute', 'Fiers de notre travail', 'Ensemble, allons plus loin', 'Le travail bien fait', 'Plus qu’une entreprise'],
+  prix: ['Les meilleurs prix de la ville', 'Prix doux, qualité dure', 'Petits prix, grands services', '−20 % cette semaine', 'Offre spéciale ouverture', 'Livraison offerte dès 500 $', 'Promo sur toute la gamme', 'Le juste prix, sans surprise', 'Devis gratuit en 24 h', 'Payez moins, gagnez plus', 'Nouveaux clients : −10 %', 'Prix usine, direct chez vous', 'Qualité pro, prix malin', 'Économisez dès aujourd’hui', 'Remise sur les grosses commandes', 'Le prix le plus bas garanti'],
+  rapide: ['Livré en un temps record', 'Commandé le matin, livré le soir', 'Rapide comme l’éclair', 'Toujours à l’heure', 'Service 7 jours sur 7', 'Ouvert jour et nuit', 'Réponse en moins d’une heure', 'Livraison dans toute la région', 'Votre commande, notre priorité', 'Zéro retard, zéro souci', 'Un appel et c’est parti', 'Livraison express garantie', 'Le service qui vous suit', 'Partout, tout le temps', 'On livre, vous souriez', 'Des camions toujours prêts'],
+  qualite: ['Qualité contrôlée', 'Garanti 2 ans', 'Des produits qui durent', 'Testé et approuvé', 'La confiance se mérite', 'Satisfait ou remboursé', 'Le sérieux d’un pro', 'Fait avec passion', 'Choisi par les pros', 'Note client : 5 étoiles', 'N°1 de la région', 'Recommandé par nos clients', 'La fiabilité avant tout', 'Normes et sécurité respectées'],
+  local: ['100 % local', 'Produit près de chez vous', 'Bon pour la planète', 'Zéro déchet, zéro gaspi', 'Énergie propre, avenir clair', 'Respectueux de la nature', 'Recyclé et recyclable', 'Circuit court, goût long', 'Fièrement de Cartoon City', 'Le local a du bon', 'Moins de transport, plus vert', 'Engagés pour demain', 'Une ville plus propre', 'Nos voisins, nos clients'],
+  agro: ['Du champ à votre assiette', 'Le goût du vrai', 'Frais du jour, chaque jour', 'Nourrir la ville avec soin', 'Le bon goût d’ici', 'Récolté avec amour', 'Des saveurs qui rassemblent', 'Mangez mieux, vivez mieux'],
+  scierie: ['Le bois qui a du caractère', 'Des planches bien droites', 'La forêt, notre métier', 'Bois coupé, bois garanti', 'Du bois pour tous vos projets', 'Scié avec précision', 'Le bois, c’est notre nature', 'Solide comme un chêne'],
+  construction: ['On bâtit votre avenir', 'Solide comme du béton', 'Des fondations sans faille', 'Construire, c’est notre métier', 'Du béton qui tient parole', 'Brique après brique', 'Bâtir plus haut, plus fort', 'Vos chantiers en bonnes mains'],
+  chimie: ['La chimie au service de tous', 'Des formules qui marchent', 'Propre, sûr, efficace', 'L’innovation en flacon', 'Science et sécurité', 'Des solutions sur mesure', 'La réaction qu’il vous faut', 'Testé en laboratoire'],
+  metal: ['L’acier qui ne plie pas', 'Forgé pour durer', 'Le métal de confiance', 'Dur comme fer', 'Précision au millimètre', 'Des pièces qui tiennent', 'Fondu, coulé, garanti', 'Le métal, notre force'],
+  mobilier: ['Des meubles qui ont du style', 'Votre intérieur, notre passion', 'Confort garanti', 'Le design à petit prix', 'Fait main, fait bien', 'Installez-vous confortablement', 'Des meubles pour la vie', 'Chaque pièce a son histoire'],
+  electronique: ['La technologie qui simplifie', 'Toujours connecté', 'L’innovation à portée de main', 'Des circuits sans court-circuit', 'Branchez, ça marche', 'La puissance dans la poche', 'Le futur, c’est maintenant', 'Haute technologie, bas prix'],
+  automobile: ['Roulez l’esprit tranquille', 'Le plaisir de conduire', 'Des moteurs qui ronronnent', 'Prenez la route en confiance', 'Puissance et sécurité', 'La voiture qui vous ressemble', 'Fabriqué pour la route', 'Toujours plus loin'] };
+const AD_THEMES = [['general', 'Général'], ['prix', 'Prix & promos'], ['rapide', 'Rapidité & service'], ['qualite', 'Qualité & confiance'], ['local', 'Local & écologie']];
+// campaign price: by day, set by the company's sector (its orders are worth more in the heavy sectors), cheaper per day for longer campaigns.
+// About the wage of one to three employees per day (60-200 $) for up to 3 more orders on offer at a time (an order is worth ~1 000-8 000 $, a car order up to ~40 000 $).
+const AD_DURS = [[1, 1], [3, 2.7], [7, 5.6]]; // days, price factor (−10 %, −20 % per day)
+const adDay = (co) => Math.round(250 * Math.min(2.4, Math.max(0.7, Math.sqrt((ECO.FACTORY_PRICE[co && co.factory] || 3000) / 3000))) / 10) * 10;
+const adPrices = (co) => AD_DURS.map(([d, f]) => [d, Math.round(adDay(co) * f / 10) * 10]);
+function adCanvas(co, model, noBorder, slogan0) { const W = 512, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), lg = co.logo || defaultLogo(co), lc = logoCanvas(lg, 256);
   const bg = lg.bg || '#1d2740', fg = lg.fg || '#fff'; g.fillStyle = model === 2 ? bg : '#ffffff'; g.fillRect(0, 0, W, H); g.textBaseline = 'middle';
-  const txt = (s, x, y, size, col, al = 'left') => { g.fillStyle = col; g.textAlign = al; g.font = '900 ' + size + 'px system-ui,sans-serif'; let f = size; while (g.measureText(s).width > (al === 'center' ? W - 30 : W - x - 16) && f > 14) { f -= 2; g.font = '900 ' + f + 'px system-ui,sans-serif'; } g.fillText(s, x, y); };
-  const slogan = co.slogan || 'Fabriqué dans notre ville';
-  if (model === 0) { g.drawImage(lc, 16, 28, 200, 200); txt(co.name, 232, 100, 44, bg); g.font = '600 24px system-ui'; txt(slogan, 232, 160, 24, '#444'); }
-  else if (model === 1) { g.fillStyle = bg; g.fillRect(0, H - 56, W, 56); g.drawImage(lc, W / 2 - 90, 10, 180, 180); txt(co.name, W / 2, H - 28, 36, fg, 'center'); }
-  else if (model === 2) { g.drawImage(lc, W - 150, 50, 140, 140); txt(co.name, 24, 100, 56, fg); txt(slogan, 24, 170, 24, fg); }
-  else { for (let y = -20; y < H; y += 70) for (let x = (y / 70 % 2) * 35 - 20; x < W; x += 70) { g.globalAlpha = 0.18; g.drawImage(lc, x, y, 50, 50); } g.globalAlpha = 1; g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(40, 70, W - 80, 116); txt(co.name, W / 2, 112, 44, bg, 'center'); txt(slogan, W / 2, 160, 22, '#333', 'center'); }
+  const F = (f, w) => (w || 900) + ' ' + f + 'px system-ui,sans-serif';
+  // one line (name) or up to two lines (text), the largest size that fits the width given
+  const fit = (s, maxW, size, minSize, two, w) => { for (let f = size; f >= minSize; f--) { g.font = F(f, w); if (g.measureText(s).width <= maxW) return [[s], f]; if (two) { const ws = s.split(' '); let best = null; for (let i = 1; i < ws.length; i++) { const A = ws.slice(0, i).join(' '), B = ws.slice(i).join(' '); const m = Math.max(g.measureText(A).width, g.measureText(B).width); if (m <= maxW && (!best || m < best[2])) best = [[A, B], f, m]; } if (best && f <= size - 4) return [best[0], f]; } } g.font = F(minSize, w); return [[s], minSize]; };
+  const txt = (s, x, y, maxW, size, minSize, col, al = 'left', two = false, w) => { const [Ls, f] = fit(s, maxW, size, minSize, two, w); g.font = F(f, w); g.fillStyle = col; g.textAlign = al; const lh = f * 1.12; Ls.forEach((l, i) => g.fillText(l, x, y + (i - (Ls.length - 1) / 2) * lh)); txt.last = f; adCanvas.last = Math.min(adCanvas.last ?? 99, f); adCanvas.over = adCanvas.over || Ls.some(l => g.measureText(l).width > maxW + 0.5); };
+  const slogan = slogan0 || co.slogan || 'Fabriqué dans notre ville';
+  if (model === 0) { g.drawImage(lc, 16, 28, 200, 200); txt(co.name, 232, 92, 264, 44, 20, bg); txt(slogan, 232, 168, 264, 28, 17, '#444', 'left', true, 700); }
+  else if (model === 1) { g.fillStyle = bg; g.fillRect(0, H - 56, W, 56); g.drawImage(lc, W / 2 - 90, 10, 180, 180); txt(co.name, W / 2, H - 28, W - 30, 36, 18, fg, 'center'); }
+  else if (model === 2) { g.drawImage(lc, W - 150, 50, 140, 140); txt(co.name, 24, 92, 318, 56, 22, fg); txt(slogan, 24, 170, 318, 28, 17, fg, 'left', true, 700); }
+  else { for (let y = -20; y < H; y += 70) for (let x = (y / 70 % 2) * 35 - 20; x < W; x += 70) { g.globalAlpha = 0.18; g.drawImage(lc, x, y, 50, 50); } g.globalAlpha = 1; g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(40, 62, W - 80, 132); txt(co.name, W / 2, 98, W - 110, 42, 20, bg, 'center'); txt(slogan, W / 2, 152, W - 110, 26, 16, '#333', 'center', true, 700); }
   if (!noBorder) { g.strokeStyle = bg; g.lineWidth = 8; g.strokeRect(4, 4, W - 8, H - 8); } return cv; }
 const ADS = { tex: [], sets: new Map(), boards: [], i: 0, t: null, extra: [] };
 function adsList() { const now = gameNow(), co = myCompany(), out = []; for (const a of (L.ads || [])) if (a.until > now && co) out.push({ co, model: a.model, mine: true }); for (const [k, c] of NPC_COMPANIES.concat(bigCompanies()).entries()) out.push({ co: c, model: k % 4 }); return out; }
@@ -6770,10 +6827,10 @@ function supOrder(co, o, n, contract) {
 const DLV_TRUCKS = [], YANIM = [];
 // a truck drives in through the barrier to a bay (appears on the street just before the barrier) or out from a bay through the barrier (disappears just after it)
 function yardOf(kind, ref) { if (kind === 'fac') { const f = myFactory() && facSpots()[L.fac.i]; return f && f.yard ? { cx: f.yard.cx, cz: f.yard.cz, lot: f.yard.lot, bays: f.yard.bays } : null; }
-  initWarehouses(); const w = WH.list.find(w => String(w.d.id) === String(ref)); const Y = w && w.d.yard; return Y ? { cx: Y.cx, cz: Y.cz, lot: Y.lot, bays: Y.bays } : null; }
+  initWarehouses(); const w = WH.list.find(w => String(w.d.id) === String(ref)); const Y = w && w.d.yard; return Y ? { cx: Y.cx, cz: Y.cz, lot: Y.lot, bays: Y.bays, bayAx: Y.bayAx } : null; }
 function yardTruck(Y, dir, model, stay, label) { if (!Y || !Y.bays || !Y.bays.length) return; const n = [model, 'V_Truck_030', 'Truck_A', 'ConcrateTruck'].find(k => k && proto[k]); if (!n) return;
   const b = Y.bays[YANIM.filter(a => a.Y === Y).length % Y.bays.length], lane = Y.cx + 1.7, V = (x, z) => new THREE.Vector3(x, SW + 0.24, z);
-  const inP = [V(lane, Y.cz + 30), V(lane, Y.cz + 19.5), V(lane, b.z + 9), V(b.x, b.z + 3), V(b.x, b.z)], pts = dir === 'in' ? inP : inP.slice().reverse();
+  const inP = Y.bayAx === 'x' ? [V(lane, Y.cz + 30), V(lane, Y.cz + 19.5), V(lane, b.z + 8), V(lane + 3, b.z + 2.5), V(b.x - 5.5, b.z), V(b.x, b.z)] : [V(lane, Y.cz + 30), V(lane, Y.cz + 19.5), V(lane, b.z + 9), V(b.x, b.z + 3), V(b.x, b.z)], pts = dir === 'in' ? inP : inP.slice().reverse();
   const o = makeObject(n); o.position.copy(pts[0]); scene.add(o); if (label) { try { const t = textSprite(label, '#2e7d32', '#ffffff', 5); t.position.set(0, 5, 0); o.add(t); } catch (e) {} }
   YANIM.push({ o, Y, pts, i: 1, stay: stay || 0, dir }); }
 function updateYardTrucks(dt) { for (const a of YANIM.slice()) {
@@ -6807,7 +6864,7 @@ function newContract(co, type, o, n, every, total) { const p = type === 'achat' 
 function supplierGroups(co, all) { const need = new Set(); for (const pid of ECO.companyProducts(co)) for (const mat of Object.keys(ECO.PRODUCTS[pid].recipe)) if (!ECO.companyProducts(co).includes(mat)) need.add(mat);
   const G = new Map(); for (const o of ECO.buyOffers()) { if (!all && !need.has(o.id)) continue; const k = o.from; if (!G.has(k)) G.set(k, []); G.get(k).push(o); } return { G, need }; }
 function openFactory() { FAC.open = true; UI.open = true; keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); let el = document.getElementById('usine'); if (!el) { el = document.createElement('div'); el.id = 'usine'; document.body.append(el); new MutationObserver(() => { if (el._dec) return; el._dec = true; try { facDecorate(el); } finally { el._dec = false; } }).observe(el, { childList: true, subtree: true }); } el.style.display = 'flex'; facRender(); }
-function closeFactory() { FAC.adv = null; FAC.bank = false; FAC.mairie = false; FAC.open = false; UI.open = false; const el = document.getElementById('usine'); if (el) el.style.display = 'none'; }
+function closeFactory() { FAC.adv = null; FAC.backAd = null; FAC.bank = false; FAC.mairie = false; FAC.open = false; UI.open = false; const el = document.getElementById('usine'); if (el) el.style.display = 'none'; }
 const fmtMin = (m) => m < 60 ? Math.ceil(m) + ' min' : m < 1440 ? (m / 60).toFixed(1) + ' h' : (m / 1440).toFixed(1) + ' j';
 const REG_FEE = 300; // registration at the town hall (provisional)
 // ---- visual helpers of the company screens: progress rows, production card, delivery progress, trucks
@@ -6889,7 +6946,7 @@ function facRender() {
   h += '<div class="ut">' + tabs.map(([k, n]) => '<button data-tab="' + k + '" class="' + (FAC.tab === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div><div class="ub">';
   const p = co.production;
   if (FAC.tab === 'nofac') { h += '<div class="ut"><button data-tab="logo">Logo</button></div><div class="ub"><p class="ux">Ton entreprise est enregistrée (installation indépendante). Ce qu’il te reste à trouver :</p><ul class="ux"><li>' + (myFactory() ? '✅' : '⬜') + ' Usine : agence immobilière ou devant une usine à vendre</li><li>' + (Object.values(L.wh || {}).some(w => w.mode) ? '✅' : '⬜') + ' Entrepôt : devant un entrepôt (location ou achat)</li><li>' + (Object.values(L.biz || {}).some(b => ['pack', 'siege', 'office'].includes(b.mode)) ? '✅' : '⬜') + ' Bureau : devant un immeuble de bureaux' + (PACK_OFFICE(co.factory) ? '' : ' (facultatif)') + '</li><li>' + (L.truck ? '✅' : '⬜') + ' Camion : concession (achat ou location)</li></ul>'; el.innerHTML = h + '</div>'; bindFac(el); return; }
-  if (FAC.tab === 'logo') { const lg = co.logo || (co.logo = defaultLogo(co)); FAC.ltab = FAC.ltab || 'modeles'; if (lg.arcTxt == null) lg.arcTxt = co.name || '';
+  if (FAC.tab === 'logo') { if (FAC.backAd) h += '<div class="ut"><button data-backad="1" class="on">📣 Retour à l’agence de publicité</button></div>'; const lg = co.logo || (co.logo = defaultLogo(co)); FAC.ltab = FAC.ltab || 'modeles'; if (lg.arcTxt == null) lg.arcTxt = co.name || '';
     const sel = FAC.lsel, P0 = typeof sel === 'number' && lg.parts ? lg.parts[sel] : null;
     const sw = (k, cur, obj = '') => '<div class="lgsw">' + LOGO_PAL.map(c => '<button data-' + (obj ? 'pc' : 'lc') + '="' + k + '" data-v="' + c + '" class="' + (cur === c ? 'cur' : '') + '" style="background:' + c + '"></button>').join('') + '<label class="lgpick" style="background:' + (cur || '#fff') + '"><input type="color" data-' + (obj ? 'pc' : 'lc') + 'i="' + k + '" value="' + (cur || '#ffffff') + '"></label></div>';
     const sl = (k, lab, min, max, st, v, obj = '') => '<label class="lgsl"><span>' + lab + '</span><input type="range" data-' + (obj ? 'pk' : 'lk') + '="' + k + '" min="' + min + '" max="' + max + '" step="' + st + '" value="' + v + '"></label>';
@@ -7062,6 +7119,7 @@ const truckCount = () => (L.truck ? 1 : 0) + (L.trucksX || []).length;
 function bindFac(el) {
   const co = myCompany(), say2 = (r) => { if (r && !r.ok) banner(r.why, 1500); facRender(); };
   el.querySelectorAll('[data-x]').forEach(b => b.onclick = closeFactory);
+  el.querySelectorAll('[data-backad]').forEach(b => b.onclick = () => { FAC.adv = FAC.backAd; FAC.backAd = null; facRender(); });
   el.querySelectorAll('[data-cs]').forEach(b => b.onclick = () => { const C = FAC.cs, a = b.dataset.cs; const nm = document.getElementById('ucoName'); if (nm) C.name = nm.value;
     if (a.startsWith('k:')) Object.assign(C, { k: a.slice(2), step: 2, alloc: null, read: false });
     else if (a === 'back') C.step = C.step === 6 && C.mode === 'indep' ? 4 : C.step - 1;
@@ -7781,7 +7839,7 @@ function lobbyUnitsMenu(b) {
       }
     }
   }
-  openMenu('🛎️ Accueil — appartements de l’immeuble', rows, 'Max 2 résidences (principale + secondaire). Un bien en investissement est loué : tu ne peux plus y vivre. Meublé : prix des meubles inclus, loyer un peu plus cher.');
+  openMenu('🛎️ Accueil — ' + (resName(b) || 'appartements de l’immeuble'), rows, 'Max 2 résidences (principale + secondaire). Un bien en investissement est loué : tu ne peux plus y vivre. Meublé : prix des meubles inclus, loyer un peu plus cher.');
 }
 function chooseMode(u, own, furnished) {
   const opts = [];
@@ -7943,18 +8001,28 @@ function loanTick() { for (const l of myLoans()) { if (l.done || GT.day < l.due)
     else { l.missed = Math.min(l.missed + 1, l.months - l.paidN); l.pen += Math.ceil(l.monthly * LOAN_PEN); l.hist.push([GT.day, amt, 0]); phoneNotify('🏦 ' + LOANS[l.k].n, 'Mensualité impayée : reportée avec une pénalité de ' + Math.ceil(l.monthly * LOAN_PEN) + ' $. La dette reste due. Nouveaux prêts bloqués.'); } } }
 function loanRepayNow(l) { const amt = loanCapital(l) + l.pen; if (!payMoney(amt)) return; l.paidAmt += amt; l.hist.push([GT.day, amt, 1]); l.paidN = l.months; l.missed = 0; l.pen = 0; l.done = true; phoneNotify('🏦 ' + LOANS[l.k].n, 'Prêt soldé par anticipation : −' + amt.toLocaleString('fr-FR') + ' $'); }
 function adRender(el) { const co = myCompany(), now = gameNow(), S = FAC.adv, $ = (n) => n.toLocaleString('fr-FR') + ' $', esc = (t) => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  let h = '<div class="uh"><b>📣 Agence de publicité</b><button data-x="close">✕</button></div><div class="ub" style="overflow:auto">';
-  if (!co) { el.innerHTML = h + '<p class="ux">Il te faut une entreprise (créée à la mairie) avec son logo.</p></div>'; el.querySelector('[data-x]').onclick = closeFactory; return; }
-  const act = (L.ads || []).filter(a => a.until > now);
-  h += '<p class="ux"><b>À quoi sert la publicité ?</b> Pendant une campagne, ton entreprise reçoit plus de demandes : jusqu’à ' + (4 + ECO.AD_EXTRA_OFFERS) + ' commandes proposées en même temps au lieu de 4. Ton affiche, avec ton logo, passe en priorité sur les panneaux de la ville, les portiques au-dessus des rues, les murs, les arrêts de bus et le long des autoroutes.</p>';
+  const agency = S.door ? shopName(S.door) : null;
+  let h = '<div class="uh"><b>📣 Agence de publicité' + (agency ? ' · ' + esc(agency) : '') + '</b><button data-x="close">✕</button></div><div class="ub" style="overflow:auto">';
+  if (!co) { el.innerHTML = h + '<p class="ux">Il te faut une entreprise (créée à la mairie) avec son logo : l’agence fabrique l’affiche avec ton logo et le texte que tu choisis.</p></div>'; el.querySelector('[data-x]').onclick = closeFactory; return; }
+  const act = (L.ads || []).filter(a => a.until > now), PR = adPrices(co), mine = AD_TEXTS[co.factory] ? co.factory : null;
+  if (S.m == null) S.m = 0; if (!S.cat) S.cat = mine ? 'mine' : 'general';
+  h += '<p class="ux"><b>À quoi sert la publicité ?</b> Pendant une campagne, ton entreprise reçoit plus de demandes : jusqu’à ' + (4 + ECO.AD_EXTRA_OFFERS) + ' commandes proposées en même temps au lieu de 4. Ton affiche, avec ton logo, passe en priorité sur les panneaux de la ville, les portiques au-dessus des rues, les murs, les arrêts de bus et le long des autoroutes. Les campagnes se commandent uniquement dans une agence de publicité.</p>';
   h += '<p class="ux">' + (act.length ? 'Campagne en cours : ' + act.map(a => 'modèle ' + (a.model + 1) + ', encore ' + Math.ceil((a.until - now) / 1440) + ' j').join(' · ') : 'Aucune campagne en cours.') + '</p>';
-  h += '<p class="ux"><b>1. Le slogan</b></p><input id="adSlogan" maxlength="40" value="' + esc(co.slogan || 'Fabriqué dans notre ville') + '">';
+  // preview of the poster as it will be shown, with the company logo
+  h += '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:6px 0"><img src="' + adCanvas(co, S.m).toDataURL() + '" style="width:min(100%,420px);border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.25)"><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start"><img src="' + logoCanvas(co.logo || defaultLogo(co), 96).toDataURL() + '" style="width:64px;height:64px"><small class="ux">Ton logo</small><button data-adlogo="1">✏️ Modifier mon logo</button></div></div>';
+  // 1. the text: a long list of ready-made texts, by theme and by sector
+  const cats = (mine ? [['mine', 'Mon secteur · ' + ECO.FACTORIES[mine].n]] : []).concat(AD_THEMES, [['autres', 'Autres secteurs']]);
+  h += '<p class="ux"><b>1. Le texte de l’affiche</b> — choisis-le dans la liste (tous tiennent sur les panneaux)</p><div class="ut">' + cats.map(([k, n]) => '<button data-adcat="' + k + '" class="' + (S.cat === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
+  const list = S.cat === 'mine' ? [[null, AD_TEXTS[mine]]] : S.cat === 'autres' ? Object.keys(ECO.FACTORIES).filter(k => k !== mine && AD_TEXTS[k]).map(k => [ECO.FACTORIES[k].n, AD_TEXTS[k]]) : [[null, AD_TEXTS[S.cat] || []]];
+  for (const [title, L2] of list) { if (title) h += '<p class="ux" style="margin-top:6px!important"><b>' + esc(title) + '</b></p>'; h += '<div class="ug" style="grid-template-columns:repeat(auto-fill,minmax(210px,1fr))">' + L2.map(t => '<button class="uc' + (co.slogan === t ? ' on' : '') + '" data-adtxt="' + esc(t) + '"><b>' + esc(t) + '</b></button>').join('') + '</div>'; }
   h += '<p class="ux"><b>2. Le modèle d’affiche</b></p><div class="ug">'; for (let m = 0; m < 4; m++) { const url = adCanvas(co, m).toDataURL(); h += '<button class="uc' + (S.m === m ? ' on' : '') + '" data-adm="' + m + '"><img src="' + url + '" style="width:100%;border-radius:6px"><small>' + AD_MODELS[m] + '</small></button>'; } h += '</div>';
-  h += '<p class="ux"><b>3. La durée</b></p><div class="ug">' + AD_PRICES.map(([d, p]) => '<button class="uc" data-add="' + d + '" ' + (S.m == null ? 'disabled' : '') + '><b>' + d + ' jour' + (d > 1 ? 's' : '') + '</b><small>' + $(p) + '</small></button>').join('') + '</div>';
+  h += '<p class="ux"><b>3. La durée</b> — tarif de l’agence pour ton secteur (' + ECO.FACTORIES[co.factory].n + ') : ' + $(adDay(co)) + ' par jour, moins cher sur 3 et 7 jours</p><div class="ug">' + PR.map(([d, p]) => '<button class="uc" data-add="' + d + '"><b>' + d + ' jour' + (d > 1 ? 's' : '') + ' — ' + $(p) + '</b><small>soit ' + $(Math.round(p / d)) + ' / jour</small></button>').join('') + '</div>';
   el.innerHTML = h + '</div>'; el.querySelector('[data-x]').onclick = closeFactory;
-  const sl = el.querySelector('#adSlogan'); sl.onchange = () => { co.slogan = sl.value.trim().slice(0, 40) || null; facRender(); adsRefresh(true); };
+  el.querySelectorAll('[data-adcat]').forEach(b => b.onclick = () => { S.cat = b.dataset.adcat; facRender(); });
+  el.querySelectorAll('[data-adtxt]').forEach(b => b.onclick = () => { co.slogan = b.dataset.adtxt; facRender(); adsRefresh(true); });
   el.querySelectorAll('[data-adm]').forEach(b => b.onclick = () => { S.m = +b.dataset.adm; facRender(); });
-  el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const days = +b.dataset.add, price = AD_PRICES.find(a => a[0] === days)[1]; if (!payMoney(price)) return; L.ads = (L.ads || []).filter(a => a.until > now); const until = now + days * 1440; L.ads.push({ model: S.m, until }); co.adUntil = Math.max(co.adUntil || 0, until); adsRefresh(true); phoneNotify('📣 Publicité', days + ' j de campagne : plus de demandes pour ' + co.name); banner('📣 Campagne lancée', 1600); FAC.adv = {}; facRender(); }); }
+  { const lb = el.querySelector('[data-adlogo]'); if (lb) lb.onclick = () => { FAC.backAd = S; FAC.adv = null; FAC.tab = 'logo'; facRender(); }; }
+  el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const days = +b.dataset.add, price = PR.find(a => a[0] === days)[1]; if (!payMoney(price)) return; L.ads = (L.ads || []).filter(a => a.until > now); const until = now + days * 1440; L.ads.push({ model: S.m, until }); co.adUntil = Math.max(co.adUntil || 0, until); adsRefresh(true); phoneNotify('📣 Publicité', days + ' j de campagne (' + $(price) + ') : plus de demandes pour ' + co.name); banner('📣 Campagne lancée', 1600); FAC.adv = { door: S.door }; facRender(); }); }
 function openLoans() { FAC.bank = true; FAC.loan = FAC.loan || {}; openFactory(); }
 function loanRender(el) { const $ = (n) => Math.round(n).toLocaleString('fr-FR') + ' $', S = FAC.loan; let h = '<div class="uh"><b>🏦 Banque · prêts</b><button data-x="close">✕</button></div><div class="ub" style="overflow:auto">';
   if (!S.k) { const ls = myLoans(); h += '<p class="ux"><b>Mes prêts</b> — dettes personnelles : elles restent dues même si tu perds ton usine ou ton entreprise.</p>';
@@ -8783,7 +8851,7 @@ const APP = {
       if (p.own && p.mode !== 'invest') qAct(k, { ic: 'stats', t: 'Mettre en investissement', sub: 'Un locataire paie un loyer', fn: () => setMode(p, 'invest') });
       if (p.mode === 'invest') qAct(k, { ic: 'key', t: 'Reprendre comme résidence secondaire', dis: residences().length >= 2, fn: () => setMode(p, 'secondaire') }); }
     const a = doors.filter(d => d.type === 'appart' && !d.unit).sort((x, y) => pdist(x.x, x.z) - pdist(y.x, y.z)).slice(0, 3);
-    if (a.length) { const k = qCard(s, 'Immeubles proches', 'pin', 'accueil'); for (const d of a) qAct(k, { em: '🏢', t: 'Immeuble', meta: qD(pdist(d.x, d.z)), fn: () => gpsSet(d.x, d.z, 'Immeuble') }); }
+    if (a.length) { const k = qCard(s, 'Immeubles proches', 'pin', 'accueil'); for (const d of a) qAct(k, { em: '🏢', t: resName(d) || 'Immeuble', meta: qD(pdist(d.x, d.z)), fn: () => gpsSet(d.x, d.z, resName(d) || 'Immeuble') }); }
   },
   publics(s) {
     const due = L.fines + (L.taxes || 0); qHero(s, { ic: 'shield', k: 'À régler', v: due + ' $', sub: due ? 'Paiement au guichet du bâtiment' : 'Tu es en règle', tone: due ? 'bad' : 'ok' });
@@ -8813,7 +8881,7 @@ const APP = {
       for (const w of (WH.list || [])) if (hit('entrepot', 'stockage', ECO.WAREHOUSE[w.size].n)) res.push(['📦 ' + ECO.WAREHOUSE[w.size].n, w.d.x, w.d.z]);
       { const seen = new Set(); for (let i = res.length - 1; i >= 0; i--) { const k = res[i][0] + Math.round(res[i][1]) + Math.round(res[i][2]); if (seen.has(k)) res.splice(i, 1); else seen.add(k); } res.sort((a, b) => pdist(a[1], a[2]) - pdist(b[1], b[2])); }
       if (/resto|pizza|manger|faim/.test(q)) res.push(...doors.filter(d => d.type === 'resto').slice(0, 3).map(d => ['🍕 Restaurant n°' + d.id, d.x, d.z]));
-      if (/appart|logement|immeuble|louer/.test(q)) res.push(...doors.filter(d => d.type === 'appart').sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z)).slice(0, 3).map(d => ['🏢 Immeuble (accueil)', d.x, d.z]));
+      if (/appart|logement|immeuble|louer/.test(q)) res.push(...doors.filter(d => d.type === 'appart').sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z)).slice(0, 3).map(d => ['🏢 ' + (resName(d) || 'Immeuble') + ' (accueil)', d.x, d.z]));
       if (/m[ée]tier|job|travail|emploi/.test(q)) for (const [k, j] of Object.entries(JOBS)) { const sp = jobSpots.find(x => x.def.job === k); if (sp) res.push([j.icon + ' ' + j.label, sp.pos.x, sp.pos.z]); }
       if (!res.length) qText(out, 'Aucun résultat', 'dim');
       for (const [n, x, z] of res.slice(0, 15)) { const b = pel('button', 'qact'); b.append(QI('pin')); const t = pel('div', 'qtx'); t.append(pel('b', '', n)); b.append(t, pel('em', '', qD(pdist(x, z)))); b.onclick = () => { gpsSet(x, z, n); }; out.append(b); } };
@@ -9470,6 +9538,70 @@ function start() {
         const d = doors.find(d => d.type === 'appart' && !d.service); setHome(d, true); L.bank = 100; L.eau = L.elec = false; game.on = true; togglePhone(true); phoneGo('internet');
         const r = []; utilToggle('eau'); r.push('eau=' + L.eau + ' bank=' + L.bank); utilToggle('elec'); r.push('elec=' + L.elec + ' bank=' + L.bank); utilToggle('eau'); r.push('eauResil=' + !L.eau); utilToggle('eau'); phoneRender(); console.log('UTILNET ' + r.join(' '));
       } else if (auto === 'vehmesh') { if (Q.get('preload')) { window.PENDING = new Promise(res => { const w = () => { if (READY_ALL) READY_ALL.then(() => { console.log('VM ready'); res(); }); else setTimeout(w, 500); }; setTimeout(w, 0); }); } else { const by = {}; let M = 0, U = 0, W = 0; for (const c of cars) { let m = 0; const mats = new Set(); let w = 0; c.obj.traverse(x => { if (x.isMesh) { m++; mats.add(x.material.uuid + (x.castShadow ? 's' : '')); } if (/wheel|tire|tyre|roue/i.test(x.name)) w++; }); M += m; U += mats.size; W += w; const k = c.obj.userData.name || '?'; const e = by[k] || (by[k] = [0, m, mats.size]); e[0]++; } console.log('VM ' + JSON.stringify({ cars: cars.length, meshesPerCar: +(M / cars.length).toFixed(1), matsPerCar: +(U / cars.length).toFixed(1), wheelNodes: +(W / cars.length).toFixed(1) })); console.log('VM2 ' + JSON.stringify(Object.entries(by).sort((a, b) => b[1][0] - a[1][0]).slice(0, 14)).slice(0, 290)); window.DONE = 1; }
+      } else if (auto === 'worldsig') { game.on = true; const Yd = jobSpots.filter(s => s.kind === 'factory').map(s => [s.yard.cx, s.yard.cz]).concat(whYards.map(y => [y.cx, y.cz])); const inY = (x, z) => Yd.some(([a, b]) => Math.abs(x - a) < 20.6 && z > b - 20.6 && z < b + 27);
+          const h = (arr) => { let v = 7; for (const s of arr) for (const c of s) v = (v * 31 + c.charCodeAt(0)) | 0; return v; }; const P = PUTLOG.filter(q => !inY(q[1], q[3])).map(q => q[0] + '@' + q[1].toFixed(2) + ',' + q[2].toFixed(2) + ',' + q[3].toFixed(2) + ',' + (+q[4]).toFixed(3));
+          const C = parkedSpots.filter(q => !inY(q.x, q.z)).map(q => q.name + '@' + q.x.toFixed(2) + ',' + q.z.toFixed(2)); const D = doors.map(d => d.id + ':' + (d.type || '') + ':' + (d.service || '') + '@' + d.x.toFixed(2) + ',' + d.z.toFixed(2));
+          if (Q.get('cells')) { const CM = new Map(); for (const q of PUTLOG) { if (inY(q[1], q[3])) continue; const k = Math.floor(q[1] / 200) + ',' + Math.floor(q[3] / 200); const e = CM.get(k) || []; e.push(q[0] + '@' + q[1].toFixed(1) + ',' + q[3].toFixed(1)); CM.set(k, e); } const out = [...CM.entries()].map(([k, e]) => k + ':' + e.length + ':' + h(e.slice().sort())); for (let i = 0; i < out.length; i += 15) console.log('CELLS ' + out.slice(i, i + 15).join(' '));
+            if (Q.get('cell')) { const e = (CM.get(Q.get('cell')) || []).filter(v => !/^(StreetTile|Kerbstone|Road)/.test(v)).sort(); for (let i = 0; i < e.length; i += 6) console.log('CELLV ' + e.slice(i, i + 6).join(' ')); } }
+          console.log('WORLDSIG ' + JSON.stringify({ puts: P.length, putH: h(P.slice().sort()), cars: C.length, carH: h(C.slice().sort()), doors: D.length, doorH: h(D), seed })); window.DONE = 1;
+      } else if (auto === 'yarddrive') { window.PENDING = (async () => { game.on = true; const out = {}; const TQ = Q.get('tn') || 'Truck_030'; for (const t of TQ.split(',')) await loadVeh(t); const lenOf = (n) => { const o = makeObject(n), b = new THREE.Box3().setFromObject(o); return Math.max(b.max.x - b.min.x, b.max.z - b.min.z); };
+          const TN = TQ.split(',').map(t => 'V_' + t).filter(n => proto[n]).sort((a, b) => lenOf(b) - lenOf(a))[0] || 'V_Truck_030'; out.model = TN; out.lens = TQ.split(',').map(t => t + ':' + (proto['V_' + t] ? lenOf('V_' + t).toFixed(1) : '-')).join(' ');
+          let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Test Bois', 'scierie'); co = myCompany(); } L.fac = { i: 0, mode: 'buy', day: GT.day }; initWarehouses(); for (const w of WH.list) L.wh[w.d.id] = { mode: 'rent', size: w.size, extra: 0, day: GT.day, store: ECO.newStore(10) };
+          // pure pursuit along a polyline with the player's own vehicle physics (keys only, forward only, 3.5 m/s): does a truck reach the box in one go?
+          const drive = (name, P, X, Z, endH, B) => { if (player.inCar) player.inCar = null; const o = makeObject(TN); scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 100, hp: 100, tire: 100, st: 0 }; parkedPlayerCars.push(car); player.inCar = car;
+            const W = P.map(([x, z]) => [X + x, Z + z]); o.position.set(W[0][0], SW + 0.24, W[0][1]); o.rotation.y = Math.atan2(-(W[1][0] - W[0][0]), -(W[1][1] - W[0][1])); let seg = 0, stuck = 0, f = 0, hits = 0;
+            for (f = 0; f < 60 * 70; f++) { const px = o.position.x, pz = o.position.z; let tx, tz, la = 5.5; // look-ahead point on the path
+              while (seg < W.length - 2 && Math.hypot(W[seg + 1][0] - px, W[seg + 1][1] - pz) < la) seg++;
+              tx = W[seg + 1][0]; tz = W[seg + 1][1]; const h = o.rotation.y, fx = -Math.sin(h), fz = -Math.cos(h), dx = tx - px, dz = tz - pz, cr = fx * dz - fz * dx, dt2 = fx * dx + fz * dz, e = Math.atan2(cr, dt2);
+              keys.delete('KeyA'); keys.delete('KeyD'); if (e < -0.04) keys.add('KeyA'); else if (e > 0.04) keys.add('KeyD');
+              const last = seg >= W.length - 2, dEnd = Math.hypot(W[W.length - 1][0] - px, W[W.length - 1][1] - pz); keys.delete('KeyW'); keys.delete('Space');
+              if (last && dEnd < 0.9) { keys.add('Space'); if (Math.abs(car.speed) < 0.05) break; } else if (car.speed < (last && dEnd < 6 ? 1.5 : 3.5)) keys.add('KeyW');
+              const p0x = o.position.x, p0z = o.position.z; updateGates(1 / 60); updatePlayerCar(1 / 60); if (keys.has('KeyW') && Math.hypot(o.position.x - p0x, o.position.z - p0z) < 0.001) stuck++; else stuck = 0; if (stuck > 90) break; }
+            keys.clear(); const E2 = W[W.length - 1], hErr = endH == null ? 0 : Math.abs(Math.atan2(Math.sin(o.rotation.y - endH), Math.cos(o.rotation.y - endH)));
+            out[name] = { reached: Math.hypot(o.position.x - E2[0], o.position.z - E2[1]) < 1.6, d: +Math.hypot(o.position.x - E2[0], o.position.z - E2[1]).toFixed(2), headingErrDeg: Math.round(hErr * 180 / Math.PI), s: +(f / 60).toFixed(1), stuck: stuck > 90, at: [+(o.position.x - X).toFixed(1), +(o.position.z - Z).toFixed(1)] };
+            if (B) { const L2 = (car.len || 9.5) / 2, Wd = 1.25, hh = o.rotation.y, ax = -Math.sin(hh), az = -Math.cos(hh), C4 = [[L2, Wd], [L2, -Wd], [-L2, Wd], [-L2, -Wd]].map(([a, b]) => [o.position.x - X + ax * a + az * b, o.position.z - Z + az * a - ax * b]); out[name].inBox = C4.every(([x, z]) => x > B[0] - 0.4 && x < B[1] + 0.4 && z > B[2] - 0.4 && z < B[3] + 0.4); out[name].len = +(car.len || 0).toFixed(1); }
+            return car; };
+          // a careful driver: straight in at walking pace, full lock at the right moment, straight again once aligned (searches the turning point)
+          const turnIn = (name, X, Z, x0, dir, stopAt, B, zMin, zMax) => { let best = null; for (let zt = zMax; zt >= zMin; zt -= 0.5) {
+              if (player.inCar) player.inCar = null; const o = makeObject(TN); scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 100, hp: 100, tire: 100, st: 0 }; player.inCar = car; o.position.set(X + x0, SW + 0.24, Z + 29.5); o.rotation.y = 0; const goalH = dir === 'L' ? Math.PI / 2 : -Math.PI / 2; let ph = 0;
+              for (let f = 0; f < 60 * 40; f++) { const px = o.position.x - X, pz = o.position.z - Z; keys.clear(); if (car.speed < 2) keys.add('KeyW');
+                if (ph === 0 && pz <= zt) ph = 1; if (ph === 1) { keys.add(dir === 'L' ? 'KeyA' : 'KeyD'); if (Math.abs(o.rotation.y - goalH) < 0.05) ph = 2; }
+                if (ph === 2) { const e = o.rotation.y - goalH; if (e > 0.02) keys.add('KeyD'); else if (e < -0.02) keys.add('KeyA'); if ((dir === 'L' && px <= stopAt) || (dir === 'R' && px >= stopAt)) break; }
+                updateGates(1 / 60); updatePlayerCar(1 / 60); }
+              keys.clear(); scene.remove(o); const L2 = (car.len || 9.5) / 2, Wd = 1.25, hh = o.rotation.y, ax = -Math.sin(hh), az = -Math.cos(hh), C4 = [[L2, Wd], [L2, -Wd], [-L2, Wd], [-L2, -Wd]].map(([a, b]) => [o.position.x - X + ax * a + az * b, o.position.z - Z + az * a - ax * b]);
+              const inB = C4.every(([x, z]) => x > B[0] - 0.3 && x < B[1] + 0.3 && z > B[2] - 0.3 && z < B[3] + 0.3); if (inB) { best = { zTurn: zt, at: [+(o.position.x - X).toFixed(1), +(o.position.z - Z).toFixed(1)] }; break; } (turnIn.tries = turnIn.tries || []).push([name, zt, +(o.position.x - X).toFixed(1), +(o.position.z - Z).toFixed(1), Math.round(o.rotation.y * 57.3)]); }
+            out[name] = best || 'impossible'; if (!best) out[name + 'Tries'] = (turnIn.tries || []).filter(t => t[0] === name).map(t => t.slice(1).join('/')).join(' '); };
+          { const F0 = facSpots()[0].yard, Y0 = whYards.find(y => y.size === 'grand'); turnIn('facDockOneTurn', F0.cx, F0.cz, 1.8, 'L', -10.2, [-15.9, -3.9, 9.3, 13.9], 18, 26); for (const k of [0, 1]) { const zz = Y0.zonesPos[k].z - Y0.cz; turnIn('whZone' + (k + 1) + 'OneTurn', Y0.cx, Y0.cz, 1.5, 'L', -12.4, [-19.4, -7.4, zz - 2.3, zz + 2.3], zz + 6, zz + 16); }
+            for (const k of [0, Y0.bays.length - 1]) { const bz = Y0.bays[k].z - Y0.cz; turnIn('whBay' + (k + 1) + 'OneTurn', Y0.cx, Y0.cz, 2.5, 'R', 14.4, [7.9, 19.9, bz - 2.1, bz + 2.1], bz + 6, bz + 16); } }
+          const arcL = (x0, z0, R, n = 10) => Array.from({ length: n }, (_, k) => { const t = (k + 1) / n * Math.PI / 2; return [x0 - R + R * Math.cos(t), z0 - R * Math.sin(t)]; }); // heading north then left to heading west
+          const F = facSpots()[0].yard, Y = whYards.find(y => y.size === 'grand');
+          // factory: loading dock in front of the building (one left turn after the barrier), then truck bay 1 (S-curve)
+          let car = drive('facDock', [[1.8, 29.5], [1.8, 26.5], [1.8, 22.4], ...arcL(1.8, 22.4, 10.8), [-9.6, 11.6], [-10.4, 11.6]], F.cx, F.cz, Math.PI / 2, [-15.9, -3.9, 9.3, 13.9]);
+          { const Z = F.zone, d = Math.hypot(car.obj.position.x - Z.x, car.obj.position.z - Z.z); out.facDockUnloadRadiusOk = d < 5; car.speed = 0; J.inv = { bois: 30 }; const r0 = co.stockRaw.bois || 0; updateZones(); out.facDockUnloaded = (co.stockRaw.bois || 0) - r0; }
+          drive('facBay1', [[1, 29.5], [1, 26.5], [1.5, 18], [3, 12], [5.5, 6], [7.2, 1], [7.2, -4], [7.2, -7.6]], F.cx, F.cz, 0, [5, 9.4, -13.6, -1.6]);
+          drive('facBay2', [[1, 29.5], [1, 26.5], [2, 18], [5, 11], [9, 5], [11.6, 0], [11.6, -4], [11.6, -7.6]], F.cx, F.cz, 0, [9.4, 13.8, -13.6, -1.6]);
+          // warehouse (grand): zones 1 and 2 by one left turn, zone 3 / 4 by a loop in the free area, parking bay 4
+          const arcR = (x0, z0, R, n = 10) => Array.from({ length: n }, (_, k) => { const t = (k + 1) / n * Math.PI / 2; return [x0 + R - R * Math.cos(t), z0 - R * Math.sin(t)]; }); // heading north then right to heading east
+          for (let k = 0; k < Y.zonesPos.length; k++) { const zp = Y.zonesPos[k], zx = zp.x - Y.cx, zz = zp.z - Y.cz, back = Y.zoneBoxes[k].ax === 'z';
+            const wp = back ? [[1, 29.5], [1, 26.5], [1, 10], [zx * 0.5, 0], [zx, -5], [zx, -13.4]] : [[1.5, 29.5], [1.5, 26.5], [1.5, zz + 10.8], ...arcL(1.5, zz + 10.8, 10.8), [zx + 4.6, zz], [zx, zz]];
+            const c2 = drive('whZone' + (k + 1), wp, Y.cx, Y.cz, back ? 0 : Math.PI / 2, back ? [zx - 2.25, zx + 2.25, -19.4, -7.4] : [-19.4, -7.4, zz - 2.3, zz + 2.3]); const w = WH.list.find(w => w.d.yard === Y); J.inv = { bois: 5 }; c2.speed = 0; WH.msgT = 0; for (const z of w.zones) z.by = null; updateZones(); out['whZone' + (k + 1)].unloaded = !J.inv.bois; }
+          for (const k of [0, Y.bays.length - 1]) { const bz = Y.bays[k].z - Y.cz; drive('whBay' + (k + 1), [[1, 29.5], [1, 26.5], [2.5, bz + 16], [2.5, bz + 10.8], ...arcR(2.5, bz + 10.8, 10.8), [14.5, bz], [15.4, bz]], Y.cx, Y.cz, -Math.PI / 2, [7.9, 19.9, bz - 2.1, bz + 2.1]); }
+          { const js = JSON.stringify(out); for (let i = 0; i < js.length; i += 240) console.log('YDRIVE' + i + ' ' + js.slice(i, i + 240)); } window.DONE = 1; })();
+      } else if (auto === 'facfront') { game.on = true; const o = []; for (const sp of jobSpots.filter(s => s.kind === 'factory')) { const { cx, cz } = sp.yard; o.push(sp.big ? 'BIG' : 'small', PUTLOG.filter(q => q[1] > cx - 21 && q[1] < cx + 21 && q[3] > cz + 19.95 && q[3] < cz + 27 && !/^(StreetTile|Road|Side|Curb|ParkingRoad|Sidewalk|FN_|Fence|Kerb)/.test(q[0])).map(q => q[0] + '@' + (q[1] - cx).toFixed(1) + ',' + (q[3] - cz).toFixed(1)).join(' ')); } for (const Y of whYards) { const { cx, cz } = Y; o.push('WH-' + Y.size + '@' + cx + ',' + cz, PUTLOG.filter(q => q[1] > cx - 21 && q[1] < cx + 21 && q[3] > cz + 19.95 && q[3] < cz + 27 && !/^(StreetTile|Road|Side|Curb|ParkingRoad|Sidewalk|FN_|Fence|Kerb)/.test(q[0])).map(q => q[0] + '@' + (q[1] - cx).toFixed(1) + ',' + (q[3] - cz).toFixed(1)).join(' ')); }
+          for (let i = 0; i < o.length; i += 2) console.log('FACFRONT' + i / 2 + ' ' + o[i] + ' ' + o[i + 1]); window.DONE = 1;
+      } else if (auto === 'adfit') { game.on = true; const co = { name: Q.get('name') || 'Rapido Transports', logo: { shape: 'cercle', bg: '#c0392b', fg: '#ffffff', txt: 'RT' } }; const res = {}; let bad = [];
+          const all = [].concat(...Object.values(AD_TEXTS)); for (const m of [0, 2, 3]) { let mn = 99, two = 0; for (const t of all) { adCanvas.over = false; adCanvas.last = 99; adCanvas(co, m, false, t); if (adCanvas.over) bad.push(m + ':' + t); mn = Math.min(mn, adCanvas.last || 99); } res['model' + m] = mn; }
+          { const sizes = {}; for (const m of [0, 2, 3]) { sizes[m] = []; for (const t of all) { const cv = adCanvas(co, m, false, t); } } }
+          console.log('ADFIT texts=' + all.length + ' overflow=' + bad.length + ' ' + JSON.stringify(bad.slice(0, 10)));
+          // contact sheet: the longest texts on the 3 layouts that carry a text
+          const longest = all.slice().sort((a, b) => b.length - a.length).slice(0, 4).concat(['Dur comme fer', '100 % local']); const box = document.createElement('div'); box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#222;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:6px;overflow:hidden';
+          for (const t of longest) for (const m of [0, 2, 3]) { const im = new Image(); im.src = adCanvas(co, m, false, t).toDataURL(); im.style.cssText = 'width:100%;border-radius:4px'; box.appendChild(im); } document.body.appendChild(box); window.DONE = 1;
+      } else if (auto === 'adui') { game.on = true; let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), Q.get('name') || 'Rapido Transports', Q.get('sec') || 'scierie'); co = myCompany(); co.logo = { shape: 'blason', bg: '#1d2740', fg: '#ffffff', txt: 'RT', icon: '', parts: [{ t: 'etoile', x: 0.5, y: 0.3, s: 0.2, c: '#f1c40f' }] }; } L.bank = 5000;
+          const door = doors.find(d => d.service === 'pub'); FAC.adv = { door, cat: Q.get('cat') || undefined }; openFactory(); const t = [...document.querySelectorAll('#usine [data-adtxt]')]; if (t[3]) t[3].click(); if (Q.get('scroll')) { const ub = document.querySelector('#usine .ub'); if (ub) ub.scrollTop = +Q.get('scroll'); }
+          const o = { agency: door && shopName(door), texts: document.querySelectorAll('#usine [data-adtxt]').length, cats: [...document.querySelectorAll('#usine [data-adcat]')].map(b => b.textContent), prices: [...document.querySelectorAll('#usine [data-add]')].map(b => b.textContent), slogan: co.slogan, pubDoors: doors.filter(d => d.service === 'pub').map(d => cityKeyAt(d.x, d.z) + ':' + shopName(d)) };
+          if (Q.get('buy')) { const b = document.querySelector('#usine [data-add="7"]'); const bank0 = L.bank + M.money; b.click(); o.paid = bank0 - (L.bank + M.money); o.ads = (L.ads || []).length; o.adUntil = co.adUntil > gameNow(); }
+          if (Q.get('logo')) { document.querySelector('#usine [data-adlogo]').click(); o.logoTab = FAC.tab; const back = document.querySelector('#usine [data-backad]'); o.back = !!back; if (back) back.click(); o.backToAgency = !!FAC.adv && !!document.querySelector('#usine [data-adtxt]'); }
+          { const js = JSON.stringify(o); for (let i = 0; i < js.length; i += 240) console.log('ADSHOT' + i + ' ' + js.slice(i, i + 240)); } window.DONE = 1;
       } else if (auto === 'progsig') { game.on = true; window.PENDING = (async () => { while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; await new Promise(r => setTimeout(r, 3000)); cullCity(1);
           const M = new Map(); const vis = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
           scene.traverse(o => { if (!o.isMesh || !vis(o)) return; const g = o.geometry, mats = Array.isArray(o.material) ? o.material : [o.material]; for (const m of mats) { if (!m) continue; const ca = g.attributes.color, sig = (o.isInstancedMesh ? 'I' : '-') + (o.isSkinnedMesh ? 'S' : '-') + (o.isInstancedMesh && o.instanceColor ? 'C' : '-') + (m.vertexColors && ca && ca.itemSize === 4 ? 'A' : '-') + (g.attributes.tangent && (m.normalMap || m.anisotropy > 0) ? 'T' : '-') + (g.morphAttributes && Object.keys(g.morphAttributes).length ? 'M' : '-');
@@ -9504,6 +9636,9 @@ function start() {
           window.__look = async (p) => { let tx = p.x || 0, tz = p.z || 0; const info = {};
             if (p.w === 'aire') { const A = WORLD.aires[p.i]; tx = A.x; tz = A.z; info.n = A.n; info.ns = A.ns; }
             else if (p.w === 'toll') { [tx, tz] = TOLL_AT[p.i]; }
+            else if (p.w === 'fac') { const F = jobSpots.filter(s => s.kind === 'factory'); const f = F[p.i % F.length]; tx = f.yard.cx; tz = f.yard.cz; info.n = F.length; info.big = f.big; }
+            else if (p.w === 'res') { const R = doors.filter(isResidence), d = R[p.i % R.length]; tx = d.x; tz = d.z; info.n = resName(d); info.count = R.length; p.yaw = Math.atan2(d.out[0], d.out[1]) * 180 / Math.PI + (p.yo || 0); }
+            else if (p.w === 'wh') { const Y = whYards[p.i % whYards.length]; tx = Y.cx; tz = Y.cz; info.n = whYards.length; info.size = Y.size; }
             else if (p.w === 'bb') { const e = ADS.extra.filter(e => e[0] === 'BB_billboard')[p.i]; tx = e[1]; tz = e[3]; info.rot = e[4]; info.n = ADS.extra.filter(e => e[0] === 'BB_billboard').length; }
             else if (p.w === 'ic') { const JJ = WORLD_ROADS.filter(r => r.hw).flatMap(r => r.junctions || []); const j = JJ[p.i % JJ.length]; tx = j.x; tz = j.z; info.n = JJ.length; }
             else if (p.w === 'put') { const re = new RegExp(p.re), L = PUTLOG.filter(q => re.test(q[0])); const q = L[p.i % L.length]; tx = q[1]; tz = q[3]; info.n = q[0]; info.count = L.length; info.rot = q[4]; info.y = q[2]; }
