@@ -2581,7 +2581,7 @@ async function downloadAll() {
   go.disabled = true; bar.style.display = 'block'; try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
   let list = []; try { list = await (await fetch(BASE + 'assets.json?' + ASSET_V)).json(); } catch (e) { txt.textContent = '⚠️ Liste des fichiers introuvable (connexion ?)'; go.disabled = false; return; }
   list = list.map(e => Array.isArray(e) ? e : [e, 0]); const total = list.reduce((s, e) => s + e[1], 0) || 1; let done = 0, bytes = 0, fails = 0; const t0 = performance.now();
-  const show = () => { const p = Math.min(100, Math.floor(bytes / total * 100)); fill.style.width = p + '%'; txt.textContent = (bytes / 1e6).toFixed(0) + ' / ' + (total / 1e6).toFixed(0) + ' Mo'; const tg = document.getElementById('titleGo'); if (tg) tg.textContent = 'Téléchargement ' + p + ' %'; };
+  const show = () => { const p = Math.min(100, Math.floor(bytes / total * 100)); fill.style.width = p + '%'; txt.textContent = (bytes / 1e6).toFixed(0) + ' / ' + (total / 1e6).toFixed(0) + ' Mo'; const tg = document.getElementById('titleGo'); if (tg) { tg.textContent = 'Téléchargement ' + p + ' %'; tg.style.setProperty('--p', p + '%'); } const ts = document.getElementById('titleSub'); if (ts) ts.textContent = (bytes / 1e6).toFixed(0) + ' / ' + (total / 1e6).toFixed(0) + ' Mo · une seule fois, ensuite le jeu démarre sans attendre'; };
   // progress counted in bytes as they arrive (a few big packs are most of the size: counting files stayed at 2 % for minutes)
   const one = async (e0) => { const [u, size] = e0; let got = 0; try { const url = BASE + (u.endsWith('?V') ? u.replace('?V', '?' + ASSET_V) : u), packed = u.endsWith('?V'); let r = null; if (packed) { try { const c = await caches.open(ASSET_V); if (await c.match(url)) { got = size; bytes += size; done++; show(); return; } } catch (e) {} } const ac = new AbortController(); let idle = setTimeout(() => ac.abort(), 30000); r = await fetch(url, { signal: ac.signal, cache: 'no-store' }); if (!r.ok) throw new Error(r.status); const parts = [];
       const rd = r.body.getReader(); for (;;) { const { done: d, value } = await rd.read(); clearTimeout(idle); if (d) break; idle = setTimeout(() => ac.abort(), 30000); /* a stalled file is retried instead of blocking the download */ if (packed) parts.push(value); got += value.length; bytes += value.length; if (size) { const over = got - size; if (over > 0) { bytes -= Math.min(over, value.length); got = size; } } show(); } if (packed) { try { const c = await caches.open(ASSET_V); await Promise.race([c.put(url, new Response(new Blob(parts), { headers: { 'Content-Type': 'application/octet-stream' } })), new Promise(r => setTimeout(r, 20000))]); /* never wait forever on storage */ } catch (e) {} } if (size && got < size) bytes += size - got; e0.ok = true; } catch (e) { fails++; bytes -= got; } done++; show(); };
@@ -3004,7 +3004,7 @@ function updatePlayerFoot(dt) {
 }
 const _ct = new THREE.Vector3();
 function updateGameCamera(dt) {
-  if (L.placing && inside) { const r = inside.room, cx = r.ox + r.w / 2, cz = r.oz + r.d / 2, h = Math.max(r.w, r.d) * 0.95 + 3; camera.position.lerp(_ct.set(cx, h, cz + r.d * 0.35), Math.min(1, dt * 6)); camera.lookAt(cx, 0, cz); controls.target.set(cx, 0, cz); return; }
+  if ((L.placing || L.deco) && inside) { decoCamera(dt); return; }
   const t = player.pos;
   const dist = player.onBus ? Math.max(cam.dist, 13) : player.inCar ? Math.max(cam.dist, 10) : cam.dist;
   _ct.set(t.x, t.y + (player.inCar || player.onBus ? 1.8 : 1.5), t.z);
@@ -3331,7 +3331,7 @@ for (const type of ['keydown', 'keyup']) addEventListener(type, (e) => {
 }, true);
 // ---- loading progress shown in the menu
 let LOADP = 0, WORLD_READY = false, READY_ALL = null;
-function loadProgress(p, txt) { LOADP = Math.max(LOADP, p); const b = document.getElementById('ldBar'), t = document.getElementById('ldTxt'); if (b) b.style.width = Math.round(LOADP) + '%'; if (t) t.textContent = (txt || 'Chargement de la ville') + ' · ' + Math.round(LOADP) + ' %'; }
+function loadProgress(p, txt) { LOADP = Math.max(LOADP, p); const b = document.getElementById('ldBar'), t = document.getElementById('ldTxt'); if (b) b.style.width = Math.round(LOADP) + '%'; if (t) t.textContent = txt || 'Chargement de la ville'; const pc = document.getElementById('ldPct'); if (pc) pc.textContent = Math.round(LOADP) + ' %'; else if (t) t.textContent += ' · ' + Math.round(LOADP) + ' %'; }
 // ---- characters of the pack, by sex (looked at one by one: 3, 4 and 11 are the women)
 const FEMALE_BODY = new Set(['3', '4', '11']);
 const charGroups = () => { const g = {}; for (const n of Object.keys(skinned)) { if (!/^Character_/.test(n) || /_Z_/.test(n)) continue; const [, a, b] = n.split('_'); ((g[a] = g[a] || {})[b] = g[a][b] || []).push(n); } return g; };
@@ -3455,10 +3455,10 @@ function showScr(id) { NAV.t = performance.now();
   document.querySelectorAll('#start .scr').forEach(s => s.classList.toggle('on', s.id === id));
   if (id === 'scrBody') fillBody(); if (id === 'scrStyle') fillStyle(); if (id === 'scrSet') fillKeys(); if (id === 'scrMenu') menuWho();
 }
-function menuWho() { const w = document.getElementById('menuWho'); if (w) w.textContent = (CHAR ? '🧍 ' + (CHAR.name || 'Joueur') : '') + (sbUser ? ' · ☁️ ' + sbUser.email : ' · 💾 sauvegarde locale'); }
+function menuWho() { const w = document.getElementById('menuWho'); if (!w) return; const esc = (x) => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); w.innerHTML = '<img src="ui/ic/' + (sbUser ? 'verify' : 'save') + '.png" alt="">' + (CHAR ? '<b>' + esc(CHAR.name || 'Joueur') + '</b> · ' : '') + (sbUser ? 'sauvegarde en ligne · ' + esc(sbUser.email) : 'sauvegarde sur cet appareil'); }
 // while the city is still being built behind the menus, a line says so (the screen can be slow to react for a moment)
-function menuBusy() { let m = document.getElementById('menuBusy'); const on = !WORLD_READY && document.getElementById('start').style.display !== 'none'; if (!m) { m = document.createElement('div'); m.id = 'menuBusy'; document.getElementById('start').append(m); } m.style.display = on ? 'block' : 'none'; if (on) m.textContent = '⏳ La ville se prépare en arrière-plan… ' + Math.round(LOADP) + ' %'; if (!WORLD_READY) setTimeout(menuBusy, 700); }
-const whenWorld = (scr, fn) => { const p = document.querySelector('#' + scr + ' .wait'); if (WORLD_READY) { if (p) p.textContent = LATE_CHARS === 'done' ? '' : '⏳ D’autres styles arrivent en arrière-plan…'; return fn(); } if (p) p.textContent = '⏳ Les personnages arrivent… (' + Math.round(LOADP) + ' %)'; setTimeout(() => { if (document.getElementById(scr).classList.contains('on')) whenWorld(scr, fn); }, 1000); };
+function menuBusy() { let m = document.getElementById('menuBusy'); const on = !WORLD_READY && document.getElementById('start').style.display !== 'none'; if (!m) { m = document.createElement('div'); m.id = 'menuBusy'; document.getElementById('start').append(m); } m.style.display = on ? 'flex' : 'none'; if (on) { if (!m.firstChild || m.firstChild.nodeType !== 1) m.innerHTML = '<span>La ville se prépare en arrière-plan</span><i><b></b></i><em></em>'; m.querySelector('b').style.width = Math.round(LOADP) + '%'; m.querySelector('em').textContent = Math.round(LOADP) + ' %'; } if (!WORLD_READY) setTimeout(menuBusy, 700); }
+const whenWorld = (scr, fn) => { const p = document.querySelector('#' + scr + ' .wait'); if (WORLD_READY) { if (p) p.textContent = LATE_CHARS === 'done' ? '' : 'D’autres styles arrivent en arrière-plan…'; return fn(); } if (p) p.textContent = 'Les personnages arrivent… (' + Math.round(LOADP) + ' %)'; setTimeout(() => { if (document.getElementById(scr).classList.contains('on')) whenWorld(scr, fn); }, 1000); };
 function fillBody() {
   const grid = document.getElementById('bodyGrid'); grid.innerHTML = '';
   whenWorld('scrBody', () => {
@@ -3498,7 +3498,8 @@ function goFull() { if (!MOBILE) return; const el = document.documentElement; tr
 let PLAY_FREE;
 function playFlow(free) { goFull(); if (!CHAR && !free) { PLAY_FREE = free; DRAFT = DRAFT || { sex: 'h', colors: {} }; showScr('scrSex'); return; } goLoad(free); }
 const TIPS = ['Astuce : le téléphone (bouton jaune) contient la carte, le GPS et le taxi', 'Astuce : gare-toi dans une place ou un parking, sinon c’est la fourrière', 'Astuce : E pour entrer dans les bâtiments et parler aux guichets', 'Astuce : mange, bois et dors pour garder ta santé'];
-function goLoad(free) { showScr('scrLoad'); document.body.classList.add('loading'); document.getElementById('loadTip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)]; setTimeout(() => launch(free), WORLD_READY ? 900 : 0); }
+function tipHTML(t) { const m = /^Astuce\s*:\s*/.exec(t); const tx = m ? t.slice(m[0].length) : t; return '<em>Astuce</em><span>' + tx.charAt(0).toUpperCase() + tx.slice(1) + '</span>'; }
+function goLoad(free) { showScr('scrLoad'); document.body.classList.add('loading'); const lt = document.getElementById('loadTip'); let ti = Math.floor(Math.random() * TIPS.length); lt.innerHTML = tipHTML(TIPS[ti]); clearInterval(goLoad.iv); goLoad.iv = setInterval(() => { if (!document.body.classList.contains('loading')) return clearInterval(goLoad.iv); lt.classList.add('fade'); setTimeout(() => { ti = (ti + 1) % TIPS.length; lt.innerHTML = tipHTML(TIPS[ti]); lt.classList.remove('fade'); }, 400); }, 6000); /* a new tip every 6 s while the town loads */ setTimeout(() => launch(free), WORLD_READY ? 900 : 0); }
 function launch(free) {
   if (!WORLD_READY) { const t = document.getElementById('ldTxt'); if (t) t.textContent = '⏳ Encore un instant, la ville finit de charger… ' + Math.round(LOADP) + ' %'; LAUNCH_WAIT = free; return; }
   if (READY_ALL && !READY_ALL.done) { READY_ALL.then(() => { document.body.classList.remove('loading'); window.startGame(free); }); return; } /* still preparing: starts as soon as everything is ready */
@@ -3537,7 +3538,7 @@ function initMenuEarly() {
     if (!sbUser) { showScr('scrAcc'); document.getElementById('accStatus').textContent = 'Connecte-toi (ou crée un compte) pour jouer en ligne'; return; }
     playFlow(false); setTimeout(() => game.on && banner('🌐 En ligne : ta partie est synchronisée sur ton compte', 3000), 500);
   };
-  document.getElementById('btnQuit').onclick = () => { if (game.started) saveGame(true); try { window.close(); } catch (e) {} document.getElementById('menuWho').textContent = '💾 Partie sauvegardée — tu peux fermer cet onglet.'; };
+  document.getElementById('btnQuit').onclick = () => { if (game.started) saveGame(true); try { window.close(); } catch (e) {} document.getElementById('menuWho').textContent = 'Partie sauvegardée — tu peux fermer cet onglet.'; };
   document.getElementById('pResume').onclick = () => { document.getElementById('pause').classList.remove('on'); window.PAUSED = false; };
   document.getElementById('pSave').onclick = () => { saveGame(); banner('💾 Partie sauvegardée', 1400); };
   document.getElementById('pSet').onclick = () => { document.getElementById('pause').classList.remove('on'); setReturn = 'pause'; document.getElementById('start').style.display = 'flex'; showScr('scrSet'); };
@@ -3580,7 +3581,7 @@ async function preloadAll() { const st = (p, t) => { try { loadProgress(p, t); }
   st(88, 'Chargement des intérieurs'); IPFAST = true; await loadInteriorPack(true).catch(() => {}); ipackDone = true; say('');
   st(90, 'Chargement des objets des magasins'); await Promise.all([loadFbxSet('food').catch(() => {}), loadFbxSet('toys').catch(() => {})]); say('');
   st(91, 'Chargement du catalogue'); if (!VCAT.length) await loadVCat().catch(() => {}); await vmpPrefetchAll((d, t) => { if (d % 5 === 0 || d === t) st(91 + d / t * 0.9, 'Téléchargement des véhicules ' + d + '/' + t); }).catch(() => {}); await preloadLogoIcons().catch(() => {}); await new Promise(r => { VT_IMG = new Image(); VT_IMG.onload = VT_IMG.onerror = r; VT_IMG.src = BASE + 'vthumbs.webp?' + ASSET_V; });
-  st(92, 'Préparation de l’inventaire'); { let t0 = performance.now(); const ids = [...Object.keys(ITEMS), ...DECO_ALL().map(f => 'F:' + f[0])]; for (const id of ids) { itemThumb(id); if (performance.now() - t0 > 30) { await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); } } }
+  st(92, 'Préparation de l’inventaire'); { let t0 = performance.now(); const ids = [...Object.keys(ITEMS), ...DECO_ALL().map(f => 'F:' + f[0])]; for (const n of [...COV_FLOORS(), ...COV_WALLS()]) covThumb(n); /* coverings too: the panel opens at once */ for (const id of ids) { itemThumb(id); if (performance.now() - t0 > 30) { await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); } } }
   st(92.5, 'Préparation des intérieurs'); try { const g = new THREE.Group(), seen = new Set(); for (const [n, P] of Object.entries(proto)) { if (!/^(I_|X2_|F_|FB_|K_)/.test(n) || !P.parts) continue; for (const pt of P.parts) { if (seen.has(pt.mat)) continue; seen.add(pt.mat); const m = new THREE.Mesh(pt.geo, pt.mat); m.frustumCulled = false; g.add(m); } } g.position.set(6000, -50, 600); scene.add(g); await (renderer.compileAsync ? renderer.compileAsync(g, camera, scene) : Promise.resolve(renderer.compile(g, camera))); scene.remove(g); } catch (e) {} // every interior material compiled now: no freeze at the first door
   st(93, 'Chargement des personnages'); await loadLateChars().catch(() => {});
   st(95, 'Chargement des aéroports'); await loadLateAirport().catch(() => {});
@@ -4112,7 +4113,8 @@ function partition(axis, fixed, a, b, gaps = [], wall) {
     const mid = from + len / 2, cx = axis === 'x' ? mid : fixed, cz = axis === 'x' ? fixed : mid;
     const bw = proto[w] ? proto[w].bb.max.x - proto[w].bb.min.x : Tt, bc = proto[w] ? (proto[w].bb.max.x + proto[w].bb.min.x) / 2 : 0, sx = len / bw; // the model's real width: no overhang, no gap
     const o = makeObject(w); o.position.set(r.ox + cx, 0, r.oz + cz); o.rotation.y = axis === 'x' ? 0 : Math.PI / 2; o.scale.set(sx, 1, 1); r.group.add(o);
-    r.cols.push(axis === 'x' ? [r.ox + from, r.oz + fixed - 0.12, r.ox + from + len, r.oz + fixed + 0.12] : [r.ox + fixed - 0.12, r.oz + from, r.ox + fixed + 0.12, r.oz + from + len]);
+    const pc = axis === 'x' ? [r.ox + from, r.oz + fixed - 0.12, r.ox + from + len, r.oz + fixed + 0.12] : [r.ox + fixed - 0.12, r.oz + from, r.ox + fixed + 0.12, r.oz + from + len]; r.cols.push(pc); (r.wcols = r.wcols || []).push(pc);
+    (r.wseg = r.wseg || []).push({ x: cx, z: cz, rot: o.rotation.y, len, m: w, both: true });
   };
   for (let t = a; t < b; t++) {
     if (gaps.includes(t)) {
@@ -4240,17 +4242,17 @@ const RECIPES = [
   ['pates_bolo', { pates: 1, viande: 1, tomate: 1 }], ['smoothie', { fruits: 2, lait: 1 }], ['cafe_maison', { grains: 1, eau: 1, sucre: 1 }], ['soupe', { legumes: 2, eau: 1 }],
 ];
 const FURN = [
-  ['I_Sofa_01', 'Canapé', 220], ['I_Sofa_05', 'Canapé (couleur)', 220], ['I_Bed1_01', 'Lit simple', 180], ['I_Bed2_02', 'Lit double', 300],
+  ['I_Sofa_01', 'Canapé', 220], ['I_Sofa_05', 'Canapé (couleur)', 220], ['I_Bed1_01', 'Lit double', 300], ['I_Bed2_02', 'Lit simple', 180],
   ['I_KitchenTable_01', 'Table de cuisine', 90], ['I_KitchenChair_01', 'Chaise', 30], ['I_RoomTable_01', 'Table basse', 70], ['I_TV', 'Télévision', 250],
   ['I_Library', 'Bibliothèque', 120], ['I_Lamp_01', 'Lampadaire', 40], ['I_Lamp_05', 'Lampe', 30], 
-  ['I_Catpet_02', 'Tapis', 45], ['I_Catpet_05', 'Grand tapis', 60], ['I_Picture_02', 'Tableau', 50], ['I_PC_Table', 'Bureau', 110], ['I_PC', 'Ordinateur', 400],
+  ['I_Catpet_02', 'Tapis', 45], ['I_Catpet_05', 'Petit tapis', 30], ['I_Picture_02', 'Tableau', 50], ['I_PC_Table', 'Bureau', 110], ['I_PC', 'Ordinateur', 400],
   ['I_OfficeChair_01', 'Fauteuil de bureau', 80], ['I_Fireplace_01', 'Cheminée', 350], ['I_RoomFurniture_02', 'Commode', 130], ['I_ChristmasTree_01', 'Sapin de Noël', 60],
   ['I_Clock_03', 'Horloge', 35], ['I_Mirror_01', 'Miroir', 45], ['I_Washer_01', 'Lave-linge', 260], ['I_Bath', 'Baignoire', 300],
 ];
 // plant shop catalogue (pack models only: interior pack pots and flowers, city pack planters and potted bushes)
-const PLANTS = [['I_Flower_01', 'Plante d’intérieur n°1', 20], ['I_Flower_02', 'Plante verte', 25], ['I_Flower_03', 'Plante d’intérieur n°3', 25], ['I_Flower_04', 'Plante d’intérieur n°4', 30], ['I_Flower_05', 'Grande plante', 35], ['I_Flower_06', 'Plante d’intérieur n°6', 30], ['I_Flower_07', 'Plante d’intérieur n°7', 40], ['I_Pot_01', 'Pot de fleurs', 15], ['I_Pot_02', 'Petit pot de fleurs', 12],
-  ['PlantPot_1_A', 'Jardinière 1A', 45], ['PlantPot_1_C', 'Jardinière 1C', 45], ['PlantPot_2_A', 'Jardinière 2A', 50], ['PlantPot_2_D', 'Jardinière 2D', 50], ['PlantPot_3_B', 'Jardinière 3B', 55], ['PlantPot_3_E', 'Jardinière 3E', 55], ['PlantPot_4_A', 'Jardinière 4A', 60], ['PlantPot_4_C', 'Jardinière 4C', 60], ['PlantPot_5_B', 'Jardinière 5B', 65], ['PlantPot_5_F', 'Jardinière 5F', 65],
-  ['BushPot_1_A', 'Arbuste en pot A', 70], ['BushPot_1_B', 'Arbuste en pot B', 70], ['BushPot_1_C', 'Arbuste en pot C', 75], ['BushPot_1_D', 'Arbuste en pot D', 75], ['BushPot_1_E', 'Arbuste en pot E', 80], ['FlowerPot_5_1_A', 'Bac à fleurs', 40]];
+const PLANTS = [['I_Flower_01', 'Plante d’intérieur n°1', 20], ['I_Flower_02', 'Plante verte', 25], ['I_Flower_03', 'Plante d’intérieur n°3', 25], ['I_Flower_04', 'Plante d’intérieur n°4', 30], ['I_Flower_05', 'Grande plante', 35], ['I_Flower_06', 'Plante d’intérieur n°6', 30], ['I_Flower_07', 'Plante d’intérieur n°7', 40], ['I_Pot_01', 'Pot de fleurs (vide)', 15], ['I_Pot_02', 'Petit pot de fleurs (vide)', 12],
+  ['PlantPot_1_A', 'Jardinière 1A (vide)', 45], ['PlantPot_1_C', 'Jardinière 1C (vide)', 45], ['PlantPot_2_A', 'Jardinière 2A (vide)', 50], ['PlantPot_2_D', 'Jardinière 2D (vide)', 50], ['PlantPot_3_B', 'Jardinière 3B (vide)', 55], ['PlantPot_3_E', 'Jardinière 3E (vide)', 55], ['PlantPot_4_A', 'Jardinière 4A (vide)', 60], ['PlantPot_4_C', 'Jardinière 4C (vide)', 60], ['PlantPot_5_B', 'Jardinière 5B (vide)', 65], ['PlantPot_5_F', 'Jardinière 5F (vide)', 65],
+  ['BushPot_1_A', 'Grand bac A (vide)', 70], ['BushPot_1_B', 'Grand bac B (vide)', 70], ['BushPot_1_C', 'Grand bac C (vide)', 75], ['BushPot_1_D', 'Grand bac D (vide)', 75], ['BushPot_1_E', 'Grand bac E (vide)', 80], ['FlowerPot_5_1_A', 'Bac à fleurs', 40]];
 const DECO_ALL = () => FURN.concat(PLANTS);
 // the 5 cities: some vehicles, furniture and plants are sold only in one of them (fixed per model)
 const CITY_KEYS = ['centre', 'nord', 'ouest', 'est', 'port'], CITY_NAME = { centre: 'Ville Principale', nord: 'Ville Nord', ouest: 'Ville Ouest', est: 'Ville Est', port: 'Ville Portuaire' };
@@ -4260,7 +4262,7 @@ const soldHere = (name, x, z) => { const e = exclusiveCity(name); return !e || e
 const have = (id) => (L.inv[id] || 0) + (id === 'legumes' ? (J.inv.legumes || 0) : 0);
 function take(id, n = 1) { let a = Math.min(L.inv[id] || 0, n); L.inv[id] = (L.inv[id] || 0) - a; if (!L.inv[id]) delete L.inv[id]; n -= a; if (n > 0 && id === 'legumes') { J.inv.legumes -= n; if (!J.inv.legumes) delete J.inv.legumes; } }
 function give(id, n = 1) { L.inv[id] = (L.inv[id] || 0) + n; }
-const itemName = (id) => id.startsWith('F:') ? (DECO_ALL().find(f => f[0] === id.slice(2)) || [0, id.slice(2)])[1] : (ITEMS[id] ? ITEMS[id].n : id);
+const itemName = (id) => id.startsWith('F:') ? (DECO_ALL().find(f => f[0] === id.slice(2)) || [0, (typeof DEF_NAMES !== 'undefined' && DEF_NAMES[id.slice(2)]) || (/^P_/.test(id.slice(2)) ? 'Plante d’intérieur' : null) || id.slice(2).replace(/^I_/, '').replace(/_\d+$/, '').replace(/_/g, ' ')])[1] : (ITEMS[id] ? ITEMS[id].n : id);
 // ---- money (cash first, then bank card)
 function payMoney(n) {
   if (M.money + L.bank < n) { banner('Pas assez d’argent (' + n + ' $)', 1500); return false; }
@@ -4341,8 +4343,9 @@ function closeMenu() { UI.open = false; const m = document.getElementById('menu'
 function menu(fn) { const m = document.getElementById('menu'); m._refresh = fn; fn(); }
 addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && document.getElementById('inv')) { closeInv(); return; }
-  if (e.code === 'Escape' && !UI.open && !L.placing && !PH.open && game.on) { togglePause(); return; }
-  if (e.code === 'Escape') { if (UI.open) closeMenu(); else if (L.placing) cancelPlace(); }
+  if (e.code === 'Escape' && !UI.open && !L.placing && !L.deco && !PH.open && game.on) { togglePause(); return; }
+  if (e.code === 'Escape') { const cp = document.getElementById('covPanel'); if (UI.open) closeMenu(); else if (cp && cp.style.display !== 'none') cp.style.display = 'none'; else if (L.placing) cancelPlace(); else if (L.deco) toggleDeco(false); }
+  if (e.code === 'KeyB' && game.on && !UI.open && inside && !e.repeat) toggleDeco(!L.deco);
   if (!game.on || UI.open) return;
   if (e.code === 'KeyI') openInventory();
   if (e.code === 'KeyP') openPossessions();
@@ -4365,6 +4368,15 @@ const ITEM_MODEL = {
 const ITEM_EMOJI = { sandwich: '🥪', salade_comp: '🥗', pates_bolo: '🍝', soupe: '🍲', smoothie: '🥤' };
 const itemModel = (id) => id.startsWith('F:') ? (proto[id.slice(2)] ? id.slice(2) : null) : ((ITEM_MODEL[id] || []).find(n => proto[n]) || null);
 const THUMB = {}; let thumbRT = null, thumbScene = null, thumbCam = null;
+// covering pictures: the wall seen straight on, the floor seen from above, lit evenly (the angled item picture made the stone walls look far darker than in the room)
+const COVTH = {};
+function covThumb(m) { if (COVTH[m] !== undefined) return COVTH[m]; if (!proto[m]) return COVTH[m] = null;
+  try { ensureThumb(); const o = makeObject(m), amb = new THREE.AmbientLight(0xffffff, 1.6); thumbScene.add(o, amb); const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()), wall = /^I_Wall/.test(m), r = Math.max(sz.x, wall ? sz.y : sz.z) * 0.62;
+    if (wall) thumbCam.position.set(c.x, c.y, c.z + r / Math.tan(15 * Math.PI / 180)); else thumbCam.position.set(c.x, c.y + r / Math.tan(15 * Math.PI / 180), c.z + 0.001); thumbCam.lookAt(c); thumbCam.near = 0.05; thumbCam.far = 100; thumbCam.updateProjectionMatrix();
+    const prev = renderer.getRenderTarget(), pc = renderer.getClearColor(new THREE.Color()), pa = renderer.getClearAlpha(); renderer.setRenderTarget(thumbRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(thumbScene, thumbCam);
+    const px = new Uint8Array(128 * 128 * 4); renderer.readRenderTargetPixels(thumbRT, 0, 0, 128, 128, px); renderer.setRenderTarget(prev); renderer.setClearColor(pc, pa); thumbScene.remove(o, amb);
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d'), im = g.createImageData(128, 128); for (let y = 0; y < 128; y++) im.data.set(px.subarray((127 - y) * 512, (128 - y) * 512), y * 512); g.putImageData(im, 0, 0);
+    return COVTH[m] = cv.toDataURL(); } catch (e) { return COVTH[m] = null; } }
 function ensureThumb() { if (thumbRT) return; thumbRT = new THREE.WebGLRenderTarget(128, 128); thumbScene = new THREE.Scene(); thumbScene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 2.2)); const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(2, 3, 2); thumbScene.add(dl); thumbCam = new THREE.PerspectiveCamera(30, 1, 0.01, 100); }
 function itemThumb(id) {
   if (THUMB[id] !== undefined) return THUMB[id];
@@ -4767,56 +4779,195 @@ function openPossessions() {
 
 // ---- home interior: furniture, bed, bath, chest
 function homeRoom() { return inside && (isRes(inside.door.id) || (inside.door.type === 'hotelroom' && L.hotel && L.hotel.until > gameNow())) ? inside.room : null; }
-function roomSpot(name) { const r = inside && inside.room; return r && r.spots && r.spots[name]; }
+function roomSpot(name) { const r = inside && inside.room; if (name === 'bed' && r && inside.door && propOf(inside.door.id)) { const beds = furnOf(inside.door.id).filter(e => /^I_Bed\d/.test(e.m)); if (beds.length) { let b = null, bd = 1e9; for (const e of beds) { const d = Math.hypot(r.ox + e.x - player.pos.x, r.oz + e.z - player.pos.z); if (d < bd) { bd = d; b = e; } } return (roomSpot._v || (roomSpot._v = new THREE.Vector3())).set(r.ox + b.x, 0, r.oz + b.z); } if (propOf(inside.door.id).adopted) return null; } return r && r.spots && r.spots[name]; }
+// ================================================================ HOME DECORATION (Dec 2026)
+// deco mode (B, or "Placer chez moi"): the flat seen from above. Touch a piece of furniture to move it (furniture bought or delivered with the flat),
+// pictures / mirrors / clocks stick to the nearest wall, small things rest on the top of the piece below, what stands on a piece moves with it.
+// Coverings: floor and walls chosen per room among the interior pack models, paid, saved with the flat.
+const WALL_IT = /^I_(Picture|Mirror|Clock)/;
+const NOSURF = /Lamp|Flower|^P_|Pot_|^I_Pot|^I_TV$|Picture|Mirror|Clock|Christmas|^I_PC$|PC_Screen|^I_Bath$|Toilet|Towel|Door|Catpet|ShowerCarpet|RangeHood|OfficeChair|BushPot|PlantPot|FlowerPot/;
+const isFlat = (m) => { try { return footprint(m, 0).h < 0.06; } catch (e) { return false; } };
+const DEF_NAMES = { I_Bed1_02: 'Lit double', I_Bed1_03: 'Lit double', I_Bed2_01: 'Lit simple', I_Bed_Table_01: 'Table de chevet', I_Bed_Table_02: 'Table de chevet', I_Lamp_03: 'Lampe de chevet', I_Catpet_01: 'Tapis', I_Catpet_03: 'Tapis', I_Catpet_04: 'Tapis',
+  I_RoomFurniture_01: 'Armoire', I_RoomFurniture_03: 'Armoire', I_KitchenTable_02: 'Table de cuisine', I_KitchenTable_03: 'Table de cuisine', I_KitchenChair_02: 'Chaise', I_Sofa_03: 'Canapé', I_Sofa_07: 'Canapé', I_TV_Shelf: 'Meuble TV', I_PC_Screen: 'Écran' };
+function decoRoom() { return inside && inside.door && isRes(inside.door.id) && !L.visiting ? inside.room : null; } // own flat only (not the hotel: nothing is kept there)
+const decoProp = () => inside && propOf(inside.door.id);
+// fixed wall pieces of the room, as built (shell + partitions): what pictures stick to and what coverings dress
+function wallFaces(r) { if (r._wf && r._wfN === (r.wseg || []).length) return r._wf; const raw = [];
+  for (const s of r.wseg || []) { const P = proto[s.m]; if (!P) continue; const f = { x: Math.sin(s.rot), z: Math.cos(s.rot) };
+    for (const sg of s.both ? [1, -1] : [1]) { const n = { x: Math.round(f.x * sg), z: Math.round(f.z * sg) }, dist = sg > 0 ? P.bb.max.z : -P.bb.min.z, alongX = n.x === 0; raw.push({ n, alongX, line: +((alongX ? s.z : s.x) + (alongX ? n.z : n.x) * dist).toFixed(3), a: (alongX ? s.x : s.z) - s.len / 2, b: (alongX ? s.x : s.z) + s.len / 2, rot: s.rot }); } }
+  // pieces of the same wall side that touch each other become one face (a picture can hang across the joint, one covering per stretch of wall)
+  raw.sort((p, q) => (p.n.x - q.n.x) || (p.n.z - q.n.z) || (p.line - q.line) || (p.a - q.a)); const mg = [];
+  for (const w of raw) { const l = mg[mg.length - 1]; if (l && l.n.x === w.n.x && l.n.z === w.n.z && Math.abs(l.line - w.line) < 0.02 && w.a <= l.b + 0.03) l.b = Math.max(l.b, w.b); else mg.push(Object.assign({}, w)); }
+  r._wf = mg.map(w => { const mid = (w.a + w.b) / 2, len = w.b - w.a, lx = w.alongX ? mid : w.line, lz = w.alongX ? w.line : mid; return { s: { x: w.alongX ? mid : w.line - w.n.x * 0.07, z: w.alongX ? w.line - w.n.z * 0.07 : mid, rot: w.alongX ? 0 : Math.PI / 2, len }, n: w.n, cx: r.ox + lx, cz: r.oz + lz, len, ax: { x: w.n.z, z: -w.n.x } }; }); r._wfN = (r.wseg || []).length; return r._wf; }
+function snapWall(p, r) { // nearest wall face within 1.2 m of the pointer: the piece is put flat against it, facing the room
+  let best = null, bd = 1.2; const f0 = footprint(p.m, 0), hw = (f0.maxx - f0.minx) / 2 * (p.sc || 1);
+  for (const w of wallFaces(r)) { const dx = p.pos.x - w.cx, dz = p.pos.z - w.cz, along = dx * w.ax.x + dz * w.ax.z, off = dx * w.n.x + dz * w.n.z; if (off < -0.3 || Math.abs(along) > w.len / 2 - hw + 0.02) continue; const d = Math.abs(off); if (d < bd) { bd = d; best = { w, along }; } }
+  if (!best) return false; const { w, along } = best, back = -f0.minz * (p.sc || 1) + 0.025; /* in front of a wall covering too */
+  p.pos.set(w.cx + w.ax.x * along + w.n.x * back, 0, w.cz + w.ax.z * along + w.n.z * back); p.rot = Math.atan2(w.n.x, w.n.z); return true; }
+function entryRect(r, e, x, z, rot) { const f = footprint(e.m, rot ?? e.r), sc = e.sc || 1; x = x ?? r.ox + e.x; z = z ?? r.oz + e.z; return [x + f.minx * sc, z + f.minz * sc, x + f.maxx * sc, z + f.maxz * sc]; }
+const entryTop = (e) => (e.y || 0) + footprint(e.m, e.r).h * (e.sc || 1);
+const overl = (a, b, m = 0) => a[0] < b[2] - m && a[2] > b[0] + m && a[1] < b[3] - m && a[3] > b[1] + m;
+function carriedBy(r, base) { const R = entryRect(r, base), top = entryTop(base); return furnOf(inside.door.id).filter(e => e !== base && (e.y || 0) > 0.05 && Math.abs((e.y || 0) - top) < 0.12 && (() => { const c = entryRect(r, e); const cx = (c[0] + c[2]) / 2, cz = (c[1] + c[3]) / 2; return cx > R[0] && cx < R[2] && cz > R[1] && cz < R[3]; })()); }
+function surfaces(r, skip) { const out = [];
+  for (const s of r.surf || []) if (s.o && s.o.parent && !NOSURF.test(s.o.userData.name || '') && s.top < 1.7) out.push(s);
+  for (const e of furnOf(inside.door.id)) { if (skip.has(e) || NOSURF.test(e.m) || isFlat(e.m)) continue; const top = entryTop(e); if (top < 1.7) out.push({ rect: entryRect(r, e), top, e }); }
+  return out; }
 function startPlace(id) {
-  const r = homeRoom(); if (!r) { banner('Entre chez toi pour placer un meuble', 1500); return; }
-  const m = id.slice(2); if (!proto[m]) { banner('Meuble pas encore chargé', 1200); return; }
+  const r = decoRoom(); if (!r) { banner(inside && inside.door && inside.door.type === 'hotelroom' ? 'Pas de décoration dans une chambre d’hôtel : rien n’y est gardé' : 'Entre chez toi pour placer un meuble', 1800); return; }
+  const RS = id.startsWith('R:') ? (decoProp().reserve || [])[+id.slice(2)] : null; if (id.startsWith('R:') && !RS) return;
+  const m = RS ? RS.m : id.slice(2); if (!proto[m]) { banner('Meuble pas encore chargé', 1200); return; }
+  if (L.placing) cancelPlace(); adoptDefault(r);
   const g = makeObject(m); g.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.6; } }); scene.add(g);
   const c = new THREE.Vector3(r.ox + r.w / 2, 0, r.oz + r.d / 2); g.position.copy(c);
-  L.placing = { id, m, g, rot: 0, y: 0, pos: c.clone(), ok: true }; decoUI(true); decoCheck();
+  L.deco = true; L.placing = { id: RS ? 'F:' + m : id, m, g, rot: 0, y: WALL_IT.test(m) ? 1.5 : 0, pos: c.clone(), ok: true, carried: [], res: RS, sc: RS && RS.sc }; if (RS && RS.sc) g.scale.setScalar(RS.sc); decoUI(true); decoCheck();
 }
-// ---- deco mode: room seen from above, the furniture follows the pointer / finger (25 cm grid), green = fits, red = blocked
-const DECOM = { el: null, ray: new THREE.Raycaster(), plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), v: new THREE.Vector2(), h: new THREE.Vector3() };
+function startMove(e) { // a piece already in the flat: it is moved for real (what stands on it follows), cancel puts everything back
+  const r = decoRoom(); if (!r || !e || !e.o) return;
+  if (e.col) { const i = r.cols.indexOf(e.col); if (i >= 0) r.cols.splice(i, 1); }
+  const carried = carriedBy(r, e).map(c => ({ e: c, dx: c.x - e.x, dz: c.z - e.z, dy: (c.y || 0) - (e.y || 0), r: c.r }));
+  const mats = new Map(); e.o.traverse(o => { if (o.isMesh) { mats.set(o, o.material); o.material = [].concat(o.material).map(q => { const k = q.clone(); k.transparent = true; k.opacity = 0.75; return k; }); if (o.material.length === 1) o.material = o.material[0]; } });
+  L.placing = { id: 'F:' + e.m, m: e.m, g: e.o, rot: e.r, y: e.y || 0, sc: e.sc, pos: new THREE.Vector3(r.ox + e.x, 0, r.oz + e.z), ok: true, move: e, carried, mats, orig: { x: e.x, z: e.z, r: e.r, y: e.y || 0 } };
+  decoUI(true); decoCheck();
+}
+function decoCheck() { const p = L.placing, r = decoRoom(); if (!p || !r) return;
+  const skip = new Set([p.move, ...p.carried.map(c => c.e)].filter(Boolean)); let why = '';
+  if (WALL_IT.test(p.m)) { if (!snapWall(p, r)) why = 'Approche-le d’un mur : il s’y accroche'; const h = footprint(p.m, 0).h * (p.sc || 1); p.y = Math.max(0.3, Math.min(2.45 - h, p.y)); }
+  else {
+    const f = footprint(p.m, p.rot), sc = p.sc || 1, A = [p.pos.x + f.minx * sc, p.pos.z + f.minz * sc, p.pos.x + f.maxx * sc, p.pos.z + f.maxz * sc], cx = p.pos.x, cz = p.pos.z;
+    let sup = null; if (!isFlat(p.m)) for (const s of surfaces(r, skip)) { const R = s.rect; if (cx > R[0] && cx < R[2] && cz > R[1] && cz < R[3] && A[0] > R[0] - 0.12 && A[2] < R[2] + 0.12 && A[1] > R[1] - 0.12 && A[3] < R[3] + 0.12 && (!sup || s.top > sup.top)) sup = s; }
+    p.y = sup ? sup.top : 0; p.on = sup;
+    const B = [A[0] + 0.05, A[1] + 0.05, A[2] - 0.05, A[3] - 0.05];
+    if (B[0] < r.ox + 0.05 || B[1] < r.oz + 0.05 || B[2] > r.ox + r.w - 0.05 || B[3] > r.oz + r.d - 0.05) why = 'Hors de la pièce';
+    else if (sup) { for (const e of furnOf(inside.door.id)) if (!skip.has(e) && Math.abs((e.y || 0) - p.y) < 0.1 && overl(B, entryRect(r, e))) { why = 'Pas assez de place sur ce meuble'; break; } }
+    else if (isFlat(p.m)) { if ((r.wcols || []).some(c => overl(B, c))) why = 'Contre un mur'; }
+    else if (r.cols.some(c => overl(B, c))) why = 'Mur ou meuble (pose-le dessus s’il est assez petit)';
+    if (!why && !sup && r.exit && Math.hypot(r.exit.x - cx, r.exit.z - cz) < 1.6 && !isFlat(p.m)) why = 'Ne bloque pas la porte';
+  }
+  p.ok = !why; p.g.position.set(p.pos.x, p.y, p.pos.z); p.g.rotation.y = p.rot;
+  if (p.move) { const dr = p.rot - p.orig.r, c0 = Math.cos(dr), s0 = Math.sin(dr); for (const c of p.carried) { const x = c.dx * c0 + c.dz * s0, z = -c.dx * s0 + c.dz * c0; c.e.o.position.set(p.pos.x + x, p.y + c.dy, p.pos.z + z); c.e.o.rotation.y = c.r + dr; } }
+  p.g.traverse(o => { if (o.isMesh) for (const mm of [].concat(o.material)) mm.emissive && mm.emissive.setHex(p.ok ? 0x0a4d1c : 0x7a1010); });
+  const hn = document.getElementById('decoHint'); if (hn) hn.textContent = p.ok ? (WALL_IT.test(p.m) ? 'Accroché au mur · hauteur ' + p.y.toFixed(1) + ' m (⬆ ⬇)' : p.on ? 'Posé sur un meuble · hauteur ' + p.y.toFixed(2) + ' m' : 'Au sol') + ' · rotation ' + Math.round(((p.rot * 180 / Math.PI) % 360 + 360) % 360) + '° · ✔ Poser' : '🚫 ' + why;
+  decoButtons(); }
+function restoreMats(p) { if (!p.mats) return; for (const [o, m] of p.mats) o.material = m; p.mats = null; }
+function cancelPlace() { const p = L.placing; if (!p) return; const r = decoRoom();
+  if (p.move) { const e = p.move; restoreMats(p); if (r) { e.o.position.set(r.ox + p.orig.x, p.orig.y, r.oz + p.orig.z); e.o.rotation.y = p.orig.r; for (const c of p.carried) { c.e.o.position.set(r.ox + c.e.x, c.e.y || 0, r.oz + c.e.z); c.e.o.rotation.y = c.e.r; } if (e.col) r.cols.push(e.col); } }
+  else scene.remove(p.g);
+  L.placing = null; decoUI(L.deco); }
+function confirmPlace() {
+  const p = L.placing, r = decoRoom(); if (!p || !r) return false;
+  if (p.pos && p.g.position.distanceTo(p.pos) > 0.01 && Math.abs(p.g.position.y - p.y) < 1e-6 && !p.move) p.pos.copy(p.g.position).setY(0); /* moved from outside (tests) */
+  decoCheck(); if (!p.ok) { banner((document.getElementById('decoHint') || {}).textContent || '🚫', 1200); return false; }
+  const x = p.pos.x - r.ox, z = p.pos.z - r.oz;
+  if (p.move) { const e = p.move; restoreMats(p); e.x = x; e.z = z; e.r = p.rot; e.y = p.y; setCol(r, e);
+    for (const c of p.carried) { c.e.x = c.e.o.position.x - r.ox; c.e.z = c.e.o.position.z - r.oz; c.e.y = c.e.o.position.y; c.e.r = c.e.o.rotation.y; setCol(r, c.e); }
+    L.placing = null; decoUI(L.deco); banner('Meuble déplacé', 900); return true; }
+  scene.remove(p.g); const P = decoProp();
+  if (p.res) { const i = (P.reserve || []).indexOf(p.res); if (i < 0) { L.placing = null; decoUI(L.deco); return false; } P.reserve.splice(i, 1); } else take(p.id);
+  const e = { m: p.m, x, z, r: p.rot, y: p.y || 0, ...(p.res ? { def: 1, ...(p.res.kids ? { kids: p.res.kids } : {}), ...(p.res.sc ? { sc: p.res.sc } : {}) } : {}) }; furnOf(inside.door.id).push(e); spawnFurn(r, e); L.placing = null; decoUI(L.deco); banner('Meuble posé · touche-le en mode déco pour le déplacer', 1800); return true;
+}
+function setCol(r, e) { if (e.col) { const i = r.cols.indexOf(e.col); if (i >= 0) r.cols.splice(i, 1); } e.col = entryRect(r, e); if (!(e.y > 0.05) && !isFlat(e.m) && !WALL_IT.test(e.m)) r.cols.push(e.col); }
+function spawnFurn(r, e) { const o = makeObject(e.m); o.position.set(r.ox + e.x, e.y || 0, r.oz + e.z); o.rotation.y = e.r; if (e.sc) o.scale.setScalar(e.sc); r.group.add(o); e.o = o;
+  for (const k of e.kids || []) { if (!proto[k.m]) continue; const c = makeObject(k.m); c.position.set(k.x, k.y, k.z); c.rotation.y = k.r; c.scale.setScalar(k.s || 1); o.add(c); }
+  e.col = null; setCol(r, e); }
+function storeEntry(r, e) { // back to the inventory, with what stands on it
+  const list = [e, ...carriedBy(r, e)], F = furnOf(inside.door.id);
+  const P = decoProp(); let res = 0;
+  for (const x of list) { if (x.o) x.o.parent && x.o.parent.remove(x.o); if (x.col) { const i = r.cols.indexOf(x.col); if (i >= 0) r.cols.splice(i, 1); } const i = F.indexOf(x); if (i >= 0) F.splice(i, 1);
+    if (x.def && P) { (P.reserve = P.reserve || []).push({ m: x.m, ...(x.kids ? { kids: x.kids } : {}), ...(x.sc ? { sc: x.sc } : {}) }); res++; } else give('F:' + x.m); }
+  storeEntry.res = res; return list.length; }
+function pickFurniture() {
+  const r = decoRoom(); if (!r) return; if (L.placing) return;
+  let best = null, bd = 1.8; for (const e of furnOf(inside.door.id)) { const d = Math.hypot(r.ox + e.x - player.pos.x, r.oz + e.z - player.pos.z) + (e.y > 0.05 ? -0.05 : 0); if (d < bd) { bd = d; best = e; } } // what stands on top is taken first
+  if (!best) return; const n = storeEntry(r, best); banner((storeEntry.res ? (n > 1 ? 'Rangé avec ' + (n - 1) + ' objet(s) posé(s) dessus' : 'Rangé') + (storeEntry.res === n ? ' dans la réserve de l’appartement (mode déco → Réserve)' : ' (inventaire et réserve de l’appartement)') : (n > 1 ? 'Meuble repris avec ' + (n - 1) + ' objet(s) posé(s) dessus (inventaire)' : 'Meuble repris (inventaire) · en mode déco (B) tu peux le déplacer directement')), 2000);
+}
+// furniture delivered with a furnished flat: turned into the flat's own furniture the first time the deco mode opens (movable, storable, saved like the rest)
+function adoptDefault(r) { const p = decoProp(); if (!p || p.adopted || !r.defF) return;
+  const F = furnOf(inside.door.id), defs = r.defF.filter(o => o.parent === r.group && proto[o.userData.name]); const ds = new Set(defs);
+  r.group.updateMatrixWorld(true);
+  for (const o of defs) { const m = o.userData.name, e = { m, x: o.position.x - r.ox, z: o.position.z - r.oz, r: o.rotation.y, y: o.position.y, def: 1 }; // def: delivered with the flat, it belongs to the flat (never to the inventory: no free furniture to resell) if (Math.abs(o.scale.x - 1) > 1e-3) e.sc = o.scale.x;
+    if (o.userData.col) { const i = r.cols.indexOf(o.userData.col); if (i >= 0) r.cols.splice(i, 1); } if (o.userData.surf && r.surf) { const i = r.surf.indexOf(o.userData.surf); if (i >= 0) r.surf.splice(i, 1); }
+    e.o = o; e.col = null; F.push(e); setCol(r, e); }
+  // decorations standing on them (books on the shelves, plates on the table): they become part of the piece
+  for (const o of r.group.children.slice()) { if (ds.has(o) || !o.userData.name || o.userData.col || o.userData.cov || o.position.y < 0.05) continue; const host = F.find(e => ds.has(e.o) && (() => { const R = entryRect(r, e); return o.position.x > R[0] && o.position.x < R[2] && o.position.z > R[1] && o.position.z < R[3] && o.position.y >= (e.y || 0) + 0.05 && o.position.y < entryTop(e) + 0.05; })());
+    if (!host) continue; host.o.attach(o); (host.kids = host.kids || []).push({ m: o.userData.name, x: +o.position.x.toFixed(3), y: +o.position.y.toFixed(3), z: +o.position.z.toFixed(3), r: +o.rotation.y.toFixed(3), s: +o.scale.x.toFixed(3) }); }
+  p.adopted = true; r.defF = null; }
+// ---- coverings: per room, floor + walls, models of the interior pack only
+const FLAT2_ROOMS = [{ k: 'ch1', n: 'Chambre', x0: 0, z0: 0, x1: 5, z1: 6.25 }, { k: 'ch2', n: 'Chambre 2', x0: 0, z0: 6.25, x1: 5, z1: 12.5 }, { k: 'sej', n: 'Cuisine et séjour', x0: 5, z0: 0, x1: 12.5, z1: 12.5 }, { k: 'sdb', n: 'Salle de bain', x0: 12.5, z0: 0, x1: 17.5, z1: 5 }, { k: 'bur', n: 'Bureau / chambre 3', x0: 12.5, z0: 5, x1: 17.5, z1: 12.5 }];
+const COV_FLOORS = () => Array.from({ length: 28 }, (_, i) => 'I_Floor_' + String(i + 1).padStart(2, '0')).filter(n => proto[n]);
+const COV_WALLS = () => Array.from({ length: 9 }, (_, i) => 'I_Wall_' + String(i + 1).padStart(2, '0')).filter(n => proto[n]); // I_Wall_10-13 have a window: not a covering
+const COV_RATE = { f: 6, w: 4 }; // $ per m² of floor / of wall
+function roomFaces(r, R) { return wallFaces(r).filter(w => { const lx = w.s.x, lz = w.s.z, alongX = Math.abs(Math.sin(w.s.rot)) < 0.5; // wall running along x (faces ±z)
+  const c = alongX ? lz : lx, lo = alongX ? R.x0 : R.z0, hi = alongX ? R.x1 : R.z1, pos = alongX ? lx : lz, edgeA = alongX ? R.z0 : R.x0, edgeB = alongX ? R.z1 : R.x1;
+  if (Math.min(hi, pos + w.len / 2) - Math.max(lo, pos - w.len / 2) < 0.05) return false; const mid = alongX ? (R.z0 + R.z1) / 2 : (R.x0 + R.x1) / 2, toward = alongX ? w.n.z : w.n.x;
+  return (Math.abs(c - edgeA) < 0.3 || Math.abs(c - edgeB) < 0.3) && Math.sign(mid - c) === Math.sign(toward); }).map(w => { const alongX = Math.abs(Math.sin(w.s.rot)) < 0.5, pos = alongX ? w.s.x : w.s.z, lo = alongX ? R.x0 : R.z0, hi = alongX ? R.x1 : R.z1;
+    const a = Math.max(lo, pos - w.len / 2), b = Math.min(hi, pos + w.len / 2); if (b - a < 0.05) return null; const sh = (a + b) / 2 - pos, k = (alongX ? w.ax.x : w.ax.z) || 1; // the part of the wall that belongs to this room only
+    return Object.assign({}, w, { len: b - a, cx: w.cx + w.ax.x * sh * k, cz: w.cz + w.ax.z * sh * k }); }).filter(Boolean); }
+function covPrice(r, R, kind) { if (kind === 'f') return Math.ceil((R.x1 - R.x0) * (R.z1 - R.z0) * COV_RATE.f / 5) * 5; const len = roomFaces(r, R).reduce((a, w) => a + w.len, 0); return Math.ceil(len * 2.5 * COV_RATE.w / 5) * 5; }
+function applyCov(r, R, kind, model) {
+  for (const o of r.group.children.slice()) if (o.userData.cov === R.k + kind) r.group.remove(o);
+  if (!model || !proto[model]) return; const P = proto[model], s = P.bb.getSize(new THREE.Vector3());
+  if (kind === 'f') { const W = R.x1 - R.x0, D = R.z1 - R.z0, nx = Math.max(1, Math.round(W / s.x)), nz = Math.max(1, Math.round(D / s.z)), tx = W / nx, tz = D / nz;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const o = makeObject(model); o.scale.set(tx / s.x, 1, tz / s.z); o.position.set(r.ox + R.x0 + tx * (i + 0.5), 0.004 - P.bb.max.y, r.oz + R.z0 + tz * (j + 0.5)); o.userData.cov = R.k + kind; o.traverse(q => { if (q.isMesh) { q.castShadow = false; q.receiveShadow = true; } }); r.group.add(o); } return; }
+  for (const w of roomFaces(r, R)) { const o = makeObject(model), bw = s.x || 2.5, th = 0.12; o.scale.set(w.len / bw, 1, th); o.rotation.y = Math.atan2(w.n.x, w.n.z);
+    const d = 0.004 - P.bb.min.z * th; o.position.set(w.cx + w.n.x * d, 0, w.cz + w.n.z * d); o.userData.cov = R.k + kind; o.traverse(q => { if (q.isMesh) q.castShadow = false; }); r.group.add(o); } }
+function applyAllCov(r, door) { const p = propOf(door.id); if (!p || !p.cov || !r.flat2) return; for (const R of FLAT2_ROOMS) { const c = p.cov[R.k]; if (!c) continue; if (c.f) applyCov(r, R, 'f', c.f); if (c.w) applyCov(r, R, 'w', c.w); } }
+function covPanel(roomK, kind) { const r = decoRoom(), p = decoProp(); if (!r || !p) return; let el = document.getElementById('covPanel');
+  if (!el) { el = document.createElement('div'); el.id = 'covPanel'; document.body.appendChild(el); el.addEventListener('pointerdown', e => e.stopPropagation()); el.addEventListener('wheel', e => e.stopPropagation(), { passive: true }); }
+  if (!r.flat2) { el.style.display = 'none'; banner('Revêtements : seulement dans les appartements', 1500); return; }
+  const cov = p.cov = p.cov || {}; el.style.display = 'flex';
+  if (!roomK) { el.innerHTML = '<div class="ch"><b>Revêtements</b><span>Choisis une pièce</span><button data-x>Fermer</button></div><div class="cr">' + FLAT2_ROOMS.map(R => '<button data-r="' + R.k + '"><b>' + R.n + '</b><small>Sol ' + covPrice(r, R, 'f') + ' $ · Murs ' + covPrice(r, R, 'w') + ' $' + (cov[R.k] ? ' · personnalisée' : '') + '</small></button>').join('') + '</div>'; }
+  else { const R = FLAT2_ROOMS.find(q => q.k === roomK), list = kind === 'w' ? COV_WALLS() : COV_FLOORS(), cur = (cov[roomK] || {})[kind], pr = covPrice(r, R, kind);
+    el.innerHTML = '<div class="ch"><button data-b>◀</button><b>' + R.n + '</b><span class="tabs"><button data-k="f" class="' + (kind === 'f' ? 'on' : '') + '">Sol</button><button data-k="w" class="' + (kind === 'w' ? 'on' : '') + '">Murs</button></span><button data-x>Fermer</button></div>'
+      + '<div class="cg">' + (cur ? '<button data-m="" class="orig"><b>D’origine</b><small>gratuit</small></button>' : '') + list.map((m, i) => '<button data-m="' + m + '" class="' + (cur === m ? 'cur' : '') + '"><img src="' + (covThumb(m) || '') + '" alt=""><small>' + (kind === 'w' ? 'Mur ' : 'Sol ') + (i + 1) + (cur === m ? ' · posé' : ' · ' + pr + ' $') + '</small></button>').join('') + '</div>'; }
+  el.onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; ev.stopPropagation();
+    if (b.hasAttribute('data-x')) { el.style.display = 'none'; return; } if (b.hasAttribute('data-b')) return covPanel(); if (b.dataset.r) return covPanel(b.dataset.r, 'f'); if (b.dataset.k) return covPanel(roomK, b.dataset.k);
+    if (b.dataset.m !== undefined) { const m = b.dataset.m, R = FLAT2_ROOMS.find(q => q.k === roomK); if (m && (cov[roomK] || {})[kind] === m) return; if (m && !payMoney(covPrice(r, R, kind))) return;
+      cov[roomK] = cov[roomK] || {}; if (m) cov[roomK][kind] = m; else delete cov[roomK][kind]; if (!Object.keys(cov[roomK]).length) delete cov[roomK]; applyCov(r, R, kind, m || null); banner(m ? (kind === 'w' ? 'Murs' : 'Sol') + ' posé : ' + R.n : 'Revêtement d’origine', 1200); covPanel(roomK, kind); } }; }
+// the flat's reserve: delivered furniture put away (it stays with the flat)
+function resPanel() { const p = decoProp(); if (!p) return; const R = p.reserve || []; let el = document.getElementById('covPanel');
+  if (!el) { covPanel(); el = document.getElementById('covPanel'); } if (!el) return; el.style.display = 'flex';
+  el.innerHTML = '<div class="ch"><b>Réserve de l’appartement</b><span>Meubles livrés avec l’appartement, rangés</span><button data-x>Fermer</button></div><div class="cg">' + (R.length ? R.map((q, i) => '<button data-i="' + i + '"><img src="' + (itemThumb('F:' + q.m) || '') + '" alt=""><small>' + itemName('F:' + q.m) + '</small></button>').join('') : '<small style="padding:12px">Vide</small>') + '</div>';
+  el.onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; ev.stopPropagation(); if (b.hasAttribute('data-x')) { el.style.display = 'none'; return; } if (b.dataset.i !== undefined) { el.style.display = 'none'; startPlace('R:' + b.dataset.i); } }; }
+// ---- deco mode UI (bar + camera)
+const DECOM = { el: null, ray: new THREE.Raycaster(), plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), v: new THREE.Vector2(), h: new THREE.Vector3(), zoom: 1, focus: null };
+function toggleDeco(on) { const r = decoRoom(); if (on && !r) { banner(inside && inside.door && inside.door.type === 'hotelroom' ? 'Pas de décoration dans une chambre d’hôtel' : 'Le mode déco s’ouvre chez toi', 1500); return; }
+  if (on) { adoptDefault(r); L.deco = true; DECOM.zoom = 1; DECOM.focus = null; } else { if (L.placing) cancelPlace(); L.deco = false; const c = document.getElementById('covPanel'); if (c) c.style.display = 'none'; } decoUI(!!L.deco); }
+function decoButtons() { if (!DECOM.el) return; const p = L.placing, wall = p && WALL_IT.test(p.m); { const rb = DECOM.el.querySelector('[data-a=res]'), n = ((decoProp() || {}).reserve || []).length; if (rb) rb.textContent = 'Réserve (' + n + ')'; }
+  DECOM.el.querySelectorAll('[data-a]').forEach(b => { const a = b.dataset.a, place = ['rl', 'rr', 'r90', 'ok', 'no'].includes(a); b.style.display = (place && p && !(wall && /^r/.test(a))) || (a === 'up' || a === 'dn') && wall || a === 'st' && p && p.move || (a === 'cov' || a === 'end') && !p || a === 'res' && !p && ((decoProp() || {}).reserve || []).length || a === 'zi' || a === 'zo' ? '' : 'none'; }); }
 function decoUI(on) {
-  if (!DECOM.el) { const d = document.createElement('div'); d.id = 'decoBar'; d.innerHTML = '<div class="dt">🛋️ Mode déco <span id="decoName"></span></div><div class="db"><button data-a="rl">⟲ 15°</button><button data-a="rr">⟳ 15°</button><button data-a="r90">↻ 90°</button><button data-a="dn">⬇ Bas</button><button data-a="up">⬆ Haut</button><button data-a="ok" class="ok">✔ Poser</button><button data-a="no" class="no">✖ Annuler</button></div><div class="dh" id="decoHint">Glisse le doigt / la souris pour déplacer · molette ou R pour tourner · PageHaut/PageBas pour la hauteur</div>';
+  if (!DECOM.el) { const d = document.createElement('div'); d.id = 'decoBar'; d.innerHTML = '<div class="dt">Mode déco <span id="decoName"></span></div><div class="db"><button data-a="rl">⟲ 15°</button><button data-a="rr">⟳ 15°</button><button data-a="r90">↻ 90°</button><button data-a="dn">⬇ Bas</button><button data-a="up">⬆ Haut</button><button data-a="st">Ranger</button><button data-a="ok" class="ok">✔ Poser</button><button data-a="no" class="no">✖ Annuler</button><button data-a="cov" class="cov">Revêtements</button><button data-a="res">Réserve</button><button data-a="zo">－</button><button data-a="zi">＋</button><button data-a="end" class="no">Terminer</button></div><div class="dh" id="decoHint"></div>';
     document.body.appendChild(d); DECOM.el = d;
     d.addEventListener('pointerdown', e => e.stopPropagation()); d.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
-    d.querySelectorAll('button').forEach(b => b.onclick = (e) => { e.stopPropagation(); const p = L.placing; if (!p) return; const a = b.dataset.a;
+    d.querySelectorAll('button').forEach(b => b.onclick = (e) => { e.stopPropagation(); const p = L.placing, a = b.dataset.a;
+      if (a === 'zi') { DECOM.zoom = Math.max(0.35, DECOM.zoom * 0.75); return; } if (a === 'zo') { DECOM.zoom = Math.min(1, DECOM.zoom / 0.75); return; }
+      if (a === 'cov') { covPanel(); return; } if (a === 'res') { resPanel(); return; } if (a === 'end') { toggleDeco(false); return; }
+      if (!p) return;
       if (a === 'rl') p.rot -= Math.PI / 12; if (a === 'rr') p.rot += Math.PI / 12; if (a === 'r90') p.rot = Math.round((p.rot + Math.PI / 2) / (Math.PI / 2)) * (Math.PI / 2);
-      if (a === 'up') p.y = Math.min(2.4, p.y + 0.1); if (a === 'dn') p.y = Math.max(0, p.y - 0.1); if (a === 'ok') { confirmPlace(); return; } if (a === 'no') { cancelPlace(); return; } decoCheck(); });
-    const st = document.createElement('style'); st.textContent = '#decoBar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:70;background:rgba(17,24,39,.92);backdrop-filter:blur(8px);color:#fff;border-radius:16px;padding:10px 12px;font:600 13px system-ui;box-shadow:0 10px 30px rgba(0,0,0,.35);display:none;max-width:96vw}#decoBar .dt{margin-bottom:8px}#decoBar .db{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}#decoBar button{border:0;border-radius:10px;padding:9px 12px;background:#374151;color:#fff;font:700 13px system-ui;cursor:pointer}#decoBar button.ok{background:#16a34a}#decoBar button.no{background:#b91c1c}#decoBar .dh{margin-top:7px;font-weight:400;font-size:11px;opacity:.75;text-align:center}body.deco #touchUI #tE,body.deco #touchUI #tRun,body.deco #touchUI #tJump,body.deco #touchUI #tInv,body.deco #touchUI #tR,body.deco #touchUI #tX{display:none!important}'; document.head.appendChild(st);
-    const move = (x, y) => { const p = L.placing; if (!p) return; DECOM.v.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); DECOM.ray.setFromCamera(DECOM.v, camera); DECOM.plane.constant = 0; if (DECOM.ray.ray.intersectPlane(DECOM.plane, DECOM.h)) { p.pos.set(Math.round(DECOM.h.x * 4) / 4, 0, Math.round(DECOM.h.z * 4) / 4); decoCheck(); } };
+      if (a === 'up') p.y = Math.min(2.4, p.y + 0.1); if (a === 'dn') p.y = Math.max(0, p.y - 0.1);
+      if (a === 'ok') { confirmPlace(); return; } if (a === 'no') { cancelPlace(); return; }
+      if (a === 'st' && p.move) { const r = decoRoom(); const e = p.move; restoreMats(p); L.placing = null; const n = storeEntry(r, e); decoUI(L.deco); banner((n > 1 ? 'Rangé avec ' + (n - 1) + ' objet(s) posé(s) dessus' : 'Rangé') + (storeEntry.res === n ? ' dans la réserve de l’appartement' : storeEntry.res ? ' (inventaire et réserve de l’appartement)' : ' dans l’inventaire'), 1500); return; }
+      decoCheck(); });
+    const st = document.createElement('style'); st.textContent = '#decoBar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:70;background:rgba(15,23,42,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);color:#fff;border-radius:18px;padding:10px 12px;font:600 13px system-ui;box-shadow:0 12px 34px rgba(0,0,0,.4);display:none;max-width:96vw}#decoBar .dt{margin-bottom:8px;font-weight:800}#decoBar .dt span{font-weight:600;color:#cbd5e1}#decoBar .db{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}#decoBar button{border:0;border-radius:11px;padding:9px 12px;background:#334155;color:#fff;font:700 13px system-ui;cursor:pointer}#decoBar button.ok{background:#16a34a}#decoBar button.no{background:#b91c1c}#decoBar button.cov{background:linear-gradient(180deg,#ffe082,#ffc107);color:#1d2740}#decoBar .dh{margin-top:7px;font-weight:500;font-size:11.5px;opacity:.8;text-align:center}'
+      + 'body.deco #touchUI #tE,body.deco #touchUI #tRun,body.deco #touchUI #tJump,body.deco #touchUI #tInv,body.deco #touchUI #tR,body.deco #touchUI #tX,body.deco #touchUI #tDeco,body.deco #prompt,body.deco #help,body.deco #mission{display:none!important}'
+      + '#covPanel{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:71;width:min(760px,96vw);max-height:calc(100vh - 170px);display:none;flex-direction:column;background:rgba(15,23,42,.95);border:1px solid rgba(255,255,255,.14);border-radius:18px;box-shadow:0 18px 50px rgba(0,0,0,.5);color:#fff;font:600 13px system-ui;overflow:hidden}'
+      + '#covPanel .ch{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.1)}#covPanel .ch b{font-size:15px}#covPanel .ch span{flex:1;color:#94a3b8}#covPanel .ch .tabs{display:flex;gap:6px}#covPanel button{border:0;border-radius:10px;padding:7px 12px;background:#334155;color:#fff;font:700 12.5px system-ui;cursor:pointer}#covPanel .tabs button.on{background:#ffc107;color:#1d2740}'
+      + '#covPanel .cr{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;padding:12px;overflow:auto}#covPanel .cr button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px;text-align:left;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12)}#covPanel .cr small{color:#cbd5e1;font-weight:600}'
+      + '#covPanel .cg{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;padding:12px;overflow:auto}#covPanel .cg button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;background:rgba(255,255,255,.06);border:2px solid transparent}#covPanel .cg button.cur{border-color:#ffc107}#covPanel .cg img{width:84px;height:84px;border-radius:8px;background:#475569}#covPanel .cg small{font-size:11px;color:#e2e8f0}#covPanel .cg .orig{justify-content:center;min-height:110px}';
+    document.head.appendChild(st);
+    const move = (x, y) => { const p = L.placing; if (!p) return; DECOM.v.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); DECOM.ray.setFromCamera(DECOM.v, camera); DECOM.plane.constant = 0; if (DECOM.ray.ray.intersectPlane(DECOM.plane, DECOM.h)) { p.pos.set(Math.round(DECOM.h.x * 4) / 4, 0, Math.round(DECOM.h.z * 4) / 4); DECOM.focus = p.pos.clone(); decoCheck(); } };
+    const pick = (x, y) => { const r = decoRoom(); if (!r) return; DECOM.v.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); DECOM.ray.setFromCamera(DECOM.v, camera); const F = furnOf(inside.door.id), objs = F.map(e => e.o).filter(Boolean);
+      const hit = DECOM.ray.intersectObjects(objs, true)[0]; if (!hit) return; let o = hit.object; while (o && !objs.includes(o)) o = o.parent; const e = F.find(q => q.o === o); if (e) { DECOM.focus = new THREE.Vector3(r.ox + e.x, 0, r.oz + e.z); startMove(e); } };
     addEventListener('pointermove', e => { if (L.placing && (e.pointerType === 'mouse' || e.buttons)) move(e.clientX, e.clientY); });
-    addEventListener('pointerdown', e => { if (L.placing && !e.target.closest('#decoBar')) move(e.clientX, e.clientY); });
-    addEventListener('wheel', e => { if (!L.placing) return; e.preventDefault(); L.placing.rot += (e.deltaY > 0 ? 1 : -1) * Math.PI / 12; decoCheck(); }, { passive: false });
+    addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('#decoBar,#covPanel,#menu,#inv,#phone')) return; if (L.placing) move(e.clientX, e.clientY); else if (L.deco) pick(e.clientX, e.clientY); });
+    addEventListener('wheel', e => { if (!L.deco) return; e.preventDefault(); if (L.placing && !WALL_IT.test(L.placing.m)) { L.placing.rot += (e.deltaY > 0 ? 1 : -1) * Math.PI / 12; decoCheck(); } else DECOM.zoom = Math.max(0.35, Math.min(1, DECOM.zoom * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
   }
   DECOM.el.style.display = on ? 'block' : 'none'; document.body.classList.toggle('deco', on);
-  if (on) document.getElementById('decoName').textContent = '· ' + itemName(L.placing.id);
+  if (on) { document.getElementById('decoName').textContent = L.placing ? '· ' + itemName(L.placing.id) : ''; const hn = document.getElementById('decoHint'); if (hn && !L.placing) hn.textContent = 'Touche un meuble pour le déplacer · nouveaux meubles : inventaire → Placer chez moi · ＋ / － : zoom'; decoButtons(); }
 }
-function decoCheck() { const p = L.placing, r = homeRoom(); if (!p || !r) return; const x = p.pos.x - r.ox, z = p.pos.z - r.oz;
-  const f = footprint(p.m, p.rot), ax0 = p.pos.x + f.minx + 0.05, ax1 = p.pos.x + f.maxx - 0.05, az0 = p.pos.z + f.minz + 0.05, az1 = p.pos.z + f.maxz - 0.05;
-  let why = ''; if (ax0 < r.ox + 0.05 || az0 < r.oz + 0.05 || ax1 > r.ox + r.w - 0.05 || az1 > r.oz + r.d - 0.05) why = 'Hors de la pièce';
-  else if (p.y < 0.05 && r.cols.some(c => ax0 < c[2] && ax1 > c[0] && az0 < c[3] && az1 > c[1])) why = 'Mur ou meuble (monte-le avec ⬆ pour le poser dessus)';
-  else if (r.exit && Math.hypot(r.exit.x - p.pos.x, r.exit.z - p.pos.z) < 1.6) why = 'Ne bloque pas la porte';
-  p.ok = !why; p.g.position.set(p.pos.x, p.y, p.pos.z); p.g.rotation.y = p.rot;
-  p.g.traverse(o => { if (o.isMesh) { o.material.emissive && o.material.emissive.setHex(p.ok ? 0x0a4d1c : 0x7a1010); } });
-  const h = document.getElementById('decoHint'); if (h) h.textContent = p.ok ? 'Rotation ' + Math.round(((p.rot * 180 / Math.PI) % 360 + 360) % 360) + '° · hauteur ' + p.y.toFixed(1) + ' m · ✔ Poser' : '🚫 ' + why; }
-function cancelPlace() { if (!L.placing) return; scene.remove(L.placing.g); L.placing = null; decoUI(false); }
-function confirmPlace() {
-  const p = L.placing, r = homeRoom(); if (!p || !r) return;
-  if (p.pos && p.g.position.distanceTo(p.pos) > 0.01 && Math.abs(p.g.position.y - p.y) < 1e-6) p.pos.copy(p.g.position).setY(0); /* moved from outside (tests) */ decoCheck(); if (!p.ok) { banner('🚫 ' + (document.getElementById('decoHint') || {}).textContent, 1200); return false; }
-  const x = p.pos.x - r.ox, z = p.pos.z - r.oz;
-  // no overlap with walls, partitions or other furniture
-  const f = footprint(p.m, p.rot), ax0 = r.ox + x + f.minx + 0.05, ax1 = r.ox + x + f.maxx - 0.05, az0 = r.oz + z + f.minz + 0.05, az1 = r.oz + z + f.maxz - 0.05;
-  scene.remove(p.g); take(p.id);
-  const e = { m: p.m, x, z, r: p.rot, y: p.y || 0 }; furnOf(inside.door.id).push(e); spawnFurn(r, e); L.placing = null; decoUI(false); banner('Meuble posé · ✋ près d’un meuble pour le reprendre', 1800); return true;
-}
-function spawnFurn(r, e) { const o = makeObject(e.m); o.position.set(r.ox + e.x, e.y || 0, r.oz + e.z); o.rotation.y = e.r; r.group.add(o); e.o = o; const f = footprint(e.m, e.r); e.col = [r.ox + e.x + f.minx, r.oz + e.z + f.minz, r.ox + e.x + f.maxx, r.oz + e.z + f.maxz]; if (!(e.y > 0.05)) r.cols.push(e.col); }
-function pickFurniture() {
-  const r = homeRoom(); if (!r) return;
-  let best = null, bd = 1.8; for (const e of furnOf(inside.door.id)) { const d = Math.hypot(r.ox + e.x - player.pos.x, r.oz + e.z - player.pos.z); if (d < bd) { bd = d; best = e; } }
-  if (!best) return; r.group.remove(best.o); if (best.col) { const i = r.cols.indexOf(best.col); if (i >= 0) r.cols.splice(i, 1); } furnOf(inside.door.id).splice(furnOf(inside.door.id).indexOf(best), 1); give('F:' + best.m); banner('Meuble repris (inventaire) : déplace-le en le replaçant', 1600);
-}
+function decoCamera(dt) { const r = inside.room, cx0 = r.ox + r.w / 2, cz0 = r.oz + r.d / 2, z = DECOM.zoom, f = L.placing ? L.placing.pos : DECOM.focus;
+  const cx = f ? cx0 + (f.x - cx0) * (1 - z) : cx0, cz = f ? cz0 + (f.z - cz0) * (1 - z) : cz0, h = (Math.max(r.w, r.d) * 0.95 + 3) * z + 2 * (1 - z);
+  camera.position.lerp(_ct.set(cx, h, cz + r.d * 0.35 * z + 0.6 * (1 - z)), Math.min(1, dt * 6)); camera.lookAt(cx, 0, cz); controls.target.set(cx, 0, cz); }
+
 function onRoomBuilt(room, door) {
   addCounterRing(room); try { renderer.compile(room.group || scene, camera); } catch (e) {}
   if (door.type === 'service' || door.type === 'epicerie' || door.type === 'jouets' || door.type === 'lobby') { roomActor(hallPoints(4, room), room); if (chance(0.6)) roomActor(hallPoints(4, room), room); }
@@ -4824,7 +4975,7 @@ function onRoomBuilt(room, door) {
   else if (door.type === 'appart') room.spots = { bed: new THREE.Vector3(room.ox + 2.0, 0, room.oz + 1.6), bath: new THREE.Vector3(room.ox + 11.0, 0, room.oz + 6.8), kitchen: new THREE.Vector3(room.ox + 9.0, 0, room.oz + 1.4), chest: new THREE.Vector3(room.ox + 5.6, 0, room.oz + 0.6) };
   if (door.type === 'appart' && proto.K_Containers_Crate_Large) { /* chest */ }
   if (door.type === 'appart') { const c = proto['K_Containers_Box_Large'] ? makeObject('K_Containers_Box_Large') : null; if (c) { c.position.copy(room.spots.chest); room.group.add(c); } }
-  if (propOf(door.id)) for (const e of furnOf(door.id)) spawnFurn(room, e);
+  if (propOf(door.id)) { for (const e of furnOf(door.id)) spawnFurn(room, e); applyAllCov(room, door); }
 }
 const chest = {};
 function openChest() {
@@ -4985,7 +5136,7 @@ function updateNeedsHud() {
 }
 function lifePrompt() {
   { const tp = taxiPrompt(); if (tp) return tp; }
-  if (L.placing) return '';
+  if (L.placing || L.deco) return '';
   if (L.sitting) return 'Assis (repos) · E : se lever';
   if (player.inCar && gatePrompt()) return gatePrompt();
   if (inside && inside.door.type === 'lobby' && lobbyPrompt()) return lobbyPrompt();
@@ -5009,8 +5160,8 @@ function lifePrompt() {
     if (near(roomSpot('chest')) && home) return 'E : ouvrir le coffre';
     if (near(roomSpot('kitchen'), 2.4)) return 'E : cuisiner (recettes)';
     if (inside.room.shelves) for (const s of inside.room.shelves) if (near(s, 1.6)) return 'E : prendre un produit sur l’étagère';
-    if (home) for (const e of furnOf(inside.door.id)) if (Math.hypot(inside.room.ox + e.x - player.pos.x, inside.room.oz + e.z - player.pos.z) < 1.8) return 'X : reprendre ce meuble';
-    return '';
+    if (home) for (const e of furnOf(inside.door.id)) if (Math.hypot(inside.room.ox + e.x - player.pos.x, inside.room.oz + e.z - player.pos.z) < 1.8) return 'X : reprendre ce meuble · B : mode déco';
+    return decoRoom() ? 'B : mode déco (meubles, sol, murs)' : '';
   }
   const d = nearDoor(); if (d && d.service) return 'E : ' + SERVICES[d.service].label;
   if (d && d.type === 'appart' && L.props.some(p => doors[p.uid] && doors[p.uid].of === d)) return 'E : entrer dans mon immeuble';
@@ -5025,7 +5176,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) {
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0 })) })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush(!!quiet === false);
 }
 // where the player is, saved every 15 s and when the tab is hidden: after a disconnection or a crash he comes back there (inside the same room when possible)
@@ -5042,7 +5193,7 @@ function loadGame() {
   try {
     const s = JSON.parse(localStorage.getItem('cartooncity_save') || 'null'); if (!s) return;
     M.money = s.money; L.bank = s.bank; L.inv = s.inv || {}; Object.assign(L.needs, s.needs || {}); L.sick = !!s.sick; L.props = [];
-    for (const q of s.props || []) { const b = doors[q.b]; if (!b) continue; const u = unitsOf(b)[q.k]; if (!u) continue; u.npc = false; u.furnished = q.furnished; L.props.push({ uid: u.id, own: q.own, mode: q.mode, furnished: q.furnished, due: q.due || RENT_PERIOD, tenant: q.tenant || 0, furn: q.furn || [] }); }
+    for (const q of s.props || []) { const b = doors[q.b]; if (!b) continue; const u = unitsOf(b)[q.k]; if (!u) continue; u.npc = false; u.furnished = q.furnished; L.props.push({ uid: u.id, own: q.own, mode: q.mode, furnished: q.furnished, due: q.due || RENT_PERIOD, tenant: q.tenant || 0, furn: q.furn || [], adopted: !!q.adopted, cov: q.cov || undefined, reserve: q.reserve || undefined }); }
     if (!s.props && s.home != null && doors[s.home]) { setHome(doors[s.home], !!s.homeRent); const p = L.props[0]; if (p) p.furn = s.furn || []; }
     syncHome(); L.furn = []; L.fines = s.fines || 0; L.permis = !!s.permis; Object.assign(L, s.x2 || {}); const savedCars = (s.x2 && s.x2.cars) || []; delete L.cars; (async () => { if (!VCAT.length) await loadVCat(); for (const q of savedCars) { const v = VCAT.find(v => v.n === q.n); if (v) { const c = await buyVeh(null, v, { x: q.x, z: q.z, r: q.r }); c.fuel = q.fuel; c.hp = q.hp; if (q.plate) c.plate = q.plate; if (q.tire != null) { c.tire = q.tire; c.tg = q.tg; c.mot = q.mot; c.km = q.km || 0; c.electric = q.mot === 'elec' || c.electric; } c.trunk = q.trunk || {}; } } })(); Object.assign(chest, s.chest || {}); J.job = s.job || null; J.inv = s.jinv || {};
     if (L.props.some(p => p.furn.length)) loadInteriorPack();
@@ -5149,7 +5300,7 @@ function iput(name, x, z, rot = 0, y = 0, col = true, sc = 1) {
   curRoom.group.add(o);
   if (col) {
     const f = footprint(name, rot);
-    if ((f.maxx - f.minx) > 0.25 || (f.maxz - f.minz) > 0.25) curRoom.cols.push([curRoom.ox + x + f.minx * sc, curRoom.oz + z + f.minz * sc, curRoom.ox + x + f.maxx * sc, curRoom.oz + z + f.maxz * sc]);
+    if ((f.maxx - f.minx) > 0.25 || (f.maxz - f.minz) > 0.25) { const c = [curRoom.ox + x + f.minx * sc, curRoom.oz + z + f.minz * sc, curRoom.ox + x + f.maxx * sc, curRoom.oz + z + f.maxz * sc]; curRoom.cols.push(c); o.userData.col = c; const sf = { rect: c, top: y + f.h * sc, o }; (curRoom.surf = curRoom.surf || []).push(sf); o.userData.surf = sf; }
   }
   return o;
 }
@@ -5172,7 +5323,8 @@ function shell(W, D, floor, wall, doorI) {
   r.walls = { N: new THREE.Group(), S: new THREE.Group(), W: new THREE.Group(), E: new THREE.Group() };
   for (const k in r.walls) r.group.add(r.walls[k]);
   for (let i = 0; i < W; i++) for (let j = 0; j < D; j++) iput(floor, i * T + T / 2, j * T + T / 2, 0, -topOf(floor), false);
-  const wallAt = (side, cx, cz, rot) => { const o = makeObject(wall); o.position.set(r.ox + cx, 0, r.oz + cz); o.rotation.y = rot; r.walls[side].add(o); };
+  r.wseg = r.wseg || []; r.wcols = r.wcols || [];
+  const wallAt = (side, cx, cz, rot) => { const o = makeObject(wall); o.position.set(r.ox + cx, 0, r.oz + cz); o.rotation.y = rot; r.walls[side].add(o); r.wseg.push({ x: cx, z: cz, rot, len: T, m: wall }); };
   for (let i = 0; i < W; i++) {
     wallAt('N', i * T + T / 2, 0, 0);
     if (i !== doorI) wallAt('S', i * T + T / 2, r.d, Math.PI);
@@ -5180,11 +5332,11 @@ function shell(W, D, floor, wall, doorI) {
   for (let j = 0; j < D; j++) { wallAt('W', 0, j * T + T / 2, Math.PI / 2); wallAt('E', r.w, j * T + T / 2, -Math.PI / 2); }
   // wall colliders (south wall leaves the door gap)
   const t = 0.2;
-  r.cols.push([r.ox - t, r.oz - t, r.ox + r.w + t, r.oz + t], [r.ox - t, r.oz, r.ox + t, r.oz + r.d], [r.ox + r.w - t, r.oz, r.ox + r.w + t, r.oz + r.d]);
+  { const W3 = [[r.ox - t, r.oz - t, r.ox + r.w + t, r.oz + t], [r.ox - t, r.oz, r.ox + t, r.oz + r.d], [r.ox + r.w - t, r.oz, r.ox + r.w + t, r.oz + r.d]]; r.cols.push(...W3); r.wcols.push(...W3); }
   // entrance: 1.3 m opening (one door wide) in the middle of the door tile, wall pieces close the rest
   const OP = 1.3, sd = (T - OP) / 2;
-  for (const x0 of [doorI * T, doorI * T + sd + OP]) { const o = makeObject(wall); o.position.set(r.ox + x0 + sd / 2, 0, r.oz + r.d); o.rotation.y = Math.PI; o.scale.x = sd / T; r.walls.S.add(o); }
-  r.cols.push([r.ox - t, r.oz + r.d - t, r.ox + doorI * T + sd, r.oz + r.d + t], [r.ox + doorI * T + sd + OP, r.oz + r.d - t, r.ox + r.w + t, r.oz + r.d + t]);
+  for (const x0 of [doorI * T, doorI * T + sd + OP]) { const o = makeObject(wall); o.position.set(r.ox + x0 + sd / 2, 0, r.oz + r.d); o.rotation.y = Math.PI; o.scale.x = sd / T; r.walls.S.add(o); r.wseg.push({ x: x0 + sd / 2, z: r.d, rot: Math.PI, len: sd, m: wall }); }
+  { const W2 = [[r.ox - t, r.oz + r.d - t, r.ox + doorI * T + sd, r.oz + r.d + t], [r.ox + doorI * T + sd + OP, r.oz + r.d - t, r.ox + r.w + t, r.oz + r.d + t]]; r.cols.push(...W2); r.wcols.push(...W2); }
   // door leaf standing open against the wall beside the opening + exit marker
   iput(pickExisting(['I_Door_01', 'I_Door_02', 'I_Door_03']) || 'I_Door_01', doorI * T + sd + 0.05, r.d - 0.05, Math.PI / 2, 0, false);
   // closed volume around the room: nothing behind the walls but a dark building shell (no sky, no void)
@@ -5392,7 +5544,7 @@ async function enterDoor(door) {
 }
 function exitInterior(force) {
   if (L.prison && !L.prison.free) { banner('⛓️ Tu es en prison : encore ' + Math.ceil(L.prison.until - gameNow()) + ' min', 1500); return; }
-  const d0 = inside.door;
+  const d0 = inside.door; if (L.deco) toggleDeco(false);
   if (!force && d0.unit && !SHOT && !window.PENDING) { openMenu('🚪 Sortir', [{ t: '🛗 Ascenseur → hall de l’immeuble', fn: () => { closeMenu(); inside = null; enterDoor(lobbyFor(d0.of)); }, keep: false }, { t: '🏙️ Sortir dans la rue', fn: () => { closeMenu(); exitInterior(true); }, keep: false }]); return; }
   const d = d0.unit ? d0.of : d0;
   player.pos.set(d.x + d.out[0] * 1.6, SW, d.z + d.out[1] * 1.6);
@@ -5828,7 +5980,7 @@ function initTouchUI() {
   setInterval(() => {
     const on = touch.id !== null; joy.style.display = on ? 'block' : 'none';
     if (on) { joy.style.left = touch.sx + 'px'; joy.style.top = touch.sy + 'px'; let dx = touch.x - touch.sx, dy = touch.y - touch.sy; const d = Math.hypot(dx, dy); if (d > 45) { dx *= 45 / d; dy *= 45 / d; } knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; }
-    document.getElementById('tR').style.display = document.getElementById('tX').style.display = L.placing ? 'block' : (inside && L.home === (inside.door && inside.door.id) ? 'block' : 'none');
+    document.getElementById('tR').style.display = document.getElementById('tX').style.display = L.placing ? 'block' : (inside && L.home === (inside.door && inside.door.id) ? 'block' : 'none'); { const td = document.getElementById('tDeco'); if (td) td.style.display = !L.deco && decoRoom() ? 'block' : 'none'; }
     document.getElementById('tE').textContent = player.inCar ? '🚗' : 'E'; { const de = document.getElementById('dExit'), pt = (document.getElementById('prompt') || {}).textContent || '', act = player.inCar && /^E : (?!descendre|sortir)/i.test(pt), lab = act ? (/pay|péage|parking/i.test(pt) ? 'Payer' : 'Action') : ''; // in a vehicle the same button does the action on screen (pay the toll / car park…) and says so
       if (de && de.dataset.lab !== lab) { de.dataset.lab = lab; de.innerHTML = act ? 'E<small>' + lab + '</small>' : '🚪<small>Sortir</small>'; de.classList.toggle('act', act); } } document.body.classList.toggle('driving', !!player.inCar && !player.onBus);
   }, 50);
@@ -7313,13 +7465,14 @@ function buildAppart() {
   curRoom.wallName = pickExisting(IW);
   shell(7, 5, pickExisting(['I_Floor_03', 'I_Floor_05', 'I_Floor_08', 'I_Floor_12']), curRoom.wallName, 3);
   partition('z', 5, 0, 5, [1, 3]); partition('x', 6.25, 0, 2, []); partition('z', 12.5, 0, 5, [1, 3]); partition('x', 5, 5, 7, []);
-  const EMPTY = curRoom.door && curRoom.door.unit && !curRoom.door.furnished;
-  const fur = EMPTY ? () => null : iput; // movable furniture only when furnished
+  const EMPTY = (curRoom.door && curRoom.door.unit && !curRoom.door.furnished) || !!(curRoom.door && (propOf(curRoom.door.id) || {}).adopted); // adopted: the delivered furniture now lives in the flat's own list
+  const rec = (o) => { if (o) (curRoom.defF = curRoom.defF || []).push(o); return o; };
+  const fur = EMPTY ? () => null : (...a) => rec(iput(...a)); // movable furniture only when furnished
   // bedroom 1 (north-west)
   labelAt('Chambre', 2.5, 0.3); fur(pickExisting(['I_Bed2_01', 'I_Bed2_02', 'I_Bed1_01']), 2.5, 1.6, 0); fur('I_Bed_Table_01', 0.6, 0.4); fur('I_Lamp_03', 0.6, 0.4, 0, topOf('I_Bed_Table_01'), false); fur('I_Bed_Table_02', 4.4, 0.4);
-  fur(pickExisting(['I_Catpet_04', 'I_Catpet_05']), 2.5, 4.3, 0, 0.01, false); EMPTY || PLANT('small', 4.4, 5.6);
+  fur(pickExisting(['I_Catpet_04', 'I_Catpet_05']), 2.5, 4.3, 0, 0.01, false); EMPTY || rec(PLANT('small', 4.4, 5.6));
   // bedroom 2 (south-west) with wardrobe
-  fur(pickExisting(['I_Bed1_01', 'I_Bed1_02']), 1.4, 10.6, Math.PI / 2); fur(pickExisting(['I_RoomFurniture_01', 'I_RoomFurniture_02', 'I_RoomFurniture_03']), 4.6, 7.6, -Math.PI / 2); fur('I_Bed_Table_01', 0.5, 8.6); EMPTY || PLANT('medium', 4.4, 12.0);
+  fur(pickExisting(['I_Bed1_01', 'I_Bed1_02']), 1.4, 10.6, Math.PI / 2); fur(pickExisting(['I_RoomFurniture_01', 'I_RoomFurniture_02', 'I_RoomFurniture_03']), 4.6, 7.6, -Math.PI / 2); fur('I_Bed_Table_01', 0.5, 8.6); EMPTY || rec(PLANT('medium', 4.4, 12.0));
   // kitchen + dining (north, centre)
   const tops = ['I_KitchenTabletop1_01', 'I_KitchenTabletop1_02', 'I_KitchenTabletop1_03', 'I_KitchenTabletop1_04'];
   let kx = 5.8; for (let i = 0; i < 5; i++) { const n = i === 2 ? 'I_Oven' : pickExisting(tops); iput(n, kx, 0.4, 0); if (i !== 2) iputOn(n, KITCHEN_OBJ, kx, 0.4, 0, 1, 0.2); kx += 1.14; } iput('I_RangeHood', 5.8 + 2 * 1.14, 0.25, 0, 1.75, false);
@@ -7332,13 +7485,13 @@ function buildAppart() {
   // sofa and TV in the south part of the living room, clear of the bedroom / office doors (x = 5 and x = 12.5, z 7.5-10) and of the entrance (x 8.1-9.4)
   fur(pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_05', 'I_Sofa_07']), 5.9, 11.35, -Math.PI / 2); fur('I_RoomTable_01', 7.1, 11.35);
   fur('I_TV_Shelf', 12.0, 11.35, -Math.PI / 2, 0.45, false); fur('I_RoomTable_01', 11.95, 11.35, -Math.PI / 2); fur('I_TV', 12.0, 11.35, -Math.PI / 2, topOf('I_RoomTable_01'), false);
-  fur('I_Lamp_01', 5.6, 5.8); EMPTY || PLANT('large', 10.6, 12.0); fur('I_Library', 12.2, 6.4, -Math.PI / 2); if (!EMPTY) iputOn('I_Library', BOOKS, 12.2, 6.4, -Math.PI / 2, 0);
+  fur('I_Lamp_01', 5.6, 5.8); EMPTY || rec(PLANT('large', 10.6, 12.0)); fur('I_Library', 12.2, 6.4, -Math.PI / 2); if (!EMPTY) iputOn('I_Library', BOOKS, 12.2, 6.4, -Math.PI / 2, 0);
   // bathroom (north-east)
   labelAt('Salle de bain', 15, 0.3); iput('I_Bath', 16.4, 2.0, Math.PI / 2); iput(pickExisting(['I_Toilet_01', 'I_Toilet_02']), 13.3, 0.5, 0); iput('I_Washer_01', 14.6, 0.45, 0); // (was beside the bathroom door and blocked it)
   iput(pickExisting(['I_ShowerCarpet_01', 'I_ShowerCarpet_02']), 15.2, 2.0, Math.PI / 2, 0.01, false); iput('I_Towel_01', 17.3, 4.0, -Math.PI / 2, 1.2, false);
   // bedroom 3 / office (south-east)
   fur('I_PC_Table', 15.2, 7.4, 0); fur('I_PC_Screen', 15.2, 7.3, 0, topOf('I_PC_Table'), false); fur('I_OfficeChair_01', 15.2, 8.2, Math.PI);
-  fur(pickExisting(['I_Bed1_01', 'I_Bed1_03']), 16.4, 11.0, -Math.PI / 2); EMPTY || PLANT('small', 13.1, 12.0);
+  fur(pickExisting(['I_Bed1_01', 'I_Bed1_03']), 16.4, 11.0, -Math.PI / 2); EMPTY || rec(PLANT('small', 13.1, 12.0));
   if (!curRoom.door || !curRoom.door.unit || curRoom.door.npc) { roomActor(FLAT2_POINTS); if (chance(0.6)) roomActor(FLAT2_POINTS); }
   curRoom.flat2 = true;
 }
@@ -7445,9 +7598,9 @@ function release(p, sell) {
   const u = doors[p.uid];
   if (sell && p.own) { const v = Math.round(unitPrice(u, p.furnished) * 0.8); M.money += v; banner('💰 Vendu ' + v + ' $ (80 % du prix)', 1800); phoneNotify('🏠 Immobilier', 'Appartement ' + u.label + ' vendu : +' + v + ' $'); }
   else banner('Location résiliée', 1400);
-  for (const e of p.furn || []) give('F:' + e.m); // your own furniture comes back to the inventory
+  for (const e of p.furn || []) if (!e.def) give('F:' + e.m); // your own furniture comes back to the inventory (what was delivered with the flat stays with it)
   if (inside && inside.door.id === p.uid) exitInterior();
-  L.props.splice(L.props.indexOf(p), 1); syncHome();
+  L.props.splice(L.props.indexOf(p), 1); syncHome(); rebuildUnit(u); /* next visit: the flat as delivered (moved furniture, coverings and reserve are gone with the owner) */
 }
 // rents: as a tenant you pay, as an investor your tenant pays you
 function updateProps(dt) {
@@ -8694,6 +8847,14 @@ function start() {
         keys.add('KeyW'); for (let i = 0; i < 30; i++) step(); keys.clear();
       } else if (auto === 'lot') {
         const L = lotsParking[3]; setFreeCam(true); camera.position.set(L.x + 26, 30, L.z + 30); controls.target.set(L.x, 0, L.z); controls.update();
+      } else if (auto === 'vehpack') { // pack vehicles (concession): row 1 near version, row 2 far version, row 3 painted red with the wheels turned
+        const pack = (Q.get('v') || 'Car_250,Car_001,Truck_010,Bus_002,Bike_001,Police_003').split(','); const x0 = 2000, z0 = 0;
+        window.PENDING = Promise.all(pack.map(n => loadVeh(n))).then(() => { const ok = pack.filter(n => proto['V_' + n]);
+          const gnd = new THREE.Mesh(new THREE.PlaneGeometry(120, 80).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x777777 })); gnd.position.set(x0, 0.4, z0); scene.add(gnd);
+          const info = []; ok.forEach((n, i) => { for (let row = 0; row < 3; row++) { const o = makeObject('V_' + n); o.position.set(x0 - 18 + i * 7.5, 0.64, z0 - 8 + row * 9); o.rotation.y = 0.7; scene.add(o);
+            if (row === 1) carLOD(o, true); if (row === 2) { paintCar({ obj: o }, 0xff4040); spinWheels(o, 1, 0.4); }
+            if (row === 0) { let near = 0, far = 0; o.traverse(x => { if (x.isMesh) { let v = true; for (let q = x; q && q !== o; q = q.parent) if (q.visible === false) v = false; if (v) near++; else far++; } }); info.push(n + ':near' + near + '/far' + (o.userData.far ? o.userData.far.children.length : 0) + '/wheels' + ((o.userData.wheels || []).length)); } } });
+          console.log('VPACK ' + JSON.stringify({ loaded: ok.length + '/' + pack.length, info })); setFreeCam(true); camera.position.set(x0 + 4, 26, z0 + 30); controls.target.set(x0, 0, z0 + 1); controls.update(); });
       } else if (auto === 'veh') {
         const names = (Q.get('v') || 'C_Fire_Truck,C_Ambulance,C_Police,C_Taxi,C_Pizza_Time,C_Thunderball,C_car3,Taxi_1').split(',').filter(n => proto[n]);
         const x0 = 2000, z0 = 0;
@@ -9416,7 +9577,7 @@ function start() {
           // empty vs furnished interior
           const n0 = (await buildInterior(us[1])).group.children.length, n1 = (await buildInterior(us[0])).group.children.length; out.emptyLess = n0 < n1; out.counts = [n0, n1];
           setMode(propOf(us[1].id), 'principal'); out.principalNow = L.home === us[1].id;
-          saveGame(true); const before = L.props.length; L.props = []; loadGame(); out.reload = L.props.length === before && L.props.find(p => p.uid === us[0].id).furn.length === 1;
+          const nf = propOf(us[0].id).furn.length, ad = !!propOf(us[0].id).adopted; saveGame(true); const before = L.props.length; L.props = []; loadGame(); out.reload = L.props.length === before && L.props.find(p => p.uid === us[0].id).furn.length === nf && !!L.props.find(p => p.uid === us[0].id).adopted === ad; out.furnSaved = nf; /* placing in a furnished flat makes its delivered furniture movable: they are saved with it */
           const m3 = M.money; release(propOf(us[0].id), true); out.sold = M.money - m3; out.expectedSale = Math.round((us[0].base + furnitureValue()) * 0.8);
           const js = JSON.stringify(out); for (let i = 0; i < js.length; i += 250) console.log('IMMO' + i + ' ' + js.slice(i, i + 250));
         })().catch(e => console.log('ERR ' + e.stack));
@@ -9556,6 +9717,113 @@ function start() {
       } else if (auto === 'probe') { let x0 = +Q.get('x'), z0 = +Q.get('z'); { const qx = x0, qz = z0; let bd = 1e9; for (const p of PUTLOG) if (p[0] === 'Road_A_2') { const d = Math.hypot(p[1] - qx, p[3] - qz); if (d < bd) { bd = d; x0 = p[1]; z0 = p[3]; } } console.log('PROBEAT ' + x0.toFixed(1) + ',' + z0.toFixed(1)); } { const out = []; for (const [k, b] of buckets) if (b.name === 'Road_A_2') for (const m of b.mats) { const e = m.elements; if (Math.hypot(e[12] - x0, e[14] - z0) < 10) out.push(k + ' ' + Array.from(e).map(v => v.toFixed(2)).join(',')); } console.log('BMAT ' + out.length + ' ' + out.slice(0, 2).join(' | ')); const r = PUTREC.find((r, i) => PUTLOG[r.log] && PUTLOG[r.log][0] === 'Road_A_2' && Math.hypot(PUTLOG[r.log][1] - x0, PUTLOG[r.log][3] - z0) < 1); console.log('PREC ' + JSON.stringify(r)); } game.on = true; player.pos.set(x0, 0, z0); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } scene.updateMatrixWorld(true); { const L3 = LAZY.filter(L => L.items.some(it => Math.hypot(it.m.elements[12] - x0, it.m.elements[14] - z0) < 1))[0]; if (L3) console.log('PROBE3 sph ' + L3.sph.center.x.toFixed(0) + ',' + L3.sph.center.z.toFixed(0) + ' r' + L3.sph.radius.toFixed(0) + ' small=' + L3.small + ' QS.view=' + QS.view + ' detail=' + QS.detail + ' far=' + camera.far + ' inside=' + !!inside + ' freeCam=' + game.freeCam + ' ppos=' + player.pos.x.toFixed(0) + ',' + player.pos.z.toFixed(0)); } const rc = new THREE.Raycaster(new THREE.Vector3(x0, 50, z0), new THREE.Vector3(0, -1, 0)); const hits = rc.intersectObjects(scene.children, true).slice(0, 8).map(h => [h.object.name || h.object.type, (h.object.userData && h.object.userData.name) || '', h.point.y.toFixed(3), h.object.visible, h.instanceId]); console.log('PROBE ' + JSON.stringify(hits)); { let inB = 0, insts = 0; const v = new THREE.Vector3(x0, 0, z0); scene.traverse(o => { if (!o.isMesh) return; if (o.isInstancedMesh) { for (let i = 0; i < o.count; i++) { const m = new THREE.Matrix4(); o.getMatrixAt(i, m); const e = m.elements; if (Math.hypot(e[12] - x0, e[14] - z0) < 1) insts++; } return; } o.geometry.boundingBox || o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); if (b.containsPoint(v.set(x0, (b.min.y + b.max.y) / 2, z0))) inB++; }); const L2 = LAZY.filter(L => L.items.some(it => Math.hypot(it.m.elements[12] - x0, it.m.elements[14] - z0) < 1)); console.log('PROBE2 meshesCovering=' + inB + ' instAt=' + insts + ' lazyChunks=' + L2.length + ' built=' + L2.filter(L => L.me).length + ' visible=' + L2.filter(L => L.me && L.me.visible).length + ' inScene=' + L2.filter(L => L.me && L.me.parent).length); }
       } else if (auto === 'townh') { for (const T of TOWNS) { let mx = 0, at = null, cnt = 0, tot = 0; for (let x = T.x - T.h - 10; x <= T.x + T.h + 10; x += 2) for (let z = T.z - T.h - 10; z <= T.z + T.h + 10; z += 2) { const h = worldH(x, z); tot++; if (Math.abs(h) > 0.05) cnt++; if (Math.abs(h) > Math.abs(mx)) { mx = h; at = [x, z]; } } console.log('TOWNH ' + (T.key || T.name) + ' c=' + T.x + ',' + T.z + ' h=' + T.h + ' maxH=' + mx.toFixed(2) + ' at ' + at + ' nonflat=' + (100 * cnt / tot).toFixed(1) + '%'); } console.log('CITIES ' + JSON.stringify(WORLD.cities)); for (const [x, z] of [[-3174, -94], [-3000, 28], [-3100, 100], [-2900, -100]]) console.log('HPT ' + x + ',' + z + ' m=' + mountainH(x, z).toFixed(2) + ' L=' + levelAt(x, z) + ' f=' + flatF(x, z).toFixed(2) + ' w=' + worldH(x, z).toFixed(2) + ' d=' + desertW(x, z).toFixed(2));
       } else if (auto === 'lateair') { window.PENDING = (async () => { const before = Object.keys(proto).filter(n => n.startsWith('AP_')).length; await loadLateAirport(); const A = airfields[0]; console.log('LATEAIRTEST before=' + before + ' after=' + Object.keys(proto).filter(n => n.startsWith('AP_')).length + ' state=' + AP_STATE + ' planes=' + airfields.filter(a => a.plane).length + '/' + airfields.length); game.on = true; player.pos.set(A.pos.x, 0, A.pos.z); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); camera.position.set(A.pos.x + 160, 170, A.pos.z + 160); controls.target.set(A.pos.x, 0, A.pos.z - 40); controls.update(); for (let i = 0; i < 10; i++) { cullT = 0; cullCity(1); } })();
+      } else if (auto === 'thumbsheet') { window.PENDING = loadInteriorPack().then(() => { const ids = (Q.get('v') || '').split(',').filter(Boolean); const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#223;display:flex;flex-wrap:wrap;gap:6px;padding:10px;align-content:flex-start';
+          for (const n of ids) { const u = itemThumb('F:' + n); d.insertAdjacentHTML('beforeend', '<div style="width:120px;color:#fff;font:11px sans-serif;text-align:center"><img style="width:120px;height:120px;background:#556" src="' + (u || '') + '"><br>' + n + '</div>'); } document.body.appendChild(d); });
+      } else if (auto === 'covinfo') { window.PENDING = loadInteriorPack().then(() => { const o = {}; for (const n of Object.keys(proto).filter(n => /^I_(Wall_|Floor_|WallFloor)/.test(n)).sort()) { const P = proto[n]; const s = P.bb.getSize(new THREE.Vector3()); o[n] = [s.x, s.y, s.z].map(v => +v.toFixed(2)).join('x') + ' p' + P.parts.length + ' m' + [...new Set(P.parts.map(q => q.mat.name || q.mat.uuid.slice(0, 4)))].join('/'); } const t = JSON.stringify(o); for (let i = 0; i < t.length; i += 270) console.log('CV ' + t.slice(i, i + 270));
+          const x0 = 2000, z0 = 0; const W = Object.keys(proto).filter(n => /^I_Wall_\d+$/.test(n)).sort(), F = Object.keys(proto).filter(n => /^I_Floor_\d+$/.test(n)).sort();
+          W.forEach((n, i) => { const g = makeObject(n); g.position.set(x0 - 16 + i * 2.7, 0, z0 - 4); scene.add(g); const b = makeObject(n); b.position.set(x0 - 16 + i * 2.7, 0, z0 - 6); b.rotation.y = Math.PI; scene.add(b); });
+          F.forEach((n, i) => { const g = makeObject(n); g.position.set(x0 - 16 + (i % 14) * 2.6, 0, z0 + 1 + Math.floor(i / 14) * 2.6); scene.add(g); });
+          setFreeCam(true); camera.position.set(x0 + 2, 16, z0 + 14); controls.target.set(x0 + 2, 0, z0 - 1); controls.update(); });
+      } else if (auto === 'furnline') { window.PENDING = loadInteriorPack().then(() => { const ns = (Q.get('v') || 'I_Bed1_01,I_Bed2_02,I_Catpet_02,I_Catpet_05,I_Mirror_01,I_Clock_03,I_Picture_02,PlantPot_5_B,PlantPot_2_A,BushPot_1_A,FlowerPot_5_1_A,I_RoomFurniture_02').split(','); const x0 = 2000, z0 = 0;
+          const gnd = new THREE.Mesh(new THREE.PlaneGeometry(60, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x9aa3ad })); gnd.position.set(x0, 0.01, z0); scene.add(gnd);
+          let x = x0 - 16; const lab = []; for (const n of ns) { if (!proto[n]) continue; const o = makeObject(n); const f = footprint(n, 0); o.position.set(x - f.minx, 0.02, z0); scene.add(o); lab.push(n + '@' + Math.round(x - x0)); x += (f.maxx - f.minx) + 0.8; }
+          console.log('FL ' + lab.join(' ')); setFreeCam(true); camera.position.set(x0 - 3, 7, z0 + 9); controls.target.set(x0 - 3, 0.3, z0); controls.update(); });
+      } else if (auto === 'decoaudit2') { window.PENDING = (async () => { game.on = true; M.money = 1e7; await loadInteriorPack(); const out = {};
+          // 1. hotel room: a piece of furniture placed there
+          L.hotel = { until: gameNow() + 1e6, id: doors.find(x => x.service === 'hotel').id }; const hd = hotelRoomDoor(doors.find(x => x.service === 'hotel')); await enterDoor(hd); for (let i = 0; i < 4; i++) step(); const r = inside.room; out.hotelHome = !!homeRoom();
+          give('F:I_Lamp_01'); startPlace('F:I_Lamp_01'); let ok = false; for (let z = 0.6; z < r.d - 0.5 && !ok; z += 0.25) for (let x = 0.6; x < r.w - 0.5 && !ok; x += 0.25) { L.placing.pos.set(r.ox + x, 0, r.oz + z); decoCheck(); ok = L.placing.ok; } out.hotelPlaced = ok && confirmPlace(); out.hotelInvAfter = have('F:I_Lamp_01');
+          exitInterior(true); for (let i = 0; i < 3; i++) step(); await enterDoor(hd); for (let i = 0; i < 3; i++) step(); let lamps = 0; inside.room.group.traverse(o => { if (o.userData && o.userData.name === 'I_Lamp_01') lamps++; }); out.hotelLampAfterReenter = lamps; out.hotelInvFinal = have('F:I_Lamp_01'); exitInterior(true); for (let i = 0; i < 3; i++) step();
+          // 2. furnished flat: the furniture that comes with it
+          const b = doors.filter(d => d.type === 'appart' && !d.unit)[4]; const us = unitsOf(b); us.forEach(u => u.npc = false); acquire(us[0], true, true, 'principal'); await goUnit(us[0]); for (let i = 0; i < 6; i++) step(); const r2 = inside.room;
+          let def = 0; r2.group.children.forEach(o => { if (o.userData && /^I_(Sofa|Bed|Kitchen(Table|Chair)|RoomTable|TV|Library|Lamp|Catpet|PC|OfficeChair|RoomFurniture)/.test(o.userData.name || '')) def++; }); out.defaultFurniture = def; out.inMyList = furnOf(inside.door.id).length;
+          const sofa = r2.group.children.find(o => /^I_Sofa/.test(o.userData.name || '')); if (sofa) { player.pos.set(sofa.position.x, 0, sofa.position.z + 0.6); const inv0 = Object.keys(L.inv).length; pickFurniture(); out.defaultSofaPickable = Object.keys(L.inv).length > inv0; }
+          // free floor left in the furnished flat for a sofa
+          give('F:I_Sofa_01'); startPlace('F:I_Sofa_01'); let n = 0, t = 0; for (const rot of [0, Math.PI / 2]) for (let z = 0.5; z < r2.d - 0.4; z += 0.5) for (let x = 0.5; x < r2.w - 0.4; x += 0.5) { t++; L.placing.rot = rot; L.placing.pos.set(r2.ox + x, 0, r2.oz + z); decoCheck(); if (L.placing.ok) n++; } out.sofaSpotsFurnished = n + '/' + t; cancelPlace();
+          // 3. stacking: a lamp on a coffee table, then the table taken back
+          give('F:I_RoomTable_01'); startPlace('F:I_RoomTable_01'); let sp = null; for (let z = 0.5; z < r2.d - 0.4 && !sp; z += 0.5) for (let x = 0.5; x < r2.w - 0.4 && !sp; x += 0.5) { L.placing.pos.set(r2.ox + x, 0, r2.oz + z); decoCheck(); if (L.placing.ok) sp = [x, z]; } confirmPlace();
+          give('F:I_Lamp_05'); startPlace('F:I_Lamp_05'); L.placing.pos.set(r2.ox + sp[0] + 0.3, 0, r2.oz + sp[1]); L.placing.y = 0.5; decoCheck(); confirmPlace();
+          player.pos.set(r2.ox + sp[0] - 0.4, 0, r2.oz + sp[1]); pickFurniture(); const left = furnOf(inside.door.id).map(e => e.m + '@' + e.y); out.afterPickingTable = left;
+          console.log('DA2 ' + JSON.stringify(out)); })();
+      } else if (auto === 'deco3') { window.PENDING = (async () => { game.on = true; M.money = 1e6; await loadInteriorPack(); const O = {};
+          const b2 = doors.filter(d => d.type === 'appart' && !d.unit)[4]; const us2 = unitsOf(b2); us2.forEach(u => u.npc = false); acquire(us2[0], true, true, 'principal'); await goUnit(us2[0]); for (let i = 0; i < 4; i++) step(); let r = inside.room;
+          toggleDeco(true); const P = propOf(us2[0].id), F = furnOf(inside.door.id), inv0 = JSON.stringify(L.inv); const sofa = F.find(e => /^I_Sofa/.test(e.m)), lib = F.find(e => e.m === 'I_Library');
+          startMove(sofa); DECOM.el.querySelector('[data-a=st]').click(); O.sofaToReserve = { invSame: JSON.stringify(L.inv) === inv0, reserve: (P.reserve || []).map(q => q.m), btn: DECOM.el.querySelector('[data-a=res]').textContent, btnShown: DECOM.el.querySelector('[data-a=res]').style.display !== 'none' };
+          const kh = F.find(e => e.kids && e.kids.length); O.kidsHost = kh && kh.m + ':' + kh.kids.map(k => k.m).join('/'); startMove(kh); DECOM.el.querySelector('[data-a=st]').click(); O.kidsKept = ((P.reserve || []).find(q => q.m === kh.m) || {}).kids ? true : false;
+          player.pos.set(r.ox + F[0].x, 0, r.oz + F[0].z); pickFurniture(); O.xToReserve = { reserve: P.reserve.length, invSame: JSON.stringify(L.inv) === inv0 };
+          resPanel(); const btns = document.querySelectorAll('#covPanel .cg button'); O.panelItems = btns.length; btns[0].click(); O.placingFromReserve = !!(L.placing && L.placing.res); let ok = false; for (let z = 6; z < 12 && !ok; z += 0.25) for (let x = 6; x < 12 && !ok; x += 0.25) { L.placing.pos.set(r.ox + x, 0, r.oz + z); decoCheck(); ok = L.placing.ok; } confirmPlace(); O.afterPlace = { reserve: P.reserve.length, lastDef: !!F[F.length - 1].def, m: F[F.length - 1].m };
+          give('F:I_Lamp_01'); startPlace('F:I_Lamp_01'); ok = false; for (let z = 6; z < 12 && !ok; z += 0.25) for (let x = 6; x < 12 && !ok; x += 0.25) { L.placing.pos.set(r.ox + x, 0, r.oz + z); decoCheck(); ok = L.placing.ok; } confirmPlace();
+          // picture in front of a wall covering
+          covPanel('ch1', 'w'); document.querySelectorAll('#covPanel .cg button')[2].click(); give('F:I_Picture_02'); startPlace('F:I_Picture_02'); L.placing.pos.set(r.ox + 2.5, 0, r.oz + 0.5); decoCheck(); const pf = footprint('I_Picture_02', L.placing.rot); O.pictureBack = +(L.placing.pos.z - r.oz + pf.minz).toFixed(3); let covFront = 0; r.group.children.forEach(o => { if (o.userData.cov === 'ch1w' && Math.abs(o.rotation.y) < 0.1) { const bb = new THREE.Box3().setFromObject(o); covFront = Math.max(covFront, +(bb.max.z - r.oz).toFixed(3)); } }); O.coveringFront = covFront; confirmPlace();
+          // save + load keeps the reserve
+          saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); const sp = sv.props.find(q => q.reserve); O.saved = { reserve: sp && sp.reserve.length, defs: sp && sp.furn.filter(e => e.def).length };
+          // sale: only the player's own furniture comes back
+          toggleDeco(false); const invB = Object.assign({}, L.inv); release(P, true); const back = Object.keys(L.inv).filter(k => (L.inv[k] || 0) > (invB[k] || 0)).map(k => k + ' +' + ((L.inv[k] || 0) - (invB[k] || 0))); O.saleBack = back;
+          await goUnit(us2[0], true); for (let i = 0; i < 3; i++) step(); let defs = 0; inside.room.group.children.forEach(o => { if (/^I_Sofa/.test(o.userData.name || '')) defs++; }); O.afterSaleRoomHasSofa = defs; O.afterSaleCov = inside.room.group.children.filter(o => o.userData.cov).length;
+          { const t = JSON.stringify(O); for (let i = 0; i < t.length; i += 250) console.log('D3 ' + t.slice(i, i + 250)); } })();
+      } else if (auto === 'deco2') { window.PENDING = (async () => { game.on = true; M.money = 1e6; await loadInteriorPack(); const O = {}; const say = (k, o) => { const t = JSON.stringify(o); for (let i = 0; i < t.length; i += 270) console.log('D2 ' + k + ' ' + t.slice(i, i + 270)); };
+          const scan = (r, id) => { let ok = false; for (const rot of [0, Math.PI / 2]) { for (let z = 0.4; z < r.d - 0.3 && !ok; z += 0.25) for (let x = 0.4; x < r.w - 0.3 && !ok; x += 0.25) { L.placing.rot = rot; L.placing.pos.set(r.ox + x, 0, r.oz + z); decoCheck(); ok = L.placing.ok; } if (ok) break; } return ok; };
+          // A. hotel room: refused, nothing lost
+          L.hotel = { until: gameNow() + 1e6, id: doors.find(x => x.service === 'hotel').id }; const hd = hotelRoomDoor(doors.find(x => x.service === 'hotel')); await enterDoor(hd); step(); give('F:I_Lamp_01'); startPlace('F:I_Lamp_01'); O.hotelRefused = !L.placing; O.hotelInv = have('F:I_Lamp_01'); toggleDeco(true); O.hotelDecoOff = !L.deco; exitInterior(true); step();
+          // B. empty flat: every item, wall items on the walls
+          const b = doors.filter(d => d.type === 'appart' && !d.unit)[3]; const us = unitsOf(b); us.forEach(u => u.npc = false); acquire(us[0], true, false, 'principal'); await goUnit(us[0]); for (let i = 0; i < 4; i++) step(); let r = inside.room; toggleDeco(true); O.decoOn = L.deco;
+          const bad = []; for (const [m] of DECO_ALL()) { const id = 'F:' + m; give(id); startPlace(id); const ok = scan(r, id); if (!ok) { bad.push(m); cancelPlace(); take(id); continue; } const wall = WALL_IT.test(m), y = L.placing.y; if (!confirmPlace()) { bad.push(m + ':confirm'); continue; } const e = furnOf(inside.door.id).slice(-1)[0]; if (wall && !(y > 1)) bad.push(m + ':walllow'); startMove(e); const st = DECOM.el.querySelector('[data-a=st]'); st.click(); if (have(id) !== 1) bad.push(m + ':notback'); take(id); }
+          O.allItemsBad = bad;
+          // wall picture: against the wall, facing the room
+          give('F:I_Picture_02'); startPlace('F:I_Picture_02'); L.placing.pos.set(r.ox + 2.5, 0, r.oz + 0.6); decoCheck(); O.picture = { ok: L.placing.ok, z: +(L.placing.pos.z - r.oz).toFixed(3), rotDeg: Math.round(L.placing.rot * 180 / Math.PI), y: L.placing.y }; confirmPlace();
+          // C. lamp on a coffee table, auto height; the table moved: the lamp follows; stored: both back
+          give('F:I_RoomTable_01'); startPlace('F:I_RoomTable_01'); L.placing.pos.set(r.ox + 8.5, 0, r.oz + 7); decoCheck(); confirmPlace(); const T = furnOf(inside.door.id).slice(-1)[0];
+          give('F:I_Lamp_05'); startPlace('F:I_Lamp_05'); L.placing.pos.set(r.ox + 8.75, 0, r.oz + 7); decoCheck(); O.lampAuto = { ok: L.placing.ok, y: +L.placing.y.toFixed(3), tableTop: +entryTop(T).toFixed(3) }; confirmPlace(); const Lp = furnOf(inside.door.id).slice(-1)[0];
+          give('F:I_Lamp_01'); startPlace('F:I_Lamp_01'); L.placing.pos.set(r.ox + 8.5, 0, r.oz + 7); decoCheck(); O.bigLampOnSmallTable = { ok: L.placing.ok, y: L.placing.y, why: document.getElementById('decoHint').textContent }; cancelPlace(); take('F:I_Lamp_01');
+          startMove(T); L.placing.pos.set(r.ox + 9.5, 0, r.oz + 8); L.placing.rot = Math.PI / 2; decoCheck(); confirmPlace(); O.follow = { table: [T.x, T.z], lamp: [+Lp.x.toFixed(2), +Lp.z.toFixed(2), +Lp.y.toFixed(2)], lampObj: [+(Lp.o.position.x - r.ox).toFixed(2), +(Lp.o.position.z - r.oz).toFixed(2)] };
+          startMove(T); DECOM.el.querySelector('[data-a=st]').click(); O.storedBoth = have('F:I_RoomTable_01') === 1 && have('F:I_Lamp_05') === 1; take('F:I_RoomTable_01'); take('F:I_Lamp_05');
+          // carpet under a sofa
+          give('F:I_Catpet_02'); startPlace('F:I_Catpet_02'); L.placing.pos.set(r.ox + 8.75, 0, r.oz + 9); decoCheck(); confirmPlace(); give('F:I_Sofa_01'); startPlace('F:I_Sofa_01'); L.placing.pos.set(r.ox + 8.75, 0, r.oz + 9); decoCheck(); O.sofaOnCarpet = L.placing.ok && L.placing.y === 0; confirmPlace();
+          toggleDeco(false); exitInterior(true); step();
+          // D. furnished flat: delivered furniture becomes movable, coverings per room
+          const b2 = doors.filter(d => d.type === 'appart' && !d.unit)[4]; const us2 = unitsOf(b2); us2.forEach(u => u.npc = false); acquire(us2[0], true, true, 'principal'); await goUnit(us2[0]); for (let i = 0; i < 4; i++) step(); r = inside.room;
+          const bed0 = roomSpot('bed').clone(); toggleDeco(true); const F = furnOf(inside.door.id); O.adopted = { n: F.length, kids: F.reduce((a, e) => a + (e.kids || []).length, 0), names: [...new Set(F.map(e => itemName('F:' + e.m)))].slice(0, 30) };
+          const bed = F.find(e => /^I_Bed\d/.test(e.m)), sofa = F.find(e => /^I_Sofa/.test(e.m)), lib = F.find(e => e.m === 'I_Library');
+          startMove(sofa); L.placing.pos.set(r.ox + 8.75, 0, r.oz + 8.2); L.placing.rot = 0; decoCheck(); O.sofaMove = { ok: L.placing.ok, why: document.getElementById('decoHint').textContent }; if (L.placing.ok) confirmPlace(); else cancelPlace();
+          startMove(bed); let ok = false; for (let z = 1.3; z < 5.5 && !ok; z += 0.25) for (let x = 1; x < 4.2 && !ok; x += 0.25) { L.placing.pos.set(r.ox + x, 0, r.oz + z); decoCheck(); ok = L.placing.ok; } const bpos = L.placing.pos.clone(); confirmPlace(); player.pos.copy(bpos); O.bedSpot = { before: [+(bed0.x - r.ox).toFixed(1), +(bed0.z - r.oz).toFixed(1)], after: roomSpot('bed') ? [+(roomSpot('bed').x - r.ox).toFixed(1), +(roomSpot('bed').z - r.oz).toFixed(1)] : null, prompt: (toggleDeco(false), lifePrompt()) }; toggleDeco(true);
+          // coverings through the panel
+          const m0 = M.money; covPanel(); document.querySelector('#covPanel [data-r=ch1]').click(); const p1 = covPrice(r, FLAT2_ROOMS[0], 'f'); document.querySelectorAll('#covPanel .cg button')[2].click(); document.querySelector('#covPanel [data-k=w]').click(); document.querySelectorAll('#covPanel .cg button')[3].click();
+          covPanel('sej', 'w'); document.querySelectorAll('#covPanel .cg button')[6].click(); covPanel('sdb', 'f'); document.querySelectorAll('#covPanel .cg button')[1].click();
+          let ov = 0; r.group.children.forEach(o => { if (o.userData.cov) ov++; }); O.cov = { spent: m0 - M.money, priceFloorCh1: p1, saved: JSON.parse(JSON.stringify(decoProp().cov)), overlays: ov, faces: FLAT2_ROOMS.map(R => R.k + ':' + roomFaces(r, R).length + '/' + roomFaces(r, R).reduce((a, w) => a + w.len, 0).toFixed(1)) };
+          // E. out and back in, then save + load
+          const keep = F.map(e => e.m + '@' + e.x.toFixed(2) + ',' + e.z.toFixed(2)).sort().join('|'); toggleDeco(false); exitInterior(true); step(); rebuildUnit(us2[0]); await goUnit(us2[0]); for (let i = 0; i < 3; i++) step(); r = inside.room;
+          const F2 = furnOf(inside.door.id); let ov2 = 0, defLeft = 0; r.group.children.forEach(o => { if (o.userData.cov) ov2++; }); O.rebuilt = { same: F2.map(e => e.m + '@' + e.x.toFixed(2) + ',' + e.z.toFixed(2)).sort().join('|') === keep, n: F2.length, inScene: F2.filter(e => e.o && e.o.parent).length, kids: F2.reduce((a, e) => a + (e.o ? e.o.children.filter(c => c.userData && c.userData.name).length : 0), 0), overlays: ov2, defF: (r.defF || []).length };
+          saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); const sp = sv.props.find(q => q.adopted && q.cov); O.save = { adopted: !!sp, cov: sp && sp.cov, furn: sp && sp.furn.length, kids: sp && sp.furn.reduce((a, e) => a + (e.kids || []).length, 0) };
+          give('F:I_Picture_02'); give('F:I_Mirror_01'); give('F:I_Clock_03'); toggleDeco(true); for (const [id, x] of [['F:I_Picture_02', 2.0], ['F:I_Mirror_01', 3.3], ['F:I_Clock_03', 4.3]]) { startPlace(id); L.placing.pos.set(r.ox + x, 0, r.oz + 0.5); decoCheck(); confirmPlace(); }
+          say('O', O); if (Q.get('panel')) { toggleDeco(true); covPanel('ch1', 'w'); for (let i = 0; i < 20; i++) step(); return; } DECOM.zoom = 0.45; DECOM.focus = new THREE.Vector3(r.ox + 3, 0, r.oz + 3); for (let i = 0; i < 40; i++) step();
+          window.NEXT = () => { window.NEXT = () => { window.NEXT = null; camera.position.set(r.ox + 10.5, 1.7, r.oz + 6); controls.target.set(r.ox + 5, 1.1, r.oz + 5.5); controls.update(); renderer.render(scene, camera); window.DONE = 1; }; toggleDeco(false); setFreeCam(true); camera.position.set(r.ox + 3.2, 1.6, r.oz + 5.6); controls.target.set(r.ox + 2.8, 1.1, r.oz); controls.update(); renderer.render(scene, camera); window.DONE = 1; }; })();
+      } else if (auto === 'decoaudit') { window.PENDING = (async () => { game.on = true; M.money = 1e7; const say = (k, o) => { const t = JSON.stringify(o); for (let i = 0; i < t.length; i += 270) console.log('DA ' + k + ' ' + t.slice(i, i + 270)); };
+          await loadInteriorPack(); const b = doors.filter(d => d.type === 'appart' && !d.unit)[3]; const us = unitsOf(b); us.forEach(u => u.npc = false);
+          const furnished = Q.get('furn') === '1'; acquire(us[0], true, furnished, 'principal'); await goUnit(us[0]); for (let i = 0; i < 6; i++) step(); const r = inside.room;
+          say('ROOM', { w: r.w, d: r.d, cols: r.cols.length, groupKids: r.group.children.length, floor: r.floorName || null, wall: r.wallName, furnished, flat2: !!r.flat2, exit: r.exit ? [Math.round(r.exit.x - r.ox), Math.round(r.exit.z - r.oz)] : null });
+          const res = [], miss = [];
+          for (const [m, n] of DECO_ALL()) { const id = 'F:' + m; if (!proto[m]) { miss.push(m); continue; } const f0 = footprint(m, 0); const row = { m, n, size: [+(f0.maxx - f0.minx).toFixed(2), +(f0.maxz - f0.minz).toFixed(2), +f0.h.toFixed(2)] };
+            give(id); startPlace(id); let found = null; for (const rot of [0, Math.PI / 2]) { for (let z = 0.5; z < r.d - 0.4 && !found; z += 0.5) for (let x = 0.5; x < r.w - 0.4 && !found; x += 0.5) { L.placing.rot = rot; L.placing.pos.set(r.ox + x, 0, r.oz + z); decoCheck(); if (L.placing.ok) found = [x, z, rot]; } if (found) break; }
+            row.spot = found ? found.map(v => +v.toFixed(2)) : null;
+            if (found) { L.placing.rot = found[2]; L.placing.pos.set(r.ox + found[0], 0, r.oz + found[1]); const ok = confirmPlace(); row.placed = !!ok; const placedObj = furnOf(inside.door.id).slice(-1)[0];
+              row.inScene = !!(placedObj && placedObj.o && placedObj.o.parent); player.pos.set(r.ox + found[0], 0, r.oz + found[1] + 0.3); const inv0 = have(id); pickFurniture(); row.pickedBack = have(id) === inv0 + 1; take(id); }
+            else { cancelPlace(); take(id); row.placed = false; }
+            res.push(row); }
+          say('MISSING', miss); for (let i = 0; i < res.length; i += 4) say('ITEMS', res.slice(i, i + 4));
+          // heights: a lamp floating in the middle of the room, a picture against the north wall, a lamp on a coffee table
+          const H = {}; give('F:I_Lamp_05'); startPlace('F:I_Lamp_05'); L.placing.pos.set(r.ox + r.w / 2, 0, r.oz + r.d / 2 - 1); L.placing.y = 1.8; decoCheck(); H.floatingLampAllowed = L.placing.ok; cancelPlace(); take('F:I_Lamp_05');
+          give('F:I_Picture_02'); startPlace('F:I_Picture_02'); const fp = footprint('I_Picture_02', 0); L.placing.pos.set(r.ox + 3, 0, r.oz + 0.05 - fp.minz + 0.06); L.placing.y = 1.5; decoCheck(); H.pictureOnNorthWall = L.placing.ok; H.pictureHint = (document.getElementById('decoHint') || {}).textContent; L.placing.y = 0; decoCheck(); H.pictureAtFloorAgainstWall = L.placing.ok; cancelPlace(); take('F:I_Picture_02');
+          give('F:I_RoomTable_01'); startPlace('F:I_RoomTable_01'); L.placing.pos.set(r.ox + 3, 0, r.oz + 3); decoCheck(); H.tableOk = L.placing.ok; confirmPlace(); H.tableTop = +footprint('I_RoomTable_01', 0).h.toFixed(2);
+          give('F:I_Lamp_05'); startPlace('F:I_Lamp_05'); L.placing.pos.set(r.ox + 3, 0, r.oz + 3); decoCheck(); H.lampOnTableAtFloorBlocked = !L.placing.ok; L.placing.y = Math.round(H.tableTop * 10) / 10; decoCheck(); H.lampOnTableAtTopOk = L.placing.ok; H.lampY = L.placing.y; confirmPlace();
+          give('F:I_Lamp_01'); startPlace('F:I_Lamp_01'); L.placing.pos.set(r.ox + 3, 0, r.oz + 3); L.placing.y = 0.1; decoCheck(); H.lampSunkInTableAllowed = L.placing.ok; cancelPlace(); take('F:I_Lamp_01');
+          // persistence: out and back in
+          const before = furnOf(inside.door.id).map(e => [e.m, +(e.y || 0).toFixed(2)]); exitInterior(true); for (let i = 0; i < 4; i++) step(); await goUnit(us[0]); for (let i = 0; i < 4; i++) step();
+          const after = furnOf(inside.door.id).map(e => [e.m, +(e.y || 0).toFixed(2), !!(e.o && e.o.parent)]); H.persist = { before, after }; const sv = JSON.parse(JSON.stringify(L.props.find(p => p.uid === us[0].id).furn, (k, v) => k === 'o' || k === 'col' ? undefined : v)); H.saved = sv;
+          // the furniture that comes with a furnished flat: can it be moved?
+          say('HEIGHT', H);
+          // a full room for the picture: every item placed once
+          for (const [m] of DECO_ALL()) { if (!proto[m]) continue; const id = 'F:' + m; give(id); startPlace(id); let ok = false; for (const rot of [0, Math.PI / 2]) { for (let z = 0.5; z < r.d - 0.4 && !ok; z += 0.25) for (let x = 0.5; x < r.w - 0.4 && !ok; x += 0.25) { L.placing.rot = rot; L.placing.pos.set(r.ox + x, 0, r.oz + z); decoCheck(); ok = L.placing.ok; } if (ok) break; } if (ok) confirmPlace(); else { cancelPlace(); take(id); } }
+          say('FULL', { placed: furnOf(inside.door.id).length, of: DECO_ALL().filter(f => proto[f[0]]).length });
+          give('F:I_Clock_03'); startPlace('F:I_Clock_03'); for (let i = 0; i < 40; i++) step(); })();
       } else if (auto === 'decoshot') { window.PENDING = (async () => { game.on = true; M.money = 1e7; const b = doors.filter(d => d.type === 'appart' && !d.unit)[3]; const us = unitsOf(b); us.forEach(u => u.npc = false); acquire(us[0], true, true, 'principal'); await goUnit(us[0]); for (let i = 0; i < 10; i++) step(); give('F:I_Sofa_05'); startPlace('F:I_Sofa_05'); const r = inside.room; L.placing.pos.set(r.ox + 1.5, 0, r.oz + 1.2); decoCheck(); const bad = L.placing.ok; L.placing.pos.set(r.ox + r.w / 2, 0, r.oz + r.d / 2 - 1); L.placing.rot = Math.PI / 2; decoCheck(); for (let i = 0; i < 30; i++) step(); console.log('DECO firstOk=' + bad + ' centreOk=' + L.placing.ok + ' bar=' + (DECOM.el && DECOM.el.style.display)); })();
       } else if (auto === 'doorblock') { const DS = doors.filter(d => !d.unit && d.out); const by = {}; let n = 0; for (const L of PUTLOG) { if (!DOOR_BLOCK.test(L[0]) || L[2] > 3) continue; const pts = propPoints(L[0], L[1], L[3], L[4]); for (const d of DS) if (pts.some(([px, pz]) => doorFrontHit(d, px, pz))) { n++; const k = L[0].replace(/_[A-Z]?\d*$/, ''); by[k] = (by[k] || 0) + 1; break; } } console.log('DOORBLOCK remaining=' + n + ' doors=' + DS.length + ' ' + JSON.stringify(by));
       } else if (auto === 'preload') { window.PENDING = (async () => { const t0 = performance.now(); while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; console.log('PRELOADT vmp=' + JSON.stringify(VMP_PRE) + ' ui=' + UI_PRE.length + ' ' + ((performance.now() - t0) / 1000).toFixed(1) + 's ipack=' + ipackDone + ' food=' + !!fbxSets.food + ' toys=' + !!fbxSets.toys + ' thumbs=' + Object.values(THUMB).filter(Boolean).length + '/' + Object.keys(THUMB).length + ' atlas=' + !!(VT_IMG && VT_IMG.naturalWidth));

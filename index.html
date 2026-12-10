@@ -203,7 +203,7 @@
   .tb.down{transform:translateY(3px);box-shadow:0 1px 0 #1d2740;background:#ffd54f}
   #tE{right:104px;bottom:88px;width:78px;height:78px;background:#ffd54f;font-size:22px}
   #tRun{right:32px;bottom:158px}#tJump{right:24px;bottom:240px}#tInv{right:112px;bottom:176px;font-size:22px}
-  #tR{right:186px;bottom:96px;display:none}#tX{right:186px;bottom:176px;display:none}#tCam{right:24px;bottom:320px;width:50px;height:50px;font-size:20px}
+  #tR{right:186px;bottom:96px;display:none}#tX{right:186px;bottom:176px;display:none}#tDeco{right:186px;bottom:256px;display:none}#tCam{right:24px;bottom:320px;width:50px;height:50px;font-size:20px}
   body.touch.phon #touchUI{display:none}
   body.touch #phOpen{right:8px;left:auto;bottom:auto;top:8px;width:46px;height:46px;font-size:22px}
   @media(max-width:700px),(max-height:500px){#phone{height:min(94vh,545px);width:auto;aspect-ratio:660/1200;right:8px;bottom:3vh}#phBody{font-size:11px}.papp img{width:30px;height:30px}#minimap{display:none}}
@@ -226,7 +226,7 @@
   #rotate{display:none;position:fixed;inset:0;z-index:99;background:#1d2740;color:#fff;align-items:center;justify-content:center;text-align:center;font-size:20px;padding:20px}
   @media (orientation:portrait){body.touch #rotate{display:flex}}
   #tZin{right:24px;bottom:390px;width:44px;height:44px;font-size:20px}#tZout{right:76px;bottom:390px;width:44px;height:44px;font-size:20px}
-  @media(max-height:500px){.tb{width:52px;height:52px;font-size:13px}#tE{width:66px;height:66px;bottom:64px;right:90px}#tRun{right:24px;bottom:116px}#tJump{right:18px;bottom:186px}#tInv{right:96px;bottom:140px}#tCam{right:150px;bottom:186px}#tR{right:162px;bottom:70px}#tX{right:162px;bottom:140px}#tZin{right:18px;bottom:252px}#tZout{right:68px;bottom:252px}#hud #top{display:none}body.touch #needs{top:6px!important;right:62px!important;bottom:auto!important;transform:scale(.72);transform-origin:top right}body.touch #money{top:8px;right:194px;font-size:20px}#tZin{left:14px;right:auto;bottom:auto;top:120px}#tZout{left:66px;right:auto;bottom:auto;top:120px}#mission{max-width:38vw;font-size:11px;padding:6px 8px}}
+  @media(max-height:500px){.tb{width:52px;height:52px;font-size:13px}#tE{width:66px;height:66px;bottom:64px;right:90px}#tRun{right:24px;bottom:116px}#tJump{right:18px;bottom:186px}#tInv{right:96px;bottom:140px}#tCam{right:150px;bottom:186px}#tR{right:162px;bottom:70px}#tX{right:162px;bottom:140px}#tDeco{right:162px;bottom:210px}#tZin{right:18px;bottom:252px}#tZout{right:68px;bottom:252px}#hud #top{display:none}body.touch #needs{top:6px!important;right:62px!important;bottom:auto!important;transform:scale(.72);transform-origin:top right}body.touch #money{top:8px;right:194px;font-size:20px}#tZin{left:14px;right:auto;bottom:auto;top:120px}#tZout{left:66px;right:auto;bottom:auto;top:120px}#mission{max-width:38vw;font-size:11px;padding:6px 8px}}
   .kk{height:30px;vertical-align:middle;margin:1px}
   #account{margin:10px 0;padding:10px;border:2px solid #dbe4ef;border-radius:12px;font-size:13px}
   #account #accStatus{display:block;margin:4px 0;opacity:.8}
@@ -508,6 +508,65 @@ small.ko{color:#c0392b!important;font-weight:800}
 #menuBusy{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:50;background:rgba(29,39,64,.85);color:#fff;font-weight:700;font-size:13px;padding:7px 14px;border-radius:20px;pointer-events:none}
 #start .btn.press,#start button.press{transform:scale(.95);filter:brightness(.92)}
 #start .btn{transition:transform .08s,filter .08s}
+
+/* ===== premium start screens (Dec 2026): title, main menu, loading ===== */
+#start{overflow:hidden;background:radial-gradient(900px 600px at 18% 12%,rgba(77,212,255,.22),transparent 62%),radial-gradient(800px 600px at 85% 85%,rgba(255,193,7,.16),transparent 60%),radial-gradient(1200px 800px at 50% 40%,#22336b 0%,#141f3f 55%,#0a1024 100%)!important}
+#start::before{content:'';position:absolute;inset:-20%;background:radial-gradient(closest-side,rgba(124,255,107,.10),transparent),radial-gradient(closest-side,rgba(255,107,107,.10),transparent);background-size:55% 55%,45% 45%;background-position:15% 70%,80% 20%;background-repeat:no-repeat;animation:ccDrift 18s ease-in-out infinite alternate;pointer-events:none}
+#start::after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 55%,rgba(3,6,18,.65) 100%);pointer-events:none}
+@keyframes ccDrift{to{transform:translate(4%,-3%) scale(1.08)}}
+#start>.scr{position:relative;z-index:1}#start>#ld,#start>#menuBusy{z-index:3}
+#start .logo{filter:drop-shadow(0 8px 0 #1d2740) drop-shadow(0 18px 40px rgba(77,212,255,.25))}
+/* title */
+#scrTitle.on{gap:clamp(10px,2.6vh,22px)!important;padding:0 20px 70px;box-sizing:border-box;max-height:100vh}
+#scrTitle .logo{font-size:min(12vw,15vh,128px)}
+#start .tag{font:700 clamp(12px,1.9vh,16px)/1 system-ui,'Segoe UI',sans-serif!important;letter-spacing:.32em;text-transform:uppercase;color:#cbd5e1!important;text-shadow:none!important;display:flex;align-items:center;gap:14px}
+#start .tag::before,#start .tag::after{content:'';width:clamp(24px,6vw,64px);height:1px;background:linear-gradient(90deg,transparent,rgba(255,210,63,.8))}
+#start .tag::after{transform:scaleX(-1)}
+#start #titleGo{position:relative;overflow:hidden;min-width:min(420px,80vw)!important;padding:clamp(12px,2.4vh,18px) 34px!important;font-size:clamp(17px,2.6vh,22px)!important;letter-spacing:.04em;border-radius:18px!important;background:linear-gradient(180deg,#ffe58a 0%,#ffc61a 55%,#f0a800 100%)!important;color:#1d2740!important;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 -3px 0 rgba(0,0,0,.12) inset,0 10px 0 #a06c00,0 18px 40px rgba(255,193,7,.35)!important}
+#start #titleGo::after{content:'';position:absolute;top:0;bottom:0;width:40%;left:-60%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);animation:ccShine 3.2s ease-in-out infinite}
+@keyframes ccShine{0%,55%{left:-60%}100%{left:130%}}
+#start #titleGo:active{transform:translateY(6px)!important;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 4px 0 #a06c00,0 10px 24px rgba(255,193,7,.3)!important}
+#start #titleGo:disabled{opacity:1!important;cursor:wait;background:linear-gradient(90deg,#ffd23f 0,#7cff6b var(--p,0%),rgba(255,255,255,.14) var(--p,0%))!important;color:#fff!important;text-shadow:0 1px 3px rgba(0,0,0,.7);box-shadow:0 0 0 1px rgba(255,255,255,.25) inset,0 10px 30px rgba(0,0,0,.35)!important}
+#start #titleGo:disabled::after{animation-duration:1.6s}
+#scrTitle .tsub{margin:0!important;color:#94a3b8!important;font-weight:700;letter-spacing:.04em;text-shadow:none!important}
+/* "the town is getting ready" chip: bottom, with its own small bar */
+#menuBusy{top:auto!important;bottom:16px!important;display:flex;align-items:center;gap:10px;background:rgba(10,16,36,.72)!important;border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:8px 16px!important;font:700 12px system-ui,'Segoe UI',sans-serif!important;color:#cbd5e1!important;letter-spacing:.03em;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+#menuBusy i{display:block;width:90px;height:6px;border-radius:6px;background:rgba(255,255,255,.12);overflow:hidden}#menuBusy i b{display:block;height:100%;background:linear-gradient(90deg,#ffd23f,#7cff6b);border-radius:6px;transition:width .5s}
+#menuBusy em{font-style:normal;color:#fff;min-width:34px;text-align:right}
+/* main menu */
+#scrMenu.card{max-width:520px!important;padding:26px 26px 22px!important}
+#scrMenu .mh{display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:16px}
+#scrMenu .mh .logo{font-size:clamp(30px,6.5vh,52px);white-space:nowrap}
+#scrMenu #menuWho{margin:0;display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;color:#94a3b8!important;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);padding:6px 14px 6px 8px;border-radius:99px}
+#scrMenu #menuWho img{width:22px;height:22px}#scrMenu #menuWho b{color:#fff}
+#scrMenu .mgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#scrMenu .mb{display:flex!important;align-items:center;gap:12px;text-align:left!important;padding:12px 14px!important;font-size:15px!important;border-radius:16px!important;min-height:58px}
+#scrMenu .mb img{width:36px;height:36px;flex:none;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))}
+#scrMenu .mb span{display:flex;flex-direction:column;gap:2px;line-height:1.15}#scrMenu .mb small{font-weight:600;font-size:11.5px;opacity:.7}
+#start #scrMenu .btn.mb.play{grid-column:1/-1;min-height:74px;font-size:20px!important;padding:14px 18px!important;background:linear-gradient(180deg,#ffe58a 0%,#ffc61a 55%,#f0a800 100%)!important;color:#1d2740!important;border:0!important;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 7px 0 #a06c00,0 16px 34px rgba(255,193,7,.3)!important}
+#start #scrMenu .btn.mb.play img{width:48px;height:48px}#start #scrMenu .btn.mb.play small{opacity:.75}
+#start #scrMenu .btn.mb.play:active{transform:translateY(5px)!important;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 2px 0 #a06c00!important}
+#start #scrMenu .btn.mb.quit{grid-column:1/-1;min-height:0;justify-content:center;padding:6px!important;background:transparent!important;border:0!important;box-shadow:none!important;font-size:13px!important;color:#94a3b8!important}#scrMenu .mb.quit img{width:20px;height:20px}#scrMenu .mb.quit small{display:none}#scrMenu .mb.quit span{flex-direction:row}#start #scrMenu .btn.mb.quit:hover{color:#fff!important;transform:none}
+#scrMenu .mb:not(.play):hover{background:rgba(255,255,255,.16)!important}
+@media (max-height:560px){#scrMenu.card{max-width:min(720px,94vw)!important;padding:12px 16px 8px!important}#scrMenu .mh{flex-direction:row;justify-content:space-between;margin-bottom:10px;gap:12px}#scrMenu .mgrid{grid-template-columns:repeat(4,1fr);gap:8px}#scrMenu .mb{min-height:46px;padding:8px 10px!important;font-size:13px!important;gap:8px}#scrMenu .mb img{width:26px;height:26px}#scrMenu .mb small{display:none}#start #scrMenu .btn.mb.play{min-height:54px;font-size:17px!important;justify-content:center}#start #scrMenu .btn.mb.play img{width:34px;height:34px}#start #scrMenu .btn.mb.quit{padding:4px!important}}
+/* loading */
+#scrLoad.on{position:fixed!important;inset:0;justify-content:flex-start!important;padding-top:clamp(40px,16vh,170px);gap:clamp(14px,3vh,28px)!important;box-sizing:border-box}
+#scrLoad .logo.small{font-size:min(9vw,13vh,96px)!important}
+#loadTip{max-width:min(640px,86vw);display:flex!important;align-items:center;gap:12px;font:600 clamp(13px,2vh,17px)/1.35 system-ui,'Segoe UI',sans-serif!important;letter-spacing:0!important;text-transform:none!important;color:#e2e8f0!important;background:rgba(10,16,36,.55);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:12px 18px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:opacity .4s}
+#loadTip::before,#loadTip::after{display:none}
+#loadTip em{flex:none;font-style:normal;font-weight:900;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#1d2740;background:#ffd23f;border-radius:8px;padding:5px 8px}
+#loadTip.fade{opacity:0}
+body.loading #ld{top:auto!important;bottom:clamp(26px,11vh,110px)!important;width:min(620px,86vw)!important;text-shadow:none!important}
+body.loading #ld .ldh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;font:700 clamp(12px,1.9vh,15px) system-ui,'Segoe UI',sans-serif;color:#cbd5e1;letter-spacing:.03em}
+body.loading #ld .ldh b{font-size:clamp(16px,2.6vh,22px);color:#fff;font-weight:900}
+#ld .ldh{display:flex;justify-content:space-between;gap:10px}
+body.loading #ld .ldt{height:10px!important;border:0!important;border-radius:10px;background:rgba(255,255,255,.1)!important;box-shadow:0 0 0 1px rgba(255,255,255,.08) inset;overflow:hidden}
+body.loading #ld .ldt i{position:relative;background:linear-gradient(90deg,#ffd23f,#7cff6b)!important;border-radius:10px;box-shadow:0 0 18px rgba(124,255,107,.45)}
+body.loading #ld .ldt i::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.55) 50%,transparent 80%);background-size:200% 100%;animation:ccBar 1.4s linear infinite}
+@keyframes ccBar{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (max-height:500px){#scrLoad.on{padding-top:8vh}}
+body.loading #ld .ldh span{font-size:inherit!important}
+@media (prefers-reduced-motion:reduce){#start::before,#start #titleGo::after,body.loading #ld .ldt i::after,.logo span{animation:none!important}}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1d2740"><link rel="apple-touch-icon" href="ui/app192.png"><meta name="mobile-web-app-capable" content="yes">
 </head>
@@ -517,7 +576,7 @@ small.ko{color:#c0392b!important;font-weight:800}
   <div class="scr on" id="scrTitle">
     <div class="logo"><span>C</span><span>a</span><span>r</span><span>t</span><span>o</span><span>o</span><span>n</span><br><span>C</span><span>i</span><span>t</span><span>y</span></div>
     <p class="tag">Vis ta vie dans la ville</p>
-    <button class="btn pri huge" id="titleGo">⬇️ Télécharger le jeu</button><p id="titleSub" class="tsub"></p>
+    <button class="btn pri huge" id="titleGo">Télécharger le jeu</button><p id="titleSub" class="tsub"></p>
     <div id="dlBox" style="display:none;margin-top:14px;max-width:420px;text-align:center">
       <button class="btn huge" id="dlGo" style="display:none">⬇️</button>
       <div id="dlBar" style="display:none;height:12px;border-radius:8px;background:rgba(255,255,255,.25);overflow:hidden;margin-top:10px"><div id="dlFill" style="height:100%;width:0;background:#4ade80;transition:width .2s"></div></div>
@@ -551,14 +610,14 @@ small.ko{color:#c0392b!important;font-weight:800}
     <div class="row"><button class="btn" data-go="scrBody">◀ Retour</button><button class="btn pri" id="styleOk">Lancer</button></div>
   </div>
   <div class="card scr" id="scrMenu">
-    <h1 class="ct">Cartoon City</h1><p id="menuWho"></p>
-    <div class="col">
-      <button class="btn go big pri" onclick="startGame(false)">▶ Jouer solo</button>
-      <button class="btn big" id="btnOnline">🌐 Jouer en ligne</button>
-      <button class="btn big" id="btnSet">⚙️ Paramètres</button>
-      <button class="btn big" data-go="scrSex">🧍 Modifier mon personnage</button>
-      <button class="btn big" onclick="startGame(true)">🎥 Visiter (caméra libre)</button>
-      <button class="btn big" id="btnQuit">⏻ Quitter</button>
+    <div class="mh"><div class="logo"><span>C</span><span>a</span><span>r</span><span>t</span><span>o</span><span>o</span><span>n</span> <span>C</span><span>i</span><span>t</span><span>y</span></div><p id="menuWho"></p></div>
+    <div class="mgrid">
+      <button class="btn mb play" onclick="startGame(false)"><img src="ui/ic/player.png" alt=""><span>Jouer solo<small>Reprendre ta vie en ville</small></span></button>
+      <button class="btn mb" id="btnOnline"><img src="ui/ic/planet.png" alt=""><span>Jouer en ligne<small>Avec d’autres joueurs</small></span></button>
+      <button class="btn mb" data-go="scrSex"><img src="ui/ic/body.png" alt=""><span>Mon personnage<small>Identité, corps, style</small></span></button>
+      <button class="btn mb" onclick="startGame(true)"><img src="ui/ic/search.png" alt=""><span>Visiter<small>Caméra libre</small></span></button>
+      <button class="btn mb" id="btnSet"><img src="ui/ic/settings.png" alt=""><span>Paramètres<small>Touches, graphismes, son</small></span></button>
+      <button class="btn mb quit" id="btnQuit"><img src="ui/ic/close.png" alt=""><span>Quitter<small>La partie est sauvegardée</small></span></button>
     </div>
   </div>
   <div class="card scr wide" id="scrSet">
@@ -574,6 +633,7 @@ small.ko{color:#c0392b!important;font-weight:800}
       <tr><td><img class="kk" src="ui/keys/f.png"></td><td>arroser (pompier)</td></tr>
       <tr><td><img class="kk" src="ui/keys/i.png"> <img class="kk" src="ui/keys/p.png"></td><td>inventaire, recettes / possessions</td></tr>
       <tr><td><img class="kk" src="ui/keys/x.png"> <img class="kk" src="ui/keys/r.png"></td><td>reprendre / tourner un meuble</td></tr>
+      <tr><td><b>B</b></td><td>mode déco chez toi : déplacer les meubles, sol et murs</td></tr>
       <tr><td><img class="kk" src="ui/keys/c.png"> <img class="kk" src="ui/keys/m.png"></td><td>caméra libre · minicarte</td></tr>
       <tr><td><img class="kk" src="ui/keys/t.png"></td><td>téléphone</td></tr>
       <tr><td><img class="kk" src="ui/keys/escape.png"></td><td>fermer un menu</td></tr>
@@ -586,7 +646,7 @@ small.ko{color:#c0392b!important;font-weight:800}
     <div class="row"><button class="btn pri" id="setBack">◀ Retour</button></div>
   </div>
   <div class="scr" id="scrLoad"><div class="logo small"><span>C</span><span>a</span><span>r</span><span>t</span><span>o</span><span>o</span><span>n</span> <span>C</span><span>i</span><span>t</span><span>y</span></div><p class="tag" id="loadTip">Préparation de la ville…</p></div>
-  <div id="ld"><div><i id="ldBar"></i></div><span id="ldTxt">Chargement…</span></div>
+  <div id="ld"><span class="ldh"><span id="ldTxt">Chargement…</span><b id="ldPct"></b></span><div class="ldt"><i id="ldBar"></i></div></div>
 </div>
 <div id="pause"><div class="card"><h2>⏸ Pause</h2><button class="btn" id="pResume">▶ Reprendre</button><button class="btn" id="pSet">⚙️ Paramètres</button><button class="btn" onclick="togglePerf()">📊 Performances</button><button class="btn" id="pSave">💾 Sauvegarder</button><button class="btn" id="pMenu">🏠 Menu principal (sauvegarde)</button></div></div>
 <div id="hud"><div id="hudBtns"><button id="hbSet" title="Paramètres / pause">⚙️</button><button id="hbFps" title="Afficher / masquer les FPS">📊</button></div><div id="fps" style="display:none"></div>
@@ -603,7 +663,7 @@ small.ko{color:#c0392b!important;font-weight:800}
   
   <div id="touchUI"><div id="joy"><i></i></div>
   <button class="tb" id="tE" data-k="KeyE">E</button><button class="tb dv" id="dGas" data-k="KeyW" data-hold="1">▲<small>Accél.</small></button><button class="tb dv" id="dRev" data-k="KeyS" data-hold="1">R<small>Arrière</small></button><button class="tb dv" id="dBrake" data-k="Space" data-hold="1">■<small>Frein</small></button><button class="tb dv" id="dExit" data-k="KeyE">🚪<small>Sortir</small></button><button class="tb" id="tRun" data-k="ShiftLeft" data-hold="1">🏃</button><button class="tb" id="tJump" data-k="Space" data-hold="1">⤒</button>
-  <button class="tb" id="tInv" data-k="KeyI">🎒</button><button class="tb" id="tR" data-k="KeyR">↻</button><button class="tb" id="tX" data-k="KeyX">✋</button><button class="tb" id="tCam" data-k="KeyC">🎥</button><button class="tb" id="tZin" data-zoom="0.8">＋</button><button class="tb" id="tZout" data-zoom="1.25">－</button></div>
+  <button class="tb" id="tInv" data-k="KeyI">🎒</button><button class="tb" id="tR" data-k="KeyR">↻</button><button class="tb" id="tX" data-k="KeyX">✋</button><button class="tb" id="tDeco" data-k="KeyB" style="font-size:13px;font-weight:800">Déco</button><button class="tb" id="tCam" data-k="KeyC">🎥</button><button class="tb" id="tZin" data-zoom="0.8">＋</button><button class="tb" id="tZout" data-zoom="1.25">－</button></div>
   <div id="bourse"></div>
   <div id="rotate">📱↻<br>Tourne ton téléphone en mode paysage pour jouer</div>
   <div id="gpsStrip"><i>⬆</i><div><b></b><span></span></div></div>
@@ -627,6 +687,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261210b" defer></script>
+<script src="city.js?v=20261210c" defer></script>
 </body>
 </html>
