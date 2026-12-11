@@ -1773,7 +1773,7 @@ function depotAt(x, z, kind, name, rot = 0) { // GDD §21.3.1: small storage dep
 // objects are merged: the world is built already corrected. In the editor the changed objects are shown live (hidden in their chunk, drawn alone).
 // the editor is for the map maker, not for every player: it appears on a device once the game has been opened with ?edition=1 (?edition=0 hides it again)
 const EDIT_ALLOWED = (() => { try { const v = Q.get('edition'); if (v === '1') localStorage.setItem('cc_edition', '1'); else if (v === '0') localStorage.removeItem('cc_edition'); return !!SHOT || localStorage.getItem('cc_edition') === '1'; } catch (e) { return !!SHOT; } })();
-const EDIT = { on: false, data: { v: 1, ops: {}, adds: [] }, shared: null, live: new Map(), addAt: new Map(), logAdd: new Map(), sel: null, undo: [], redo: [], snap: 0.5, rsnap: 15, magnet: true, place: null, ui: null, changed: 0, fetchP: null };
+const EDIT = { on: false, data: { v: 1, ops: {}, adds: [] }, shared: null, live: new Map(), addAt: new Map(), logAdd: new Map(), sel: null, undo: [], redo: [], snap: 0.5, rsnap: 15, magnet: true, grab: (() => { try { return localStorage.getItem('cc_edit_grab') === 'left' ? 'left' : 'mid'; } catch (e) { return 'mid'; } })(), place: null, ui: null, changed: 0, fetchP: null };
 const EDIT_NOSEL = /^(Building_|GS_|X_)/; // buildings: not in this first version (doors, interiors and collisions must follow)
 const editKey = (i) => { const q = PUTLOG[i]; return q[0] + '@' + q[1].toFixed(2) + ',' + q[3].toFixed(2); };
 function editLocal() { try { const d = JSON.parse(localStorage.getItem('cc_edits_v1') || 'null'); if (d && d.ops && d.adds) return d; } catch (e) {} return { v: 1, ops: {}, adds: [] }; }
@@ -1817,6 +1817,7 @@ function editDetach(key) { if (EDIT.live.has(key)) return EDIT.live.get(key); co
   const M = b.mats[rec.idx].clone(), st = editState(key) || [q[1], q[2], q[3], q[4]], hidden = editHideOriginal(i); if (!hidden && !b.meshes) EDIT.noLive = true;
   const L0 = { key, i, name: q[0], sc: q[5], ref: { M, s: st.slice() }, st: st.slice(), del: !editState(key), o: editObj(q[0], M) }; if (L0.del) L0.o.visible = false; EDIT.live.set(key, L0); return L0; }
 function editApplyLive(L0) { if (L0.del) { L0.o.visible = false; return; } L0.o.visible = true; L0.o.matrix.copy(editMatrix(L0.ref.M, L0.ref.s, L0.st)); L0.o.matrixWorldNeedsUpdate = true; }
+function editMergeUndo(n0, key) { const U = EDIT.undo; if (U.length - n0 < 2 || U.slice(n0).some(u => u.key !== key)) return; const m = { key, before: U[n0].before, after: U[U.length - 1].after }; U.splice(n0, U.length - n0, m); }
 function editRecord(key, before, after) { EDIT.undo.push({ key, before, after }); if (EDIT.undo.length > 300) EDIT.undo.shift(); EDIT.redo.length = 0; }
 // state: null = deleted, [x, y, z, rot] = placed (for a new object: + scale)
 function editSet(key, st) { if (key.startsWith('add:')) { const id = key.slice(4); let a = EDIT.data.adds.find(a => a.id === id); const L0 = EDIT.live.get(key), sh = EDIT.shared && (EDIT.shared.adds || []).find(a => a.id === id);
@@ -1909,16 +1910,19 @@ function editAssetList() { const box = EDIT.ui.querySelector('.elist'), q = EDIT
   const L2 = editAssets().filter(n => (!cat || cat.test(n)) && (!q || n.toLowerCase().includes(q))); box.innerHTML = '';
   for (const n of L2.slice(0, 200)) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { editStartPlace(n); if (MOBILE) EDIT.ui.querySelector('.eassets').style.display = 'none'; }; box.appendChild(b); }
   const more = document.createElement('div'); more.style.cssText = 'opacity:.7;font-weight:500;padding:4px'; more.textContent = L2.length + ' modèle' + (L2.length > 1 ? 's' : '') + (L2.length > 200 ? ' (200 affichés : précise la recherche)' : ''); box.prepend(more); }
-function editStartPlace(name) { editStopPlace(); const M = new THREE.Matrix4(); EDIT.place = { name, rot: 0, o: editObj(name, M) }; EDIT.place.o.visible = false; editHint(MOBILE ? 'Pose : ' + name + ' · touche la carte pour poser (plusieurs fois possible) · ✋ Stop pour arrêter' : 'Placement : ' + name + ' · clic pour poser (plusieurs fois possible) · Q / E tourner · Échap : arrêter'); editUiPlace(); }
+function editStartPlace(name) { editStopPlace(); const M = new THREE.Matrix4(); EDIT.place = { name, rot: 0, o: editObj(name, M) }; EDIT.place.o.visible = false;
+  EDIT.placeHint = MOBILE ? 'Pose : ' + name + ' · touche la carte pour poser, ou appui long et glisse pour viser puis lâche · ✋ Stop pour arrêter' : 'Placement : ' + name + ' · clic pour poser (plusieurs fois possible) · bouton maintenu + molette, ou Q / E : tourner · Échap : arrêter'; editHint(EDIT.placeHint); editUiPlace(); }
 function editStopPlace() { if (EDIT.place) { scene.remove(EDIT.place.o); EDIT.place = null; } editUiPlace(); editHint(); }
 function editUiPlace() { const b = EDIT.ui && EDIT.ui.querySelector('[data-e="stop"]'); if (b) b.style.display = EDIT.place ? '' : 'none'; editTopVar(); }
-function editHint(t) { const h = EDIT.ui && EDIT.ui.querySelector('.ehint'); if (h) h.dataset.on = t ? 1 : 0; if (h) h.textContent = t || (MOBILE ? 'Toucher : sélectionner · glisser l’objet sélectionné : déplacer · 1 doigt : bouger la vue · 2 doigts : zoom / tourner' : 'Clic : sélectionner · glisser l’objet : déplacer · Q / E tourner · R / F monter / descendre · Suppr · Ctrl+D dupliquer · Ctrl+Z / Y · clic droit : tourner la vue · molette : zoom'); }
+function editHint(t) { const h = EDIT.ui && EDIT.ui.querySelector('.ehint'); if (h) h.dataset.on = t ? 1 : 0; if (h) h.textContent = t || (MOBILE ? 'Toucher : sélectionner · appui long sur un objet : le prendre et le déplacer · 1 doigt : bouger la vue · 2 doigts : zoom / tourner'
+    : EDIT.grab === 'left' ? 'Clic : sélectionner · clic gauche maintenu sur un objet : le déplacer · molette enfoncée : bouger la vue · en déplaçant : molette tourner, Maj + molette hauteur · Q / E · R / F · Suppr · Ctrl+D · Ctrl+Z / Y'
+    : 'Clic : sélectionner · molette enfoncée sur un objet, ou clic maintenu : le déplacer · en déplaçant : molette tourner, Maj + molette hauteur · Q / E · R / F · Suppr · Ctrl+D · Ctrl+Z / Y · clic droit : tourner la vue'); }
 function editTop() { const t = controls.target, d = Math.max(30, Math.min(220, camera.position.distanceTo(t))); camera.position.set(t.x, t.y + d, t.z + 0.01); controls.update(); }
 function editTopVar() { const b = EDIT.ui && EDIT.ui.querySelector('.ebar'); if (b) EDIT.ui.style.setProperty('--etop', Math.round(b.getBoundingClientRect().bottom + 6) + 'px'); }
 function editUi() { editCss(); if (EDIT.ui) { EDIT.ui.style.display = ''; editTopVar(); return; } addEventListener('resize', () => EDIT.on && editTopVar()); const d = document.createElement('div'); d.id = 'editor';
   const T2 = (pc, mob) => MOBILE ? mob : pc; /* shorter labels on the phone: the bar fits on the screen */
   d.innerHTML = '<div class="ebar"><button class="red" data-e="quit">✕ Quitter</button><button data-e="undo">' + T2('↶ Annuler', '↶') + '</button><button data-e="redo">' + T2('↷ Rétablir', '↷') + '</button><button data-e="top">' + T2('🗺️ Vue du dessus', '🗺️ Dessus') + '</button>'
-    + '<button data-e="snap"></button><button data-e="rsnap"></button><button data-e="magnet"></button><button class="go" data-e="assets">' + '➕ Ajouter' + '</button><button data-e="stop" style="display:none">' + T2('✋ Arrêter de poser', '✋ Stop') + '</button>'
+    + '<button data-e="snap"></button><button data-e="rsnap"></button><button data-e="magnet"></button>' + (MOBILE ? '' : '<button data-e="grab"></button>') + '<button class="go" data-e="assets">' + '➕ Ajouter' + '</button><button data-e="stop" style="display:none">' + T2('✋ Arrêter de poser', '✋ Stop') + '</button>'
     + '<button data-e="export">💾 Exporter</button><button data-e="import">📂 Importer</button><button data-e="reset">' + T2('🧹 Tout effacer', '🧹 Effacer') + '</button><span class="ecount" data-ecount></span></div>'
     + '<div class="ehint"></div><div class="emenu" data-em="export"><button data-e="exmods">📄 Mes modifications (à m’envoyer)</button><button data-e="exall">🗺️ Toute la carte (gros fichier)</button></div>'
     + '<div class="esel"><div class="ei"><span class="en"></span><span class="ep"></span></div><button data-e="rl">⟲</button><button data-e="rr">⟳</button><button data-e="up">▲</button><button data-e="down">▼</button><button data-e="dup">⧉ Dupliquer</button><button class="red" data-e="del">🗑 Supprimer</button><button data-e="revert">↺ Remettre</button><button data-e="desel">✓</button></div>'
@@ -1926,17 +1930,22 @@ function editUi() { editCss(); if (EDIT.ui) { EDIT.ui.style.display = ''; editTo
   document.body.appendChild(d); EDIT.ui = d;
   const cats = d.querySelector('.ecats'); EDIT_CATS.forEach(([n], k) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { EDIT.cat = k; cats.querySelectorAll('button').forEach((x, j) => x.classList.toggle('on', j === k)); editAssetList(); }; if (!k) b.classList.add('on'); cats.appendChild(b); });
   d.querySelector('.eassets input').oninput = () => editAssetList();
-  const lab = () => { d.querySelector('[data-e="snap"]').textContent = '▦ Grille ' + (EDIT.snap ? EDIT.snap + ' m' : 'libre'); d.querySelector('[data-e="rsnap"]').textContent = '∠ ' + (EDIT.rsnap ? EDIT.rsnap + '°' : 'libre'); const mb = d.querySelector('[data-e="magnet"]'); mb.textContent = (MOBILE ? '🧲 ' : '🧲 Aimant : ') + (EDIT.magnet ? 'oui' : 'non'); mb.title = 'Aimant routes : une pièce de route se colle à la pièce voisine'; mb.classList.toggle('on', EDIT.magnet); editTopVar(); }; lab();
+  const lab = () => { d.querySelector('[data-e="snap"]').textContent = '▦ Grille ' + (EDIT.snap ? EDIT.snap + ' m' : 'libre'); d.querySelector('[data-e="rsnap"]').textContent = '∠ ' + (EDIT.rsnap ? EDIT.rsnap + '°' : 'libre'); const mb = d.querySelector('[data-e="magnet"]'); mb.textContent = (MOBILE ? '🧲 ' : '🧲 Aimant : ') + (EDIT.magnet ? 'oui' : 'non'); mb.title = 'Aimant routes : une pièce de route se colle à la pièce voisine'; mb.classList.toggle('on', EDIT.magnet); const gb = d.querySelector('[data-e="grab"]'); if (gb) { gb.textContent = '🖱️ Déplacer : ' + (EDIT.grab === 'left' ? 'clic gauche' : 'molette'); gb.title = EDIT.grab === 'left' ? 'Clic gauche maintenu sur un objet : le déplacer · molette enfoncée : bouger la vue' : 'Molette enfoncée sur un objet (ou clic maintenu) : le déplacer · clic gauche glissé : bouger la vue'; } editTopVar(); }; lab();
   const SN = [0.5, 1, 2, 0.1, 0], RS = [15, 45, 90, 5, 0];
   const act = { quit: () => editClose(), undo: () => editUndo(false), redo: () => editUndo(true), top: () => editTop(),
-    snap: () => { EDIT.snap = SN[(SN.indexOf(EDIT.snap) + 1) % SN.length]; lab(); }, rsnap: () => { EDIT.rsnap = RS[(RS.indexOf(EDIT.rsnap) + 1) % RS.length]; lab(); }, magnet: () => { EDIT.magnet = !EDIT.magnet; lab(); },
+    snap: () => { EDIT.snap = SN[(SN.indexOf(EDIT.snap) + 1) % SN.length]; lab(); }, rsnap: () => { EDIT.rsnap = RS[(RS.indexOf(EDIT.rsnap) + 1) % RS.length]; lab(); }, magnet: () => { EDIT.magnet = !EDIT.magnet; lab(); }, grab: () => { EDIT.grab = EDIT.grab === 'left' ? 'mid' : 'left'; try { localStorage.setItem('cc_edit_grab', EDIT.grab); } catch (e) {} editMouseMode(); lab(); if (!EDIT.place) editHint(); },
     assets: () => { const a = d.querySelector('.eassets'), on = a.style.display !== 'flex'; a.style.display = on ? 'flex' : 'none'; if (on) editAssetList(); }, stop: () => editStopPlace(),
     export: () => { const m = d.querySelector('[data-em="export"]'), b = d.querySelector('[data-e="export"]').getBoundingClientRect(); m.style.left = Math.max(6, b.left) + 'px'; m.style.display = m.style.display === 'flex' ? 'none' : 'flex'; },
     exmods: () => { d.querySelector('[data-em="export"]').style.display = 'none'; editExportMods(); }, exall: () => { d.querySelector('[data-em="export"]').style.display = 'none'; editExportAll(); },
     import: () => d.querySelector('input[type=file]').click(), reset: () => editReset(),
     rl: () => EDIT.sel && editRotate(EDIT.sel, -(EDIT.rsnap || 5) * Math.PI / 180), rr: () => EDIT.sel && editRotate(EDIT.sel, (EDIT.rsnap || 5) * Math.PI / 180), up: () => EDIT.sel && editLift(EDIT.sel, 0.1), down: () => EDIT.sel && editLift(EDIT.sel, -0.1),
     dup: () => EDIT.sel && editDuplicate(EDIT.sel), del: () => EDIT.sel && editDelete(EDIT.sel), revert: () => editRevert(EDIT.sel), desel: () => editSelect(null) };
-  d.addEventListener('click', (e) => { const b = e.target.closest('[data-e]'); if (b && act[b.dataset.e]) { act[b.dataset.e](); editUiSel(); } });
+  const REP = new Set(['rl', 'rr', 'up', 'down']);
+  d.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-e]'); if (!b || !REP.has(b.dataset.e) || !EDIT.sel) return; e.preventDefault(); const f = act[b.dataset.e], key = EDIT.sel, n0 = EDIT.undo.length; f(); editUiSel();
+    let t = setTimeout(function again() { if (EDIT.sel !== key) return; f(); editUiSel(); t = setTimeout(again, 90); }, EDIT_HOLD_MS);
+    const stop = () => { clearTimeout(t); removeEventListener('pointerup', stop, true); removeEventListener('pointercancel', stop, true); b.removeEventListener('pointerleave', stop); editMergeUndo(n0, key); };
+    addEventListener('pointerup', stop, true); addEventListener('pointercancel', stop, true); b.addEventListener('pointerleave', stop); });
+  d.addEventListener('click', (e) => { const b = e.target.closest('[data-e]'); if (b && act[b.dataset.e]) { if (REP.has(b.dataset.e) && e.detail > 0) return; /* already done on press */ act[b.dataset.e](); editUiSel(); } });
   d.querySelector('input[type=file]').onchange = (e) => { const f = e.target.files[0]; if (f) editImport(f); e.target.value = ''; };
   editUiCount(); editHint(); }
 function editRevert(key) { if (!key) return; const before = editState(key); let target;
@@ -1948,24 +1957,56 @@ function editOpen() { if (EDIT.on || !game.started) return;
   try { closeMenu(); } catch (e) {}
   EDIT.on = true; EDIT.was = { free: game.freeCam }; document.body.classList.add('editing'); try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
   setFreeCam(true); const p = player.pos; controls.target.set(p.x, p.y, p.z); camera.position.set(p.x, p.y + 70, p.z + 0.01); controls.update(); camera.far = Math.max(camera.far, 1500); camera.updateProjectionMatrix();
-  editUi(); EDIT.changed = 0; }
-function editClose() { if (!EDIT.on) return; editStopPlace(); editSelect(null); EDIT.on = false; document.body.classList.remove('editing'); if (EDIT.ui) { EDIT.ui.style.display = 'none'; EDIT.ui.querySelector('.eassets').style.display = 'none'; }
+  editUi(); editMouseMode(); EDIT.changed = 0; }
+function editClose() { if (!EDIT.on) return; editStopPlace(); editSelect(null); EDIT.on = false; editMouseMode(); document.body.classList.remove('editing'); if (EDIT.ui) { EDIT.ui.style.display = 'none'; EDIT.ui.querySelector('.eassets').style.display = 'none'; }
   setFreeCam(!!EDIT.was.free); if (EDIT.changed) banner('Modifications enregistrées sur cet appareil · recharge la page pour que les collisions suivent · Exporter → « Mes modifications » pour me les envoyer', 5200); }
 function editInit() { if (editInit.done || !EDIT_ALLOWED) return; editInit.done = true;
   if (!document.getElementById('pEdit')) { const pe = document.createElement('button'); pe.className = 'btn'; pe.id = 'pEdit'; pe.textContent = '🛠️ Mode édition (F2)'; pe.onclick = () => { document.getElementById('pause').classList.remove('on'); window.PAUSED = false; editOpen(); }; const ps = document.getElementById('pSave'); if (ps) ps.after(pe); }
   editPointer();
 }
-function editPointer() { const cv = renderer.domElement; let down = null;
-  cv.addEventListener('pointerdown', (e) => { if (!EDIT.on || e.button > 0) return; const g = editGround(e.clientX, e.clientY); down = { x: e.clientX, y: e.clientY, g, drag: false };
-    if (EDIT.sel && g && !EDIT.place && editPick(g.x, g.z) === EDIT.sel) { const st = editState(EDIT.sel); if (st) { down.drag = true; EDIT.dragFrom = st.slice(); down.off = [st[0] - g.x, st[2] - g.z]; controls.enabled = false; e.stopImmediatePropagation(); try { cv.setPointerCapture(e.pointerId); } catch (e2) {} } } }, true);
-  cv.addEventListener('pointermove', (e) => { if (!EDIT.on) return; const g = editGround(e.clientX, e.clientY);
-    if (EDIT.place && g) editPlaceAt(g);
-    if (down && down.drag && g) { editMoveTo(EDIT.sel, g.x + down.off[0], g.z + down.off[1], false); editUiSel(); e.stopImmediatePropagation(); } }, true);
-  const up = (e) => { if (!EDIT.on || !down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 7;
-    if (down.drag) { const st = editState(EDIT.sel); if (st && moved) editRecord(EDIT.sel, EDIT.dragFrom, st); controls.enabled = true; e.stopImmediatePropagation(); }
-    else if (!moved && down.g) { if (EDIT.place) { const P = EDIT.place; editPlaceAt(editGround(e.clientX, e.clientY) || down.g); if (P.at) { const y = P.stuck ? P.at[1] : editSurfaceY(e.clientX, e.clientY, P.at[0], P.at[2]); editSelect(editAdd(P.name, [P.at[0], y ?? P.at[1], P.at[2], P.rot], 1)); } } else editSelect(editPick(down.g.x, down.g.z)); }
+// grabbing an object: pressed and held (long press, finger or left button), the wheel pressed on it (or the left button, in the « clic gauche »
+// mode, where the pressed wheel moves the view instead), or the object already selected. While it is held: the wheel turns it, Shift + wheel
+// raises / lowers it; it is dropped where the button / finger is released (one undo step for the whole move).
+const EDIT_HOLD_MS = 380;
+function editGrabStart(down, key, pid) { const st = editState(key); if (!st) return false; if (EDIT.sel !== key) editSelect(key); const g = down.lastG || down.g;
+  down.drag = true; down.key = key; EDIT.dragFrom = st.slice(); down.off = [st[0] - g.x, st[2] - g.z]; controls.enabled = false; try { renderer.domElement.setPointerCapture(pid); } catch (e) {}
+  editHint(MOBILE ? 'Déplace le doigt · lâche pour poser' : 'Lâche pour poser · molette : tourner · Maj + molette : hauteur'); return true; }
+function editHoldFeel() { try { navigator.vibrate && navigator.vibrate(25); } catch (e) {} }
+function editWheelTurn(down, dir, shift) { const step = (EDIT.rsnap || 5) * Math.PI / 180;
+  if (down.drag) { const st0 = editState(down.key); if (!st0) return; let st;
+    if (shift) st = [st0[0], st0[1] - dir * 0.05, st0[2], st0[3]]; else { const r = st0[3] + dir * step; st = [st0[0], st0[1], st0[2], EDIT.rsnap ? Math.round(r / step) * step : r]; }
+    editSet(down.key, st); editBoxFollow(); editUiSel(); }
+  else if (EDIT.place && !shift) { const P = EDIT.place, r = P.rot + dir * step; P.rot = EDIT.rsnap ? Math.round(r / step) * step : r; editPlaceAt(P.g); } }
+function editMouseMode() { if (!EDIT.mb0) EDIT.mb0 = Object.assign({}, controls.mouseButtons); controls.mouseButtons.MIDDLE = EDIT.on && EDIT.grab === 'left' ? THREE.MOUSE.PAN : EDIT.mb0.MIDDLE; }
+function editPointer() { const cv = renderer.domElement; let down = null, wacc = 0;
+  const endHold = () => { if (down && down.timer) { clearTimeout(down.timer); down.timer = 0; } };
+  cv.addEventListener('pointerdown', (e) => { if (!EDIT.on || e.button === 2) return;
+    if (down && e.pointerId !== down.pid) { endHold(); down.multi = true; return; } // a second finger: pinch / turn the view, no long press
+    const g = editGround(e.clientX, e.clientY), mouse = e.pointerType === 'mouse'; down = { pid: e.pointerId, btn: e.button, x: e.clientX, y: e.clientY, g, lastG: g, drag: false, moved: false };
+    if (!g) { down = null; return; }
+    if (EDIT.place) { if (e.button !== 0) { down = null; return; }
+      if (!mouse) down.timer = setTimeout(() => { if (down && !down.moved && !down.multi) { down.placeDrag = true; controls.enabled = false; editHoldFeel(); editPlaceAt(down.lastG); editHint('Déplace le doigt · lâche pour poser'); } }, EDIT_HOLD_MS);
+      return; }
+    const hit = editPick(g.x, g.z), now = hit && (hit === EDIT.sel && e.button === 0 || e.button === 1 && EDIT.grab !== 'left' || e.button === 0 && mouse && EDIT.grab === 'left');
+    if (now) { if (editGrabStart(down, hit, e.pointerId)) { down.own = true; e.preventDefault(); e.stopImmediatePropagation(); } return; }
+    if (e.button === 1) { down = null; return; } // the pressed wheel on nothing: the view
+    if (hit) down.timer = setTimeout(() => { if (down && !down.drag && !down.moved && !down.multi && editGrabStart(down, hit, down.pid)) editHoldFeel(); }, EDIT_HOLD_MS); }, true);
+  cv.addEventListener('pointermove', (e) => { if (!EDIT.on) return; const g = editGround(e.clientX, e.clientY), mine = down && e.pointerId === down.pid;
+    if (mine) { if (g) down.lastG = g; if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { down.moved = true; if (!down.drag && !down.placeDrag) endHold(); } }
+    if (EDIT.place && g && (!down || !down.drag)) { if (!down || down.placeDrag || e.pointerType === 'mouse') editPlaceAt(g); }
+    if (mine && down.placeDrag) { e.stopImmediatePropagation(); return; }
+    if (mine && down.drag && g) { editMoveTo(down.key, g.x + down.off[0], g.z + down.off[1], false); editUiSel(); e.stopImmediatePropagation(); } }, true);
+  cv.addEventListener('wheel', (e) => { if (!EDIT.on || !down || down.multi) return; const holding = down.drag || down.placeDrag || (EDIT.place && down.btn === 0 && !down.moved); if (!holding) return;
+    e.preventDefault(); e.stopImmediatePropagation(); const dy = e.deltaY * (e.deltaMode === 1 ? 40 : 1); if (Math.sign(dy) !== Math.sign(wacc)) wacc = 0; wacc += dy;
+    if (Math.abs(wacc) >= 60 || Math.abs(dy) >= 40) { editWheelTurn(down, Math.sign(wacc), e.shiftKey); wacc = 0; } }, { capture: true, passive: false });
+  const up = (e) => { if (!EDIT.on || !down || e.pointerId !== down.pid) return; endHold(); const moved = down.moved || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8;
+    if (down.drag) { const st = editState(down.key), a = EDIT.dragFrom; if (st && a && st.some((v, k) => Math.abs(v - a[k]) > 1e-6)) editRecord(down.key, a, st); controls.enabled = true; editHint(); if (down.own) e.stopImmediatePropagation(); }
+    else if (down.placeDrag || (!moved && down.g && down.btn === 0)) { if (EDIT.place) { const P = EDIT.place; editPlaceAt(editGround(e.clientX, e.clientY) || down.lastG || down.g); if (P.at) { const y = P.stuck ? P.at[1] : editSurfaceY(e.clientX, e.clientY, P.at[0], P.at[2]); editSelect(editAdd(P.name, [P.at[0], y ?? P.at[1], P.at[2], P.rot], 1)); } if (down.placeDrag) { controls.enabled = true; editHint(EDIT.place ? EDIT.placeHint : ''); } }
+      else editSelect(editPick(down.g.x, down.g.z)); }
     down = null; editUiSel(); };
-  cv.addEventListener('pointerup', up, true); cv.addEventListener('pointercancel', () => { down = null; controls.enabled = true; }, true);
+  cv.addEventListener('pointerup', up, true);
+  for (const t of ['mousedown', 'auxclick']) cv.addEventListener(t, (e) => { if (EDIT.on && e.button === 1) e.preventDefault(); }, true); // no autoscroll with the pressed wheel
+  cv.addEventListener('pointercancel', (e) => { if (!down || e.pointerId !== down.pid) return; endHold(); if (down.drag) { const st = editState(down.key), a = EDIT.dragFrom; if (st && a && st.some((v, k) => Math.abs(v - a[k]) > 1e-6)) editRecord(down.key, a, st); editHint(); } controls.enabled = true; down = null; }, true);
   window.addEventListener('keydown', (e) => { if (e.code === 'F2' && game.started && !EDIT.on && !document.getElementById('start').style.display.includes('flex')) { e.preventDefault(); editOpen(); return; }
     if (!EDIT.on) return; const tg = e.target; if (tg && /INPUT|TEXTAREA/.test(tg.tagName)) return; e.stopImmediatePropagation(); e.preventDefault();
     const k = e.code, sel = EDIT.sel, step = (EDIT.rsnap || 5) * Math.PI / 180;
@@ -10824,7 +10865,7 @@ function start() {
           // picture: the forest apron with the pickup truck
           { const [cx, cz] = at(0, k.B0 + 6); setFreeCam(true); camera.position.set(cx + 10, 22, cz + 30); controls.target.set(cx, 0, cz); controls.update(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); }
           const js = JSON.stringify(o); for (let i = 0; i < js.length; i += 200) console.log('KITTEST' + i + ' ' + js.slice(i, i + 200)); })();
-      } else if (auto === 'editsetup') { game.on = true; game.started = true; window.ED = { EDIT, PUTLOG, PUTREC, buckets, propCols, LAZY, CHUNKS, proto, camera, controls, player, worldH, editOpen, editClose, editPick, editState, editKey, editSelect, editMoveTo, editRotate, editLift, editDelete, editDuplicate, editUndo, editAdd, editExportMods, editExportAll, editSurfaceY, editGround, scr: (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera), r = renderer.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; }, frame: () => frame(), render: () => { for (let i = 0; i < 20; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); } };
+      } else if (auto === 'editsetup') { game.on = true; game.started = true; window.ED = { EDIT, PUTLOG, PUTREC, buckets, propCols, LAZY, CHUNKS, proto, camera, controls, player, worldH, editOpen, editClose, editPick, editState, editKey, editSelect, editMoveTo, editRotate, editLift, editDelete, editDuplicate, editUndo, editAdd, editExportMods, editExportAll, editSurfaceY, editGround, editMouseMode, mb: () => controls.mouseButtons, scr: (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera), r = renderer.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; }, frame: () => frame(), render: () => { for (let i = 0; i < 20; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); } };
       } else if (auto === 'machshot') { game.on = true; window.PENDING = (async () => { let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Scierie Test', Q.get('f') || 'scierie'); co = myCompany(); } co.cash = 50000; co.machine = 1;
           if (Q.get('g')) { if (!VCAT.length) await loadVCat(); const car = await buyVeh(null, VCAT[0], { x: player.pos.x + 4, z: player.pos.z }); carInit(car); car.mot = 'origine'; M.money = 9999; garageMenu(car); const ml = document.querySelector('#menu .ml'); if (ml) ml.scrollTop = 260; }
           else { openFactory(); FAC.tab = 'machines'; facRender && facRender(); } })();
