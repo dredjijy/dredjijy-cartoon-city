@@ -1121,6 +1121,7 @@ function blockBasket(cx, cz, bi, bj) {
 // ---- car park surface: asphalt with white bay lines (it was paving tiles: the cars stood on a pavement); map(a, w) -> [x, z] in the lot frame
 const LOT_MAT = new THREE.MeshStandardMaterial({ color: 0x4b4c52, roughness: 0.95 }), LOT_LINE = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.8 });
 function lotSurface(map, a0, a1, w0, w1, bays, yOf) { // bays: [[w centre, a first, a last, step]] — a line on each side of every bay
+  KIT_AVOID.push([map(a0, w0), map(a1, w0), map(a1, w1), map(a0, w1)]); // a depot apron never goes over a car park
   const Y = yOf || ((x, z) => worldH(x, z) + 0.04), quad = (pos, a, b, c, d, dy) => { for (const q of [a, b, c, a, c, d]) pos.push(q[0], Y(q[0], q[1]) + dy, q[1]); };
   const P = []; quad(P, map(a0, w0), map(a0, w1), map(a1, w1), map(a1, w0), 0); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); if (g.attributes.normal.getY(0) < 0) { const n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); }
   const me = new THREE.Mesh(g, LOT_MAT); me.receiveShadow = true; scene.add(me);
@@ -1770,25 +1771,28 @@ function depotAt(x, z, kind, name, rot = 0) { // GDD §21.3.1: small storage dep
 // an unloading bay (yellow, hatched) and a loading bay (blue), used by the player and by the PNJ trucks. The side is the first one with nothing
 // built on it (road, railway, building, car park, water, resource, prop); the ground follows the terrain; the greenery inside is removed (clearKits).
 // Kit coordinates: a along the yard edge, b outward from it; B0 = where the kit starts (front: in the empty strip before the hall door).
-const DEPOT_KITS_ON = !!Q.get('kits'); // depot aprons: work in progress, on with ?kits=1 until they are finished
+var KIT_AVOID = []; // car parks (towns, stations, airports): quads a depot apron must not cover
+const DEPOT_KITS_ON = Q.get('kits') !== '0'; // depot aprons (?kits=0 to compare without them)
 const DKITS = [], KIT_GREEN = /^(Tree|Bush|N_|KF_Tree|KF_Bush|KF_Rock|KF_Grass|KF_Flower|KF_Plant|KF_Mushroom|KF_Stump|KF_Log|Rock|Grass|Flower|Plant|Fern|Mushroom|Stump|Cact|Pine|Palm|K_Tree|K_Bush|K_Rock)/i;
 const KIT = { un: [-10.2, -5.2], ld: [5.2, 10.2], trk: [11.0, 15.6, 20.2], car: [-20.8, -18.3, -15.8, -13.3, -10.8], len: 12, carLen: 5, depth: 15, half: 22 };
 const kitBluMat = new THREE.MeshStandardMaterial({ color: 0x1e88e5, roughness: 0.8 }), kitGroundMat = new THREE.MeshStandardMaterial({ color: 0x9c9890, roughness: 1 });
-function kitFrame(D, side) { const c = Math.cos(D.rot || 0), s = Math.sin(D.rot || 0), at = (u, v) => [D.cx + u * c + v * s, D.cz - u * s + v * c];
+function kitFrame(D, side, sh = 0) { /* sh: the apron slid along the yard edge (to clear a car park, a railway…) */ const c = Math.cos(D.rot || 0), s = Math.sin(D.rot || 0), at = (u, v) => [D.cx + u * c + v * s, D.cz - u * s + v * c];
   const S = { front: [(a, b) => at(a, 16 + b), -6], back: [(a, b) => at(-a, -10 - b), 0], left: [(a, b) => at(-17 - b, 3 + a), 0], right: [(a, b) => at(17 + b, 3 - a), 0] }[side];
-  const f = S[0], [ox, oz] = f(0, 0), [ax, az] = f(1, 0), [bx, bz] = f(0, 1), ua = [ax - ox, az - oz], ub = [bx - ox, bz - oz];
-  return { side, f, B0: S[1], ub, loc: (x, z) => [(x - ox) * ua[0] + (z - oz) * ua[1], (x - ox) * ub[0] + (z - oz) * ub[1]] }; }
+  const f = (a, b) => S[0](a + sh, b), [ox, oz] = f(0, 0), [ax, az] = f(1, 0), [bx, bz] = f(0, 1), ua = [ax - ox, az - oz], ub = [bx - ox, bz - oz];
+  return { side, sh, f, B0: S[1], ub, loc: (x, z) => [(x - ox) * ua[0] + (z - oz) * ua[1], (x - ox) * ub[0] + (z - oz) * ub[1]] }; }
 function kitInside(K, x, z, m = 0) { const [a, b] = K.loc(x, z); return a > -KIT.half - m && a < KIT.half + m && b > K.B0 - m && b < K.B0 + KIT.depth + m; }
 function kitCheck(D, K, track) { const bad = {}, B1 = K.B0 + KIT.depth, inc = (k) => { bad[k] = (bad[k] || 0) + 1; };
   const rails = WORLD_ROADS.filter(r => r.rail), near = (R, x, z, d) => R.pts.some((q, i) => { if (i + 1 >= R.pts.length) return false; const [ax, az] = q, [bx, bz] = R.pts[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)); return Math.hypot(x - ax - dx * t, z - az - dz * t) < d; });
   for (let a = -KIT.half; a <= KIT.half; a += 2) for (let b = K.B0; b <= B1; b += 1.5) { const [x, z] = K.f(a, b), lane = track && Math.abs(a) < 4.6;
     if (!lane && onRoadway(x, z)) inc('route'); if (rails.some(R => near(R, x, z, 6))) inc('rail'); if (placed.some(q => x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1)) inc('bâtiment');
-    if (lotsParking.some(l => Math.abs(x - l.x) < 21 && Math.abs(z - l.z) < 21)) inc('parking'); if (WORLD.lakes.some(([, lx, lz, lr]) => Math.hypot(x - lx, (z - lz) / 0.75) < lr + 4)) inc('eau');
+    if (lotsParking.some(l => Math.abs(x - l.x) < 21 && Math.abs(z - l.z) < 21) || KIT_AVOID.some(q => inQuad(q, x, z))) inc('parking'); if (WORLD.lakes.some(([, lx, lz, lr]) => Math.hypot(x - lx, (z - lz) / 0.75) < lr + 4)) inc('eau');
     const h = worldH(x, z); if (h < -0.05 || h > 0.6) inc('relief'); }
   const C = [K.f(-KIT.half - 1, K.B0 - 1), K.f(KIT.half + 1, K.B0 - 1), K.f(KIT.half + 1, B1 + 1), K.f(-KIT.half - 1, B1 + 1)], X0 = Math.min(...C.map(c => c[0])), X1 = Math.max(...C.map(c => c[0])), Z0 = Math.min(...C.map(c => c[1])), Z1 = Math.max(...C.map(c => c[1]));
-  for (const q of PUTLOG) if (q[1] > X0 && q[1] < X1 && q[3] > Z0 && q[3] < Z1 && kitInside(K, q[1], q[3], 1) && !KIT_GREEN.test(q[0])) { inc('objet'); (bad.qui = bad.qui || []).length < 3 && bad.qui.push(q[0]); }
+  const parkedAt = kitCheck.pk || (kitCheck.pk = new Set(parkedSpots.map(p => p.name + '@' + p.x.toFixed(2) + ',' + p.z.toFixed(2))));
+  for (const q of PUTLOG) if (q[1] > X0 && q[1] < X1 && q[3] > Z0 && q[3] < Z1 && kitInside(K, q[1], q[3], 1) && !KIT_GREEN.test(q[0]) && !parkedAt.has(q[0] + '@' + q[1].toFixed(2) + ',' + q[3].toFixed(2))) { inc('objet'); (bad.qui = bad.qui || []).length < 3 && bad.qui.push(q[0]); }
   for (const n of nodes) if (kitInside(K, n.pos.x, n.pos.z, 1)) inc('ressource');
   return bad; }
+const inQuad = (q, x, z) => { let s0 = 0; for (let i = 0; i < 4; i++) { const [ax, az] = q[i], [bx, bz] = q[(i + 1) % 4], c = (bx - ax) * (z - az) - (bz - az) * (x - ax); if (c === 0) continue; const sg = Math.sign(c); if (!s0) s0 = sg; else if (sg !== s0) return false; } return true; };
 const kitGroundY = (x, z) => Math.max(0, worldH(x, z)) + 0.06;
 function kitDraw(K, track) { const G = { g: [], w: [], y: [], bl: [] }, B0 = K.B0;
   const mk = (arr, pts, nu, nv) => { const pos = []; for (const [x, z, lift] of pts) pos.push(x, kitGroundY(x, z) + lift, z); const idx = []; for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const p = i * (nv + 1) + j; idx.push(p, p + 1, p + nv + 1, p + 1, p + nv + 2, p + nv + 1); }
@@ -1811,10 +1815,10 @@ function kitDraw(K, track) { const G = { g: [], w: [], y: [], bl: [] }, B0 = K.B
 function buildDepotKits() { const all = depots.map(d => ({ d, net: 'h', name: d.name, track: d.kind === 'foret' })).concat(railDepots.concat(airDepots).map(d => ({ d, net: d.net, name: (d.net === 'rail' ? 'Fret ferroviaire · ' : 'Fret aérien · ') + d.c, track: false })));
   const rep = [];
   for (const E of all) { let best = null;
-    for (const side of ['front', 'right', 'left', 'back']) { const K = kitFrame(E.d, side), tr = E.track && side === 'front', bad = kitCheck(E.d, K, tr), n = Object.entries(bad).filter(([k]) => k !== 'qui').reduce((a, [, v]) => a + v, 0);
-      if (!best || n < best.n) best = { K, tr, n, bad }; if (!n) break; }
+    const all4 = {}; outer: for (const side of ['front', 'right', 'left', 'back']) for (const sh of (E.track && side === 'front' ? [0] : [0, 6, -6, 12, -12])) { const K = kitFrame(E.d, side, sh), tr = E.track && side === 'front', bad = kitCheck(E.d, K, tr), n = Object.entries(bad).filter(([k]) => k !== 'qui').reduce((a, [, v]) => a + v, 0); all4[side + sh] = bad;
+      if (!best || n < best.n) best = { K, tr, n, bad }; if (!n) break outer; }
     const K = best.K; kitDraw(K, best.tr);
-    const kit = { ...E, K, B0: K.B0, track: best.tr, busy: {}, pnj: [], nextPnj: 0 }; E.d.kit = kit; DKITS.push(kit); rep.push(E.name + ':' + K.side + (best.n ? '(' + JSON.stringify(best.bad) + ')' : '')); }
+    const kit = { ...E, K, B0: K.B0, track: best.tr, busy: {}, pnj: [], nextPnj: 0 }; E.d.kit = kit; DKITS.push(kit); rep.push(E.name + ':' + K.side + (K.sh ? '+' + K.sh : '') + (best.n ? '(' + JSON.stringify(best.bad) + ')' : '')); kit.bad = best.bad; kit.all4 = all4; }
   { const js = rep.join(' | '); for (let i = 0; i < js.length; i += 240) console.log('DEPOTKITS' + i + ' ' + js.slice(i, i + 240)); } }
 // greenery inside the aprons: instances and trunk colliders removed (after every tree is put)
 function clearKits() { if (!DKITS.length) return 0; const v = new THREE.Vector3(); let n = 0; const inAny = (x, z) => DKITS.some(k => kitInside(k.K, x, z, 1.5));
@@ -1824,6 +1828,38 @@ function clearKits() { if (!DKITS.length) return 0; const v = new THREE.Vector3(
 // where the player's vehicle is: in a bay of a depot apron
 function kitBay(x, z) { for (const k of DKITS) { const [a, b] = k.K.loc(x, z); if (b < k.B0 + 0.3 || b > k.B0 + 1 + KIT.len + 1.5) continue; if (a > KIT.un[0] - 0.8 && a < KIT.un[1] + 0.8) return { k, kind: 'un' }; if (a > KIT.ld[0] - 0.8 && a < KIT.ld[1] + 0.8) return { k, kind: 'ld' }; } return null; }
 const kitAt = (x, z) => DKITS.find(k => kitInside(k.K, x, z, 0.5));
+// PNJ trucks on the aprons: the player's driver / the outside carrier when they come for a pickup (loading bay), and other companies' trucks
+// that come and go (unloading or loading bay). Seen only near the depot; they come in forward, back out, then leave.
+const DTRUCKS = [], DTRUCK_MODELS = () => ['V_Truck_001', 'V_Truck_030', 'Truck_A'].filter(n => proto[n]);
+function kitTruckPath(k, bay) { const ac = (KIT[bay][0] + KIT[bay][1]) / 2, B1 = k.B0 + 1 + KIT.len, mid = k.B0 + 1 + KIT.len / 2 + 0.5, e = k.B0 + KIT.depth;
+  const P = (a, b) => k.K.f(a, b);
+  return { inP: [P(0, e + 14), P(0, e + 5), P(ac * 0.55, B1 + 2), P(ac, B1 - 1.5), P(ac, mid)], outP: [P(ac, B1 + 1.5), P(ac * 1.25, e + 3), P(ac * 0.4, e + 8), P(0, e + 16)] }; }
+function kitTruckSpawn(k, bay, why, stay, parked) { const ms = DTRUCK_MODELS(); if (!ms.length) return null; const n = ms[(DKITS.indexOf(k) + DTRUCKS.length + (why === 'pickup' ? 0 : 1)) % ms.length];
+  const o = makeObject(n), P = kitTruckPath(k, bay), st = parked ? P.inP[P.inP.length - 1] : P.inP[0]; o.position.set(st[0], kitGroundY(st[0], st[1]) + 0.18, st[1]);
+  const b2 = parked ? P.inP[P.inP.length - 2] : P.inP[1]; o.rotation.y = Math.atan2(b2[0] - st[0], b2[1] - st[1]) + Math.PI; if (parked) o.rotation.y += Math.PI; scene.add(o);
+  const t = { k, bay, why, o, P, seg: parked ? 'wait' : 'in', i: 1, wait: stay, len: (() => { try { const s3 = proto[n].bb.getSize(new THREE.Vector3()); return Math.max(s3.x, s3.z); } catch (e) { return 6; } })() };
+  DTRUCKS.push(t); k.busy[bay] = t; return t; }
+function kitTruckGone(t) { scene.remove(t.o); DTRUCKS.splice(DTRUCKS.indexOf(t), 1); if (t.k.busy[t.bay] === t) delete t.k.busy[t.bay]; }
+function updateDepotTrucks(dt) { if (!DKITS.length) return; const now = gameNow(), co = myCompany();
+  for (const k of DKITS) { const near = !inside && Math.hypot(k.d.cx - player.pos.x, k.d.cz - player.pos.z) < 260;
+    if (!near) { for (const t of DTRUCKS.filter(t => t.k === k)) kitTruckGone(t); continue; }
+    // the player's pickup: the truck is at the depot around the middle of the round trip
+    if (k.net === 'h' && co && co.pickups) for (const p of co.pickups) { if (p.from !== k.d.name) continue; const mid = (p.t0 + p.due) / 2, a = mid - 8, b = mid + 8;
+      if (now >= a - 6 && now < b && !DTRUCKS.some(t => t.pk === p)) { if (k.busy.ld && k.busy.ld.why !== 'pickup') kitTruckGone(k.busy.ld); const t = kitTruckSpawn(k, 'ld', 'pickup', 0, now >= a); if (t) { t.pk = p; t.until = b; } } }
+    // other companies' trucks, now and then, on a free bay where the player is not
+    const pv = player.inCar ? kitBay(player.pos.x, player.pos.z) : null;
+    if (nowS() > (k.nextPnj || 0)) { const free = ['un', 'ld'].filter(b => !k.busy[b] && !(pv && pv.k === k && pv.kind === b)); k.nextPnj = nowS() + 70 + Math.random() * 110;
+      if (free.length && k.nextPnj > 0 && (k.seen || Math.random() < 0.7)) kitTruckSpawn(k, free[Math.floor(Math.random() * free.length)], 'pnj', 25 + Math.random() * 35, false); k.seen = true; } }
+  for (const t of DTRUCKS.slice()) { const o = t.o;
+    if (t.seg === 'wait') { if (t.why === 'pickup' ? now >= t.until || !(co && co.pickups && co.pickups.includes(t.pk)) : (t.wait -= dt) <= 0) { t.seg = 'out'; t.i = 0; } continue; }
+    const L2 = t.seg === 'in' ? t.P.inP : t.P.outP, tg = L2[t.i], dx = tg[0] - o.position.x, dz = tg[1] - o.position.z, d = Math.hypot(dx, dz), rev = t.seg === 'out' && t.i === 0, sp = (rev ? 2.2 : 5) * dt;
+    if (d > 0.05) { const want = Math.atan2(dx, dz) + (rev ? 0 : Math.PI); let dy = ((want - o.rotation.y) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI; o.rotation.y += Math.max(-1.6 * dt, Math.min(1.6 * dt, dy)); }
+    if (d <= sp) { o.position.x = tg[0]; o.position.z = tg[1]; t.i++; if (t.i >= L2.length) { if (t.seg === 'in') t.seg = 'wait'; else kitTruckGone(t); } }
+    else { o.position.x += dx / d * sp; o.position.z += dz / d * sp; }
+    o.position.y = kitGroundY(o.position.x, o.position.z) + 0.18; } }
+// the player's vehicle does not drive through them
+function kitTruckPush(o) { for (const t of DTRUCKS) { const ry = t.o.rotation.y, fx = -Math.sin(ry), fz = -Math.cos(ry), h = Math.max(1, t.len / 2 - 1.2);
+    for (const s2 of [-h, 0, h]) { const cx = t.o.position.x + fx * s2, cz = t.o.position.z + fz * s2, dx = o.position.x - cx, dz = o.position.z - cz, d = Math.hypot(dx, dz); if (d < 2.6 && d > 0.01) { o.position.x += dx / d * (2.6 - d); o.position.z += dz / d * (2.6 - d); return true; } } } return false; }
 function smallHouses() { return BUILD.row.filter(n => proto[n] && !DESIG_SET.has(modelBase(n)) && proto[n].bb.max.y < 11 && (() => { const f = footprint(n, 0); return f.maxx - f.minx < 16 && f.maxz - f.minz < 14; })()); }
 function buildVillage(v, idx) { // common plan of the 4 villages: main street + 2 cross streets + back street (one loop, no dead end), shops at the entrance, houses and low flats, a warehouse
   const [a, b] = v.road.slice(-2), L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, px = -uz, pz = ux;
@@ -1929,7 +1965,7 @@ function buildAirport(A) { // one layout for every city (from the user airport p
   const R0 = apRect(A, -295, -42, 295, 96), R1 = apRect(A, -112, 96, 112, 176); for (const r of [R0, R1]) { NOGREEN.push(r); zoneGround(r, 0x8fa39a); } // airside + landside only (no big empty rectangle)
   const flatR = (u, w, lu, lw, y, mat) => { const [x, z] = P_(u, w), sw = Math.abs(Math.sin(A.a)) > 0.5; flat(sw ? lw : lu, sw ? lu : lw, x, y, z, mat); };
   // big car park in front of the terminal (124 x 44 m, 2 rows of bays)
-  flatR(0, 143, 124, 44, 0.07, asphaltMat); flatR(0, 143, 110, 0.15, 0.08, paintMat);
+  flatR(0, 143, 124, 44, 0.07, asphaltMat); flatR(0, 143, 110, 0.15, 0.08, paintMat); KIT_AVOID.push([P_(-63, 120), P_(63, 120), P_(63, 166), P_(-63, 166)]);
   for (let u = -58; u <= 58; u += 2.8) if (Math.abs(u) > 5) { flatR(u, 158, 0.12, 5.2, 0.08, paintMat); flatR(u, 128, 0.12, 5.2, 0.08, paintMat); }
   const civil = CARS.filter(n => !/Police|SMAT|Taxi|Ambulance|Fire|Post|IceCream/i.test(n));
   for (let k = 0; k < 26; k++) { const u = -56.6 + Math.floor(rr(0, 40)) * 2.8; if (Math.abs(u) < 6) continue; const [x, z] = P_(u, k % 2 ? 158 : 128); parkCar(pick(civil), x, z, (k % 2 ? Math.PI : 0) + A.a); }
@@ -3092,6 +3128,7 @@ function updatePlayerCar(dt) {
     const dx = o.position.x - c.obj.position.x, dz = o.position.z - c.obj.position.z, d = Math.abs(o.position.y - c.obj.position.y) > 2.5 ? 99 : Math.hypot(dx, dz);
     if (d < 2.6 && d > 0.01) { hit = true; o.position.x += dx / d * (2.6 - d); o.position.z += dz / d * (2.6 - d); }
   }
+  if (DTRUCKS.length && kitTruckPush(o)) hit = true; // PNJ trucks on the depot aprons
   for (const sp of parkedSpots) {
     const dx = o.position.x - sp.x, dz = o.position.z - sp.z; if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue;
     const d = Math.hypot(dx, dz); if (d < 2.4 && d > 0.01) { hit = true; o.position.x += dx / d * (2.4 - d); o.position.z += dz / d * (2.4 - d); }
@@ -3249,7 +3286,7 @@ window.startGame = (free) => {
 };
 
 function updateGame(dt) {
-  try { updateYardTrucks(dt); } catch (e) {}
+  try { updateYardTrucks(dt); } catch (e) {} try { updateDepotTrucks(dt); } catch (e) { frameErr('camions dépôt', e); }
   obstacles.length = 0;
   if (!game.on) return;
   try { // one failing part no longer stops the HUD, the camera, the clock and the economy
@@ -10527,6 +10564,31 @@ function start() {
               ob.h = +ob.h.toFixed(2); r[sn] = ob; }
             out.push({ n: D.n, k: D.k, rot: +D.rot.toFixed(2), r }); }
           const js = JSON.stringify(out); for (let i = 0; i < js.length; i += 240) console.log('KITSCAN' + String(i).padStart(6, '0') + ' ' + js.slice(i, i + 240)); })();
+      } else if (auto === 'kitinfo') { game.on = true; for (const k of DKITS) { console.log('KITINFO ' + k.name + ' · ' + k.K.side + ' ' + k.K.sh + ' · ' + JSON.stringify(k.bad)); if (k.net === 'rail') for (const [sd, b] of Object.entries(k.all4)) console.log('KITSIDE ' + k.name + ' ' + sd + ' ' + JSON.stringify(b)); }
+      } else if (auto === 'kittest') { game.on = true; window.PENDING = (async () => { const o = {}, fr = (n, dt = 0.05) => { for (let i = 0; i < n; i++) { updateSignals(dt); try { updateZones(); } catch (e) { o.zerr = e.message; } updateDayNight(dt); updateGame(dt); updatePhone(dt); } };
+          await loadVeh('Truck_030').catch(() => {}); const E = ecoState(); delete E.companies[playerId()]; ECO.createCompany(E.companies, playerId(), 'Bois Test', 'scierie'); L.fac = { i: 0, mode: 'buy', day: GT.day }; const co = myCompany(); co.cash = 50000; L.truck = 'own';
+          const k = DKITS.find(q => q.net === 'h' && q.d.kind === 'foret'), K = k.K, at = (a, b) => K.f(a, b), tr = companyTruck(); o.kit = k.d.name + ' ' + K.side;
+          const place = (a, b) => { const [x, z] = at(a, b); tr.obj.position.set(x, kitGroundY(x, z) + 0.18, z); tr.speed = 0; player.pos.set(x, tr.obj.position.y, z); };
+          // 1. stop in the yellow bay with wood in the truck: unloaded automatically
+          player.inCar = tr; place(-7.7, k.B0 + 7); const S = depotStore(k.d), b0 = S.items.bois || 0; cargoOf(tr).bois = 30; fr(3); o.unload = { before: b0, after: S.items.bois || 0, cargoLeft: cargoOf(tr).bois || 0, banner: document.getElementById('banner').textContent.slice(0, 80) };
+          // 2. the prompts in each bay, E in the blue bay opens the depot menu
+          place(-7.7, k.B0 + 7); o.promptUn = jobPrompt(); place(7.7, k.B0 + 7); o.promptLd = jobPrompt(); o.hud = lifePrompt() || jobPrompt(); kitAction(); o.menu = (document.querySelector('#menu h2, #menu .mt, #menu b') || {}).textContent; closeMenu();
+          // 3. a freight depot: everything carried is unloaded
+          const kf = DKITS.find(q => q.net === 'air'); const Kf = kf.K; { const [x, z] = Kf.f(-7.7, kf.B0 + 7); tr.obj.position.set(x, kitGroundY(x, z) + 0.18, z); player.pos.set(x, tr.obj.position.y, z); } J.inv = { planche: 12 }; fr(3); o.freight = { air: JSON.stringify(((L.airc || {})[kf.d.c] || {}).items || {}), inv: JSON.stringify(J.inv) };
+          // 4. parking on the apron is allowed (car park place of the forest depot)
+          player.inCar = null; { const [x, z] = at(-14.55, k.B0 + 3.5); tr.obj.position.set(x, kitGroundY(x, z) + 0.18, z); o.badParkKit = badlyParked(tr); }
+          // 5. PNJ trucks: near the depot one comes, parks in a bay, waits, backs out and leaves
+          DTRUCKS.length = 0; for (const q of DKITS) { q.busy = {}; q.nextPnj = 0; q.seen = false; } { const [x, z] = at(0, k.B0 + 30); player.pos.set(x, SW, z); }
+          let spawned = -1, waited = -1, gone = -1; for (let i = 0; i < 2400; i++) { fr(1, 0.1); if (spawned < 0 && DTRUCKS.some(t => t.k === k)) spawned = i; if (spawned >= 0 && waited < 0 && DTRUCKS.some(t => t.k === k && t.seg === 'wait')) { waited = i; o.truckAt = (() => { const t = DTRUCKS.find(t => t.k === k); const [a, b] = K.loc(t.o.position.x, t.o.position.z); return { bay: t.bay, a: +a.toFixed(1), b: +b.toFixed(1), model: t.o.name || '' }; })(); } if (waited >= 0 && !DTRUCKS.some(t => t.k === k && t.why === 'pnj')) { gone = i; break; } }
+          o.pnj = { spawnedAt: spawned, parkedAt: waited, goneAt: gone };
+          // 6. the player's pickup: the truck is in the blue bay around the middle of the trip
+          DTRUCKS.length = 0; k.busy = {}; k.nextPnj = nowS() + 9999; S.items.bois = 50; co.employees = co.employees || []; const now = Math.floor(gameNow()); co.pickups = [{ from: k.d.name, dest: 'fac', ext: true, load: { bois: 50 }, n: 50, t0: now - 40, due: now + 40 }];
+          fr(10, 0.1); const pt = DTRUCKS.find(t => t.why === 'pickup'); o.pickup = pt ? { bay: pt.bay, seg: pt.seg } : null;
+          // 7. the player's vehicle does not drive through it
+          if (pt) { player.inCar = tr; const tp = pt.o.position; tr.obj.position.set(tp.x + 0.5, tp.y, tp.z + 0.5); const r = kitTruckPush(tr.obj); o.push = { pushed: r, dist: +Math.hypot(tr.obj.position.x - tp.x, tr.obj.position.z - tp.z).toFixed(2) }; player.inCar = null; }
+          // picture: the forest apron with the pickup truck
+          { const [cx, cz] = at(0, k.B0 + 6); setFreeCam(true); camera.position.set(cx + 10, 22, cz + 30); controls.target.set(cx, 0, cz); controls.update(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); }
+          const js = JSON.stringify(o); for (let i = 0; i < js.length; i += 200) console.log('KITTEST' + i + ' ' + js.slice(i, i + 200)); })();
       } else if (auto === 'machshot') { game.on = true; window.PENDING = (async () => { let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Scierie Test', Q.get('f') || 'scierie'); co = myCompany(); } co.cash = 50000; co.machine = 1;
           if (Q.get('g')) { if (!VCAT.length) await loadVCat(); const car = await buyVeh(null, VCAT[0], { x: player.pos.x + 4, z: player.pos.z }); carInit(car); car.mot = 'origine'; M.money = 9999; garageMenu(car); const ml = document.querySelector('#menu .ml'); if (ml) ml.scrollTop = 260; }
           else { openFactory(); FAC.tab = 'machines'; facRender && facRender(); } })();
