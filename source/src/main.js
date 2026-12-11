@@ -6777,11 +6777,14 @@ function companyTruck() {
 }
 function delivMarker(p) { if (!delivMk) { delivMk = makeMarker(0x16a34a, 30); } delivMk.visible = !!p; if (p) delivMk.position.set(p.x, SW, p.z); }
 function selfOrder() { const co = myCompany(); return co && (co.orders || []).find(o => o.state === 'acceptée' && o.mode === 'self'); }
+// the yellow loading dock inside the yard (or the factory marker at the gate): where the player's truck is loaded for a delivery
+function factoryDock() { const f = myFactory(), s = f && facSpots()[f.i], Z = s && s.yard && s.yard.zone; return Z ? Z.clone() : factoryPos(); }
+function atFactoryDock() { const f = myFactory(), s = f && facSpots()[f.i], Z = s && s.yard && s.yard.zone; return player.pos.distanceTo(factoryPos()) < 12 || !!(Z && Math.abs(player.pos.x - Z.x) < 7.5 && Math.abs(player.pos.z - Z.z) < 4.5); }
 function deliveryPrompt() {
   { const m = L.resM; if (m && m.load && player.inCar && player.pos.distanceTo(destPos(m)) < 9) return 'E : décharger ' + m.load + ' ' + ECO.itemName(m.res); }
   const o = selfOrder(); if (!o || !player.inCar || player.inCar !== coTruck) return null;
   if (o.loaded && player.pos.distanceTo(destPos(o)) < 9) return 'E : décharger ' + o.loaded + ' × ' + ECO.itemName(o.pid);
-  if (!o.loaded && player.pos.distanceTo(factoryPos()) < 12) return 'E : charger le camion (' + (o.qty - o.delivered) + ' restants)';
+  if (!o.loaded && atFactoryDock()) return 'E : charger le camion (' + (o.qty - o.delivered) + ' restants)';
   return null;
 }
 function resMissionAction() {
@@ -6794,8 +6797,8 @@ function resMissionAction() {
 function deliveryAction() {
   if (resMissionAction()) return true;
   const o = selfOrder(), co = myCompany(); if (!o || player.inCar !== coTruck) return false;
-  if (o.loaded && player.pos.distanceTo(destPos(o)) < 9) { const r = ECO.unloadCargo(co, o.id, Math.floor(gameNow())); if (r.done) { banner('✅ Commande livrée : +' + r.amount + ' $', 2200); delivMarker(null); L.gps = null; } else if (r.ok) { banner('📦 ' + r.n + ' déchargés · reste ' + r.left + ' : retourne à l’usine', 2200); delivMarker(factoryPos()); L.gps = factoryPos().clone(); L.gpsLabel = 'Usine'; } else banner(r.why, 1500); return true; }
-  if (!o.loaded && player.pos.distanceTo(factoryPos()) < 12) { const r = ECO.loadCargo(co, o.id); if (r.ok) { banner('🚚 ' + r.n + ' chargés · direction ' + o.client, 2000); const p = destPos(o); delivMarker(p); L.gps = p.clone(); L.gpsLabel = o.client; } else banner(r.why, 1500); return true; }
+  if (o.loaded && player.pos.distanceTo(destPos(o)) < 9) { const r = ECO.unloadCargo(co, o.id, Math.floor(gameNow())); if (r.done) { banner('✅ Commande livrée : +' + r.amount + ' $', 2200); delivMarker(null); L.gps = null; } else if (r.ok) { banner('📦 ' + r.n + ' déchargés · reste ' + r.left + ' : retourne à la zone de chargement jaune de l’usine', 2200); delivMarker(factoryDock()); L.gps = factoryDock(); L.gpsLabel = 'Usine · zone de chargement'; } else banner(r.why, 1500); return true; }
+  if (!o.loaded && atFactoryDock()) { const r = ECO.loadCargo(co, o.id); if (r.ok) { banner('🚚 ' + r.n + ' chargés · direction ' + o.client, 2000); const p = destPos(o); delivMarker(p); L.gps = p.clone(); L.gpsLabel = o.client; } else banner(r.why, 1500); return true; }
   return false;
 }
 function checkRepLoss(co) { if (!co || !ECO.repLost(co)) return false; ECO.loseCompany(ecoState().companies, playerId()); phoneNotify('🏭 ' + co.name, 'Réputation trop basse : tu as perdu ton usine (stocks et trésorerie saisis).'); banner('🏭 Usine perdue : réputation trop basse', 3000); if (FAC.open) facRender(); return true; }
@@ -7152,8 +7155,9 @@ function bindFac(el) {
   el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { FAC.tab = b.dataset.tab; facRender(); });
   el.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { FAC.pick = b.dataset.pick; facRender(); });
   el.querySelectorAll('[data-qty]').forEach(b => b.onclick = () => { FAC.qty = +b.dataset.qty; facRender(); });
-  el.querySelectorAll('[data-make]').forEach(b => b.onclick = () => say2(ECO.startProduction(co, FAC.pick, FAC.qty)));
-  el.querySelectorAll('[data-auto]').forEach(b => b.onclick = () => say2(b.dataset.auto === 'on' ? ECO.setAuto(co, FAC.pick, FAC.qty, true) : (co.auto.on = false, { ok: true })));
+  const toTop = (r) => { if (r && r.ok) { const u = document.getElementById('usine'); for (const s2 of [u, u && u.querySelector('.ub')]) if (s2) s2.scrollTop = 0; } };
+  el.querySelectorAll('[data-make]').forEach(b => b.onclick = () => { const r = ECO.startProduction(co, FAC.pick, FAC.qty); say2(r); toTop(r); });
+  el.querySelectorAll('[data-auto]').forEach(b => b.onclick = () => { const r = b.dataset.auto === 'on' ? ECO.setAuto(co, FAC.pick, FAC.qty, true) : (co.auto.on = false, { ok: true }); say2(r); if (b.dataset.auto === 'on') toTop(r); });
   el.querySelectorAll('[data-dep]').forEach(b => b.onclick = () => { const k = b.dataset.dep; ECO.addStock(co, k, J.inv[k]); delete J.inv[k]; facRender(); });
   el.querySelectorAll('[data-cash]').forEach(b => b.onclick = () => { const v = +b.dataset.cash; if (L.bank < v) return; L.bank -= v; co.cash += v; updateMissionHud(); facRender(); });
   el.querySelectorAll('[data-cashout]').forEach(b => b.onclick = () => { const v = Math.floor(co.cash); co.cash -= v; L.bank += v; updateMissionHud(); facRender(); });
@@ -7169,7 +7173,9 @@ function bindFac(el) {
   el.querySelectorAll('[data-fire]').forEach(b => b.onclick = () => { ECO.fire(co, b.dataset.fire); facRender(); });
   el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { const [id, mode] = b.dataset.mode.split('|'); if (mode !== 'self' && wevOn('greve')) { banner('✊ Grève des transports : livraison PNJ indisponible', 1800); return; } const o = co.orders.find(x => x.id === id);
     const r = ECO.startDelivery(co, id, mode, { slots: 20, tripMin: tripMinutes(o), wait: Math.round(rr(30, 120)) }); if (!r.ok) return say2(r); FAC.deliv = null; if (mode !== 'self') { try { yardTruck(yardOf('fac'), 'out', 'V_Truck_030', 40); } catch (e) {} toast(mode === 'npc' ? 'Ton chauffeur part livrer ' + o.client : 'Un transporteur extérieur prend la livraison pour ' + o.client); }
-    if (mode === 'self') { const tr = companyTruck(); if (!tr) return banner('Il te faut un camion : concession (achat ou location) ou Pack Entrepreneur', 2000); const l = ECO.loadCargo(co, id); closeFactory(); const p = destPos(o); delivMarker(p); L.gps = p.clone(); L.gpsLabel = o.client; banner(l.ok ? '🚚 Camion chargé (' + l.n + ') sur la zone de chargement : conduis jusqu’à ' + o.client : l.why, 2600); }
+    if (mode === 'self') { const tr = companyTruck(); if (!tr) return banner('Il te faut un camion : concession (achat ou location) ou Pack Entrepreneur', 2000); const l = ECO.loadCargo(co, id);
+      { const f = myFactory(), sp = f && facSpots()[f.i], dk = sp && sp.yard && sp.yard.zone; if (dk && player.inCar !== tr) { tr.obj.position.set(dk.x, SW + 0.24, dk.z); tr.obj.rotation.y = -Math.PI / 2; tr.speed = 0; } } /* as the button says: the truck comes out on the yellow loading dock, nose toward the gate */
+      closeFactory(); const p = destPos(o); delivMarker(p); L.gps = p.clone(); L.gpsLabel = o.client; banner(l.ok ? '🚚 Camion chargé (' + l.n + ') sur la zone de chargement : conduis jusqu’à ' + o.client : l.why, 2600); }
     else { banner(mode === 'npc' ? '👷 Le chauffeur part livrer (' + r.trips + ' voyage' + (r.trips > 1 ? 's' : '') + ')' : '🏢 Mission publiée : un transporteur va l’accepter', 2000); facRender(); } });
   el.querySelectorAll('[data-sq]').forEach(b => b.onclick = () => { FAC.sq = +b.dataset.sq; facRender(); });
   el.querySelectorAll('[data-cev]').forEach(b => b.onclick = () => { FAC.cev = +b.dataset.cev; facRender(); });
@@ -8180,11 +8186,17 @@ function openBigMap(mode) { // full-screen map of the whole world (5 towns, moto
     box(-HALF, -HALF, HALF, HALF, '#c9ccd6'); for (const T of TOWNS) box(T.x - T.h, T.z - T.h, T.x + T.h, T.z + T.h, '#c9ccd6');
     g.fillStyle = 'rgba(40,44,60,.5)'; if (V.s > 0.25) for (const p of placed) { const [a, b] = w2s(p.x0, p.z0); g.fillRect(a, b, Math.max(1, (p.x1 - p.x0) * V.s), Math.max(1, (p.z1 - p.z0) * V.s)); }
     g.lineCap = 'round'; for (const r of WORLD_ROADS) { if (r.rail) continue; g.strokeStyle = r.hw ? '#f5b041' : '#3c3f47'; g.lineWidth = Math.max(r.hw ? 3 : 2, r.w * V.s); g.beginPath(); r.pts.forEach((p, k2) => { const [a, b] = w2s(p[0], p[1]); k2 ? g.lineTo(a, b) : g.moveTo(a, b); }); g.stroke(); }
-    const dot = (x, z, col, r, txt) => { const [a, b] = w2s(x, z); g.fillStyle = col; g.beginPath(); g.arc(a, b, r, 0, 7); g.fill(); if (txt) { g.font = 'bold 13px sans-serif'; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3; g.strokeText(txt, a + r + 3, b + 4); g.fillText(txt, a + r + 3, b + 4); } };
-    for (const [n, x, z] of [['Ville Principale', 0, 0], ...Object.entries(WORLD.cities).map(([k2, q]) => [CITY_NAME[k2], q[0], q[1]]), ...WORLD.villages.map(v => [v.n, v.road[v.road.length - 1][0], v.road[v.road.length - 1][1]])]) dot(x, z, 'rgba(0,0,0,0)', 0, n);
-    if (V.s > 0.12) for (const [n, x, z] of destinations()) dot(x, z, 'rgba(255,255,255,.9)', 5, V.s > 0.35 ? n : '');
-    for (const p of myPlaces()) dot(p.x, p.z, '#2e7d32', 8, p.ic + (V.s > 0.2 ? ' ' + p.t : ''));
-    dot(player.pos.x, player.pos.z, '#e53935', 7, 'Moi'); };
+    // names: written last, by priority (me, my places, towns, villages, destinations), right of the dot, else left / above / below; a name that would cover another is left out (zoom in to see it)
+    const labs = [], dot = (x, z, col, r, txt, pr) => { const [a, b] = w2s(x, z); g.fillStyle = col; g.beginPath(); g.arc(a, b, r, 0, 7); g.fill(); if (txt) labs.push([txt, a, b, r, pr]); };
+    for (const [n, x, z] of [['Ville Principale', 0, 0], ...Object.entries(WORLD.cities).map(([k2, q]) => [CITY_NAME[k2], q[0], q[1]])]) dot(x, z, 'rgba(0,0,0,0)', 0, n, 2);
+    for (const v of WORLD.villages) dot(v.road[v.road.length - 1][0], v.road[v.road.length - 1][1], 'rgba(0,0,0,0)', 0, v.n, 3);
+    if (V.s > 0.12) for (const [n, x, z] of destinations()) dot(x, z, 'rgba(255,255,255,.9)', 5, V.s > 0.35 ? n : '', 4);
+    for (const p of myPlaces()) dot(p.x, p.z, '#f5c518', 8, p.ic + (V.s > 0.2 ? ' ' + p.t : ''), 1);
+    dot(player.pos.x, player.pos.z, '#e53935', 7, 'Moi', 0);
+    const taken = []; g.font = 'bold 13px sans-serif'; g.lineJoin = 'round';
+    for (const [t, a, b, r, pr] of labs.sort((p, q) => p[4] - q[4])) { const w = g.measureText(t).width;
+      const spot = [[a + r + 3, b + 4], [a - r - 3 - w, b + 4], [a - w / 2, b - r - 5], [a - w / 2, b + r + 15]].map(([x0, y0]) => [x0, y0, [x0 - 2, y0 - 13, x0 + w + 2, y0 + 4]]).find(([, , q]) => q[0] >= 0 && q[2] <= CW && q[1] >= 0 && q[3] <= CH && !taken.some(o => q[0] < o[2] && q[2] > o[0] && q[1] < o[3] && q[3] > o[1]));
+      if (!spot) continue; taken.push(spot[2]); g.fillStyle = pr === 1 ? '#ffe082' : '#fff'; g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 3; g.strokeText(t, spot[0], spot[1]); g.fillText(t, spot[0], spot[1]); } };
   const zoom = (f, px = CW / 2, pz = CH / 2) => { const [wx, wz] = s2w(px, pz); V.s = Math.max(minS(), Math.min(3, V.s * f)); V.x = wx - (px - CW / 2) / V.s; V.z = wz - (pz - CH / 2) / V.s; draw(); };
   fit(); V.s = Q.get('world') ? minS() : Math.max(minS(), 0.6); if (Q.get('world')) { V.x = 0; V.z = 0; } draw();
   const onResize = () => { fit(); V.s = Math.max(minS(), V.s); draw(); }; addEventListener('resize', onResize);
@@ -8777,7 +8789,7 @@ const APP = {
     qHero(s, { ic: 'crown', k: 'Patrimoine', v: P.length + ' bien' + (P.length > 1 ? 's' : ''), sub: 'Touche un bien pour lancer le GPS' });
     const c = qCard(s, 'Mes biens', 'pin');
     for (const p of P.map(p => ({ ...p, d: pdist(p.x, p.z) })).sort((a, b) => a.d - b.d)) qAct(c, { em: p.ic, t: p.t, sub: p.city, meta: qD(p.d), fn: () => { L.gps = new THREE.Vector3(p.x, 0, p.z); L.gpsLabel = p.t; togglePhone(false); banner('📍 GPS : ' + p.t + ' (' + p.city + ')', 1600); } }); },
-  carte(s) { const c = pel('canvas', 'pmap'); c.width = 240; c.height = 240; s.append(c); PH.mapCanvas = c; drawPhoneMap();
+  carte(s) { const c = pel('canvas', 'pmap'); c.width = 240; c.height = 240; s.append(c); PH.mapCanvas = c; c.onclick = () => openBigMap('gps'); drawPhoneMap();
     const box = pel('div', 'pgps'); s.append(box); PH.gpsBox = box; drawPhoneGps();
     const k = qCard(s);
     if (L.gps) qAct(k, { ic: 'close', t: 'Effacer l’itinéraire', fn: () => { L.gps = null; } });
@@ -8945,25 +8957,34 @@ function worldMapCanvas() {
   const box = (x0, z0, x1, z1, col) => { const [a, b] = P2(x0, z0), [c2, d] = P2(x1, z1); g.fillStyle = col; g.fillRect(a, b, c2 - a, d - b); };
   box(-HALF, -HALF, HALF, HALF, '#7c8696'); for (const T of TOWNS) box(T.x - T.h, T.z - T.h, T.x + T.h, T.z + T.h, '#7c8696');
   for (const f of WORLD.forests) box(...f.rect, '#2e6b2a'); for (const q of WORLD.quarries) box(...q.rect, '#9e8f86'); if (WORLD.farm && WORLD.farm.rect) box(...WORLD.farm.rect, '#c9b458');
-  g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.6)'; g.fillStyle = '#fff';
-  const lab = (s, x, z) => { const [a, b] = P2(x, z); g.strokeText(s, a, b); g.fillText(s, a, b); };
-  lab('Ville Principale', 0, 30); for (const T of TOWNS) lab(T.name, T.x, T.z + 8); g.font = '16px sans-serif';
-  for (const f of WORLD.forests) lab('🌲 ' + f.n, (f.rect[0] + f.rect[2]) / 2, f.rect[1] - 14); for (const q of WORLD.quarries) lab('⛏️ ' + q.n, (q.rect[0] + q.rect[2]) / 2, q.rect[1] - 14);
-  for (const v of WORLD.villages) { const e = v.road[v.road.length - 1]; lab('🏘️ ' + v.n, e[0], e[1]); }
-  for (const A of WORLD.airports) lab('✈️', A.rx, A.rz); for (const A of WORLD.aires || []) lab('⛽', A.x, A.z);
+  // names: kept as a list (rank 0 towns, 1 places, 2 icons) and written by drawWorldOn at a fixed screen size, so they stay readable on a phone
+  const LB = WMAP.labels = [['Ville Principale', 0, 30, 0], ...TOWNS.map(T => [T.name, T.x, T.z + 8, 0])];
+  for (const f of WORLD.forests) LB.push(['🌲 ' + f.n, (f.rect[0] + f.rect[2]) / 2, f.rect[1] - 14, 1]); for (const q of WORLD.quarries) LB.push(['⛏️ ' + q.n, (q.rect[0] + q.rect[2]) / 2, q.rect[1] - 14, 1]);
+  for (const v of WORLD.villages) { const e = v.road[v.road.length - 1]; LB.push(['🏘️ ' + v.n, e[0], e[1], 1]); }
+  for (const A of WORLD.airports) LB.push(['✈️', A.rx, A.rz, 2]); for (const A of WORLD.aires || []) LB.push(['⛽', A.x, A.z, 2]);
   return WMAP.c = c;
 }
-function drawWorldOn(cv, cx, cz, span) { // world map centred on (cx, cz), span metres wide, player arrow + GPS
+function drawWorldOn(cv, cx, cz, span, dpr) { // world map centred on (cx, cz), span metres wide, player arrow + GPS; dpr = canvas pixels per screen pixel (measured if not given)
   const g = cv.getContext('2d'), W = cv.width, src = worldMapCanvas(), k = WMAP.S / (2 * WMAP.ext), s = span * k; g.fillStyle = '#2b3240'; g.fillRect(0, 0, W, W);
-  g.drawImage(src, (cx + WMAP.ext) * k - s / 2, (cz + WMAP.ext) * k - s / 2, s, s, 0, 0, W, W);
+  if (!dpr) { const r = cv.getBoundingClientRect(); dpr = r.width > 0 ? W / r.width : 1; } const u = Math.max(1, dpr);
+  g.imageSmoothingEnabled = true; g.drawImage(src, (cx + WMAP.ext) * k - s / 2, (cz + WMAP.ext) * k - s / 2, s, s, 0, 0, W, W);
   const toC = (x, z) => [((x - cx) / span + 0.5) * W, ((z - cz) / span + 0.5) * W];
-  g.textAlign = 'center'; g.font = '14px sans-serif'; for (const p of myPlaces()) { const [a1, b1] = toC(p.x, p.z); if (a1 > -10 && b1 > -10 && a1 < W + 10 && b1 < W + 10) { g.fillStyle = '#2e7d32'; g.beginPath(); g.arc(a1, b1, 10, 0, 7); g.fill(); g.fillText(p.ic, a1, b1 + 5); } } g.textAlign = 'left';
-  const tg = gpsTarget(); if (tg) { const [a, b] = toC(player.pos.x, player.pos.z), [c2, d] = toC(tg.x, tg.z); g.strokeStyle = '#2196f3'; g.lineWidth = 3; g.beginPath(); g.moveTo(a, b); g.lineTo(c2, d); g.stroke(); g.fillStyle = '#e53935'; g.beginPath(); g.arc(c2, d, 6, 0, 7); g.fill(); }
-  const [px, pz] = toC(player.pos.x, player.pos.z); g.fillStyle = '#fff'; g.strokeStyle = '#1565c0'; g.lineWidth = 3; g.beginPath(); g.arc(px, pz, 7, 0, 7); g.fill(); g.stroke();
+  const tg = gpsTarget(); if (tg) { const [a, b] = toC(player.pos.x, player.pos.z), [c2, d] = toC(tg.x, tg.z); g.strokeStyle = '#2196f3'; g.lineWidth = 3 * u; g.beginPath(); g.moveTo(a, b); g.lineTo(c2, d); g.stroke(); g.fillStyle = '#e53935'; g.beginPath(); g.arc(c2, d, 6 * u, 0, 7); g.fill(); }
+  // names at a fixed screen size (13 px towns, 11 px places), towns first; a name that would cover one already written is left out (it shows when zoomed in)
+  const taken = [], free = (r) => !taken.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]), hold = (x, z, rr) => { const [a, b] = toC(x, z); taken.push([a - rr, b - rr, a + rr, b + rr]); };
+  hold(player.pos.x, player.pos.z, 9 * u); for (const p of myPlaces()) hold(p.x, p.z, 11 * u); // the player and my places are never covered by a name
+  g.textAlign = 'left'; g.lineJoin = 'round';
+  for (const rank of [0, 1, 2]) for (const [t, x, z, rk] of WMAP.labels || []) { if (rk !== rank) continue; const [a, b] = toC(x, z); if (a < -20 || b < -20 || a > W + 20 || b > W + 20) continue;
+    g.font = (rk === 0 ? 'bold ' + 13 * u : rk === 1 ? '600 ' + 11 * u : 13 * u) + 'px system-ui,sans-serif'; const w = g.measureText(t).width, h = (rk === 0 ? 13 : 11) * u, x0 = Math.max(2 * u, Math.min(W - w - 2 * u, a - w / 2));
+    const y0 = [b, b - h - 6 * u, b + h + 12 * u].find(y => y > h && y < W - 2 * u && free([x0 - 2 * u, y - h, x0 + w + 2 * u, y + 3 * u])); if (y0 === undefined) continue;
+    taken.push([x0 - 2 * u, y0 - h, x0 + w + 2 * u, y0 + 3 * u]); g.lineWidth = 3 * u; g.strokeStyle = 'rgba(0,0,0,.65)'; g.fillStyle = rk === 0 ? '#fff' : '#f3f4f6'; g.strokeText(t, x0, y0); g.fillText(t, x0, y0); }
+  g.textAlign = 'center'; g.font = 14 * u + 'px sans-serif'; for (const p of myPlaces()) { const [a1, b1] = toC(p.x, p.z); if (a1 > -10 && b1 > -10 && a1 < W + 10 && b1 < W + 10) { g.fillStyle = '#2e7d32'; g.beginPath(); g.arc(a1, b1, 10 * u, 0, 7); g.fill(); g.fillText(p.ic, a1, b1 + 5 * u); } } g.textAlign = 'left';
+  const [px, pz] = toC(player.pos.x, player.pos.z); g.fillStyle = '#fff'; g.strokeStyle = '#1565c0'; g.lineWidth = 3 * u; g.beginPath(); g.arc(px, pz, 7 * u, 0, 7); g.fill(); g.stroke();
 }
-function openWorldMap() { const d = document.createElement('div'); d.id = 'wmapov'; d.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(10,14,24,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px';
-  const cv = document.createElement('canvas'), S = Math.min(innerWidth, innerHeight) - 90; cv.width = cv.height = Math.max(240, Math.floor(S)); cv.style.borderRadius = '14px'; d.append(cv);
-  const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Fermer la carte du monde'; b.onclick = () => d.remove(); d.append(b); document.body.append(d); drawWorldOn(cv, 0, 0, 8600); }
+function openWorldMap() { const land = innerWidth > innerHeight * 1.2, d = document.createElement('div'); d.id = 'wmapov'; d.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(10,14,24,.88);display:flex;flex-direction:' + (land ? 'row' : 'column') + ';align-items:center;justify-content:center;gap:10px';
+  const cv = document.createElement('canvas'), S = Math.max(220, Math.floor(land ? Math.min(innerHeight - 16, innerWidth - 190) : Math.min(innerWidth - 16, innerHeight - 76))), dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = cv.height = Math.round(S * dpr); cv.style.width = cv.style.height = S + 'px'; cv.style.borderRadius = '14px'; d.append(cv);
+  const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Fermer la carte du monde'; b.onclick = () => d.remove(); d.append(b); document.body.append(d); drawWorldOn(cv, 0, 0, 8600, dpr); }
 window._wmap = openWorldMap;
 function drawPhoneMap() {
   if (PH.mapCanvas && (Math.abs(player.pos.x) > HALF + 20 || Math.abs(player.pos.z) > HALF + 20) && !inside) { drawWorldOn(PH.mapCanvas, player.pos.x, player.pos.z, 900); return; }
@@ -10372,6 +10393,15 @@ function start() {
           for (const n of L2) { if (/^V_/.test(n)) await loadVeh(n.slice(2)).catch(() => {}); if (!proto[n]) continue; const o = makeObject(n), x = 3000 + (k % 4) * 7, z = 3000 + Math.floor(k / 4) * 8; o.position.set(x, 300, z); o.rotation.y = Math.PI / 2; scene.add(o); spinWheels(o, 3, 0.37);
             for (const w of o.userData.wheels || []) w.pv.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(0xff2020); } }); k++; }
           camera.position.set(3010, 302.5, 3017); controls.target.set(3010, 300.6, 3004); controls.update(); })();
+      } else if (auto === 'facreal') { game.on = true; window.PENDING = (async () => { await loadVeh('Truck_030').catch(() => {}); const E = ecoState(); delete E.companies[playerId()]; ECO.createCompany(E.companies, playerId(), 'Test Bois', 'scierie'); L.fac = { i: 0, mode: 'buy', day: GT.day }; const co = myCompany(); co.cash = 60000; L.bank = 50000;
+          ECO.hire(co, 'fabrication', 'Paul Martin', { spec: 'scierie', xp: 0 }); if (Q.get('drv')) ECO.hire(co, 'chauffeur', 'Karim Diallo', { spec: 'conduite', xp: 0 }); co.stockRaw.bois = 200; L.truck = 'own'; companyTruck(); ECO.refreshOrders(co, Math.floor(gameNow())); for (const o of co.orders) co.stockProd[o.pid] = (co.stockProd[o.pid] || 0) + o.qty + 5;
+          window.TT = { co: () => myCompany(), FAC, GT, ECO, ecoTick, facRender, openFactory, closeFactory, deliveryPrompt, deliveryAction, factoryPos, destPos, facSpots, player, coTruck: () => coTruck, companyTruck, L, J, updateZones, interact: () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', key: 'e', bubbles: true })), cam: (x, y, z, tx, tz) => { setFreeCam(true); camera.position.set(x, y, z); controls.target.set(tx, 0, tz); controls.update(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); } };
+          FAC.tab = Q.get('ftab') || 'machines'; openFactory(); console.log('FACREAL ready orders=' + co.orders.length); })();
+      } else if (auto === 'whreal') { game.on = true; window.PENDING = (async () => { initWarehouses(); const out = { wh: [], fac: [] };
+          // every warehouse door and every factory reception door: walk up to it from the yard side, the body is not pushed away, the E prompt shows and E opens the right screen
+          for (const w of WH.list) { const d = w.d; player.inCar = null; player.pos.set(d.x, SW, d.z + 1.2); for (let i = 0; i < 6; i++) step(); const dist = +Math.hypot(player.pos.x - d.x, player.pos.z - d.z).toFixed(2), pr = interiorPrompt(); let menu = false; if (pr) { warehouseMenu(w); menu = /Louer|Acheter|stock/i.test((document.getElementById('menu') || document.body).textContent); closeMenu(); } out.wh.push([w.size[0], dist, pr ? 1 : 0, menu ? 1 : 0]); }
+          for (const sp of facSpots()) { const d = sp.door; if (!d) { out.fac.push('nodoor'); continue; } player.pos.set(d.x + d.out[0] * 1.4, SW, d.z + d.out[1] * 1.4); for (let i = 0; i < 6; i++) step(); out.fac.push([+Math.hypot(player.pos.x - d.x, player.pos.z - d.z).toFixed(2), nearDoor() === d ? 1 : 0]); }
+          const js = JSON.stringify(out); for (let i = 0; i < js.length; i += 240) console.log('WHREAL' + i + ' ' + js.slice(i, i + 240)); })();
       } else if (auto === 'machshot') { game.on = true; window.PENDING = (async () => { let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Scierie Test', Q.get('f') || 'scierie'); co = myCompany(); } co.cash = 50000; co.machine = 1;
           if (Q.get('g')) { if (!VCAT.length) await loadVCat(); const car = await buyVeh(null, VCAT[0], { x: player.pos.x + 4, z: player.pos.z }); carInit(car); car.mot = 'origine'; M.money = 9999; garageMenu(car); const ml = document.querySelector('#menu .ml'); if (ml) ml.scrollTop = 260; }
           else { openFactory(); FAC.tab = 'machines'; facRender && facRender(); } })();
