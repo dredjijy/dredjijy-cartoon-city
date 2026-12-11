@@ -1764,8 +1764,66 @@ function depotAt(x, z, kind, name, rot = 0) { // GDD §21.3.1: small storage dep
   depotLook(x, z, rot, kind);
   const pos = new THREE.Vector3(x + Math.sin(rot) * (DEPOT_H + 3), 0, z + Math.cos(rot) * (DEPOT_H + 3)), mk = makeMarker(0x8d6e63, 6); mk.position.copy(pos);
   groundSign('📦 Dépôt · ' + name, '#5d4037', x + Math.sin(rot) * (DEPOT_H + 8), z + Math.cos(rot) * (DEPOT_H + 8), rot, 0.06);
-  const d = { kind, name, pos, mk }; depots.push(d); jobSpots.push({ kind: 'depot', def: { label: '📦 Dépôt ' + name }, pos, mk, dep: d }); return d;
+  const d = { kind, name, pos, mk, cx: x, cz: z, rot }; depots.push(d); jobSpots.push({ kind: 'depot', def: { label: '📦 Dépôt ' + name }, pos, mk, dep: d }); return d;
 }
+// ---- every depot (forests, quarries, rail and air freight) gets an apron beside its yard: car park (4 places), truck park (2 places),
+// an unloading bay (yellow, hatched) and a loading bay (blue), used by the player and by the PNJ trucks. The side is the first one with nothing
+// built on it (road, railway, building, car park, water, resource, prop); the ground follows the terrain; the greenery inside is removed (clearKits).
+// Kit coordinates: a along the yard edge, b outward from it; B0 = where the kit starts (front: in the empty strip before the hall door).
+const DEPOT_KITS_ON = !!Q.get('kits'); // depot aprons: work in progress, on with ?kits=1 until they are finished
+const DKITS = [], KIT_GREEN = /^(Tree|Bush|N_|KF_Tree|KF_Bush|KF_Rock|KF_Grass|KF_Flower|KF_Plant|KF_Mushroom|KF_Stump|KF_Log|Rock|Grass|Flower|Plant|Fern|Mushroom|Stump|Cact|Pine|Palm|K_Tree|K_Bush|K_Rock)/i;
+const KIT = { un: [-10.2, -5.2], ld: [5.2, 10.2], trk: [11.0, 15.6, 20.2], car: [-20.8, -18.3, -15.8, -13.3, -10.8], len: 12, carLen: 5, depth: 15, half: 22 };
+const kitBluMat = new THREE.MeshStandardMaterial({ color: 0x1e88e5, roughness: 0.8 }), kitGroundMat = new THREE.MeshStandardMaterial({ color: 0x9c9890, roughness: 1 });
+function kitFrame(D, side) { const c = Math.cos(D.rot || 0), s = Math.sin(D.rot || 0), at = (u, v) => [D.cx + u * c + v * s, D.cz - u * s + v * c];
+  const S = { front: [(a, b) => at(a, 16 + b), -6], back: [(a, b) => at(-a, -10 - b), 0], left: [(a, b) => at(-17 - b, 3 + a), 0], right: [(a, b) => at(17 + b, 3 - a), 0] }[side];
+  const f = S[0], [ox, oz] = f(0, 0), [ax, az] = f(1, 0), [bx, bz] = f(0, 1), ua = [ax - ox, az - oz], ub = [bx - ox, bz - oz];
+  return { side, f, B0: S[1], ub, loc: (x, z) => [(x - ox) * ua[0] + (z - oz) * ua[1], (x - ox) * ub[0] + (z - oz) * ub[1]] }; }
+function kitInside(K, x, z, m = 0) { const [a, b] = K.loc(x, z); return a > -KIT.half - m && a < KIT.half + m && b > K.B0 - m && b < K.B0 + KIT.depth + m; }
+function kitCheck(D, K, track) { const bad = {}, B1 = K.B0 + KIT.depth, inc = (k) => { bad[k] = (bad[k] || 0) + 1; };
+  const rails = WORLD_ROADS.filter(r => r.rail), near = (R, x, z, d) => R.pts.some((q, i) => { if (i + 1 >= R.pts.length) return false; const [ax, az] = q, [bx, bz] = R.pts[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)); return Math.hypot(x - ax - dx * t, z - az - dz * t) < d; });
+  for (let a = -KIT.half; a <= KIT.half; a += 2) for (let b = K.B0; b <= B1; b += 1.5) { const [x, z] = K.f(a, b), lane = track && Math.abs(a) < 4.6;
+    if (!lane && onRoadway(x, z)) inc('route'); if (rails.some(R => near(R, x, z, 6))) inc('rail'); if (placed.some(q => x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1)) inc('bâtiment');
+    if (lotsParking.some(l => Math.abs(x - l.x) < 21 && Math.abs(z - l.z) < 21)) inc('parking'); if (WORLD.lakes.some(([, lx, lz, lr]) => Math.hypot(x - lx, (z - lz) / 0.75) < lr + 4)) inc('eau');
+    const h = worldH(x, z); if (h < -0.05 || h > 0.6) inc('relief'); }
+  const C = [K.f(-KIT.half - 1, K.B0 - 1), K.f(KIT.half + 1, K.B0 - 1), K.f(KIT.half + 1, B1 + 1), K.f(-KIT.half - 1, B1 + 1)], X0 = Math.min(...C.map(c => c[0])), X1 = Math.max(...C.map(c => c[0])), Z0 = Math.min(...C.map(c => c[1])), Z1 = Math.max(...C.map(c => c[1]));
+  for (const q of PUTLOG) if (q[1] > X0 && q[1] < X1 && q[3] > Z0 && q[3] < Z1 && kitInside(K, q[1], q[3], 1) && !KIT_GREEN.test(q[0])) { inc('objet'); (bad.qui = bad.qui || []).length < 3 && bad.qui.push(q[0]); }
+  for (const n of nodes) if (kitInside(K, n.pos.x, n.pos.z, 1)) inc('ressource');
+  return bad; }
+const kitGroundY = (x, z) => Math.max(0, worldH(x, z)) + 0.06;
+function kitDraw(K, track) { const G = { g: [], w: [], y: [], bl: [] }, B0 = K.B0;
+  const mk = (arr, pts, nu, nv) => { const pos = []; for (const [x, z, lift] of pts) pos.push(x, kitGroundY(x, z) + lift, z); const idx = []; for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const p = i * (nv + 1) + j; idx.push(p, p + 1, p + nv + 1, p + 1, p + nv + 2, p + nv + 1); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); const P = geo.attributes.position, e1 = new THREE.Vector3().fromBufferAttribute(P, idx[1]).sub(new THREE.Vector3().fromBufferAttribute(P, idx[0])), e2 = new THREE.Vector3().fromBufferAttribute(P, idx[2]).sub(new THREE.Vector3().fromBufferAttribute(P, idx[0]));
+    if (e1.cross(e2).y < 0) for (let k = 0; k < idx.length; k += 3) { const t = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = t; } geo.setIndex(idx); geo.computeVertexNormals(); arr.push(geo); };
+  const quad = (arr, a0, a1, b0, b1, lift, sg = 2) => { const nu = Math.max(1, Math.ceil((a1 - a0) / sg)), nv = Math.max(1, Math.ceil((b1 - b0) / sg)), pts = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const [x, z] = K.f(a0 + (a1 - a0) * i / nu, b0 + (b1 - b0) * j / nv); pts.push([x, z, lift]); } mk(arr, pts, nu, nv); };
+  const seg = (arr, a0, b0, a1, b1, w = 0.16, lift = 0.03) => { const L = Math.hypot(a1 - a0, b1 - b0), n = Math.max(1, Math.ceil(L / 2)), pa = -(b1 - b0) / L * w / 2, pb = (a1 - a0) / L * w / 2, pts = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n, b = b0 + (b1 - b0) * i / n; for (const sd of [-1, 1]) { const [x, z] = K.f(a + pa * sd, b + pb * sd); pts.push([x, z, lift]); } } mk(arr, pts, n, 1); };
+  // ground: the apron beyond the yard edge (front: also the two corners beside the yard strip); the forest track keeps its lane
+  const H = KIT.half, B1 = B0 + KIT.depth, gb = Math.max(0, B0);
+  if (track) { quad(G.g, -H, -4.5, gb, B1, 0); quad(G.g, 4.5, H, gb, B1, 0); quad(G.g, -4.5, 4.5, gb, gb + 1.5, 0); } else quad(G.g, -H, H, gb, B1, 0);
+  if (B0 < 0) { quad(G.g, -H, -17, B0, 0, 0); quad(G.g, 17, H, B0, 0, 0); }
+  const bb0 = B0 + 1, bb1 = B0 + 1 + KIT.len;
+  // unloading bay: yellow outline open on the way in, hatched; loading bay: blue outline, hatched the other way
+  for (const [A, arr, dir] of [[KIT.un, G.y, 1], [KIT.ld, G.bl, -1]]) { const [a0, a1] = A; seg(arr, a0, bb0, a0, bb1, 0.2); seg(arr, a1, bb0, a1, bb1, 0.2); seg(arr, a0, bb0, a1, bb0, 0.2);
+    for (let b = bb0 + 1.2; b + 2.6 <= bb1 - 0.4; b += 1.5) seg(arr, dir > 0 ? a0 + 0.3 : a1 - 0.3, b, dir > 0 ? a1 - 0.3 : a0 + 0.3, b + 2.6, 0.2); }
+  // truck park: 2 long places; car park: 4 places
+  for (const a of KIT.trk) seg(G.w, a, bb0, a, bb1); seg(G.w, KIT.trk[0], bb0, KIT.trk[KIT.trk.length - 1], bb0);
+  for (const a of KIT.car) seg(G.w, a, bb0, a, bb0 + KIT.carLen); seg(G.w, KIT.car[0], bb0, KIT.car[KIT.car.length - 1], bb0);
+  for (const [arr, mat] of [[G.g, kitGroundMat], [G.w, paintMat], [G.y, yelMat], [G.bl, kitBluMat]]) { if (!arr.length) continue; const m = mergeGeometries(arr, false); for (const g2 of arr) g2.dispose(); const o = new THREE.Mesh(m, mat); o.receiveShadow = true; scene.add(o); } }
+function buildDepotKits() { const all = depots.map(d => ({ d, net: 'h', name: d.name, track: d.kind === 'foret' })).concat(railDepots.concat(airDepots).map(d => ({ d, net: d.net, name: (d.net === 'rail' ? 'Fret ferroviaire · ' : 'Fret aérien · ') + d.c, track: false })));
+  const rep = [];
+  for (const E of all) { let best = null;
+    for (const side of ['front', 'right', 'left', 'back']) { const K = kitFrame(E.d, side), tr = E.track && side === 'front', bad = kitCheck(E.d, K, tr), n = Object.entries(bad).filter(([k]) => k !== 'qui').reduce((a, [, v]) => a + v, 0);
+      if (!best || n < best.n) best = { K, tr, n, bad }; if (!n) break; }
+    const K = best.K; kitDraw(K, best.tr);
+    const kit = { ...E, K, B0: K.B0, track: best.tr, busy: {}, pnj: [], nextPnj: 0 }; E.d.kit = kit; DKITS.push(kit); rep.push(E.name + ':' + K.side + (best.n ? '(' + JSON.stringify(best.bad) + ')' : '')); }
+  { const js = rep.join(' | '); for (let i = 0; i < js.length; i += 240) console.log('DEPOTKITS' + i + ' ' + js.slice(i, i + 240)); } }
+// greenery inside the aprons: instances and trunk colliders removed (after every tree is put)
+function clearKits() { if (!DKITS.length) return 0; const v = new THREE.Vector3(); let n = 0; const inAny = (x, z) => DKITS.some(k => kitInside(k.K, x, z, 1.5));
+  for (const b of buckets.values()) { if (!KIT_GREEN.test(b.name)) continue; const n0 = b.mats.length; b.mats = b.mats.filter(mt => { v.setFromMatrixPosition(mt); return v.y > 3 || !inAny(v.x, v.z); }); n += n0 - b.mats.length; }
+  for (const [k, a] of TREECOL) { const keep = []; for (let i = 0; i < a.length; i += 3) if (!inAny(a[i], a[i + 1])) keep.push(a[i], a[i + 1], a[i + 2]); if (keep.length !== a.length) TREECOL.set(k, keep); }
+  return n; }
+// where the player's vehicle is: in a bay of a depot apron
+function kitBay(x, z) { for (const k of DKITS) { const [a, b] = k.K.loc(x, z); if (b < k.B0 + 0.3 || b > k.B0 + 1 + KIT.len + 1.5) continue; if (a > KIT.un[0] - 0.8 && a < KIT.un[1] + 0.8) return { k, kind: 'un' }; if (a > KIT.ld[0] - 0.8 && a < KIT.ld[1] + 0.8) return { k, kind: 'ld' }; } return null; }
+const kitAt = (x, z) => DKITS.find(k => kitInside(k.K, x, z, 0.5));
 function smallHouses() { return BUILD.row.filter(n => proto[n] && !DESIG_SET.has(modelBase(n)) && proto[n].bb.max.y < 11 && (() => { const f = footprint(n, 0); return f.maxx - f.minx < 16 && f.maxz - f.minz < 14; })()); }
 function buildVillage(v, idx) { // common plan of the 4 villages: main street + 2 cross streets + back street (one loop, no dead end), shops at the entrance, houses and low flats, a warehouse
   const [a, b] = v.road.slice(-2), L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, px = -uz, pz = ux;
@@ -1907,7 +1965,7 @@ const airDepots = [], railDepots = [];
 function airCargo(c, x, z, rot, net = 'air') {
   depotLook(x, z, rot, ['K_Containers_Box_Large', 'K_Containers_Pile_Medium', 'K_Containers_Crate_Large']); flat(9, 12, x + Math.sin(rot) * 9, 0.08, z + Math.cos(rot) * 9, new THREE.MeshStandardMaterial({ color: 0x1e88e5, roughness: 0.9, transparent: true, opacity: 0.5 }));
   const pos = new THREE.Vector3(x + Math.sin(rot) * 3, 0, z + Math.cos(rot) * 3), mk = makeMarker(0x1e88e5, 6); mk.position.copy(pos); groundSign(net === 'rail' ? '📦 Dépôt · Fret ferroviaire' : '📦 Dépôt · Fret aérien', '#5d4037', x - Math.sin(rot) * 8, z - Math.cos(rot) * 8, rot, 0.09);
-  const d = { c, pos, mk, net }; (net === 'rail' ? railDepots : airDepots).push(d); jobSpots.push({ kind: 'aircargo', def: { label: net === 'rail' ? '📦 Fret ferroviaire' : '📦 Fret aérien' }, pos, mk, ac: d });
+  const d = { c, pos, mk, net, cx: x, cz: z, rot }; (net === 'rail' ? railDepots : airDepots).push(d); jobSpots.push({ kind: 'aircargo', def: { label: net === 'rail' ? '📦 Fret ferroviaire' : '📦 Fret aérien' }, pos, mk, ac: d });
 }
 const AIR_FEE = (n) => 30 + n * 3;
 function airCargoMenu(d) { // GDD: the truck unloads into the depot, the depot loads the plane (to another city) or a truck
@@ -2734,7 +2792,7 @@ async function main() {
     else if (t && t.startsWith('svc:')) blockService(cx, cz, i, j, t.slice(4));
     else if (t && t.startsWith('wh:')) blockWarehouse(cx, cz, i, j, t.slice(3));
   }
-  prof('cityblocks'); await tick(89, 'Construction des villes'); { const C = WORLD.cities; for (const [k, n, L2] of [['nord', 'Ville Nord', 'N'], ['ouest', 'Ville Ouest', 'W'], ['est', 'Ville Est', 'E'], ['port', 'Ville Portuaire', 'S']]) { buildTown(k, n, C[k][0], C[k][1], L2); await tick(89, 'Construction des villes'); } } prof('towns'); buildZones(); prof('zones'); await tick(89.3, 'Routes et autoroutes'); await flushRoads(); await tick(89.6, 'Terrain'); await buildTerrainTiles(); IC.live = true; prof('roads+terrain'); // the whole road network is known: junction pieces, then the ground (embankments) under it await tick(90, 'Commerces et services');
+  prof('cityblocks'); await tick(89, 'Construction des villes'); { const C = WORLD.cities; for (const [k, n, L2] of [['nord', 'Ville Nord', 'N'], ['ouest', 'Ville Ouest', 'W'], ['est', 'Ville Est', 'E'], ['port', 'Ville Portuaire', 'S']]) { buildTown(k, n, C[k][0], C[k][1], L2); await tick(89, 'Construction des villes'); } } prof('towns'); buildZones(); prof('zones'); if (DEPOT_KITS_ON) try { buildDepotKits(); } catch (e) { console.log('DEPOTKITS err ' + e.message); } prof('depotkits'); await tick(89.3, 'Routes et autoroutes'); await flushRoads(); await tick(89.6, 'Terrain'); await buildTerrainTiles(); IC.live = true; prof('roads+terrain'); // the whole road network is known: junction pieces, then the ground (embankments) under it await tick(90, 'Commerces et services');
   // report: every building used? overlaps?
   const used = new Set(placed.map(p => p.nm));
   let overlaps = 0;
@@ -2748,7 +2806,7 @@ async function main() {
   await assignServices(); prof('services'); await tick(90.5, 'Rues et trottoirs'); // farm and quarry are now in the countryside zones (buildZones)
   for (const s of UPSTAT.filter(s => s[1] > 0.3)) console.log('UPS ' + JSON.stringify(s));
   if (Q.get('near')) { const [nx, nz] = Q.get('near').split(',').map(Number); const seen = {}; for (const [n, x, y, z] of PUTLOG) { if (Math.hypot(x - nx, z - nz) < 30 && proto[n]) { const s = proto[n].bb.getSize(new THREE.Vector3()); if (s.y > 2 && !seen[n]) { seen[n] = 1; console.log('NEAR ' + n + ' ' + [x, y, z].map(v => v.toFixed(1)) + ' size ' + [s.x, s.y, s.z].map(v => v.toFixed(1))); } } } }
-  clearDoorways(); console.log('DOORWAYS cleared ' + DOORWAY_CLEARED); prof('doorways'); await tick(91, 'Assemblage des quartiers');
+  clearDoorways(); console.log('DOORWAYS cleared ' + DOORWAY_CLEARED); try { console.log('KITS greenery cleared ' + clearKits()); } catch (e) { console.log('KITS clear err ' + e.message); } prof('doorways'); await tick(91, 'Assemblage des quartiers');
   const draws = buildInstances(); prof('instances'); await tick(91.5, 'Circulation et habitants');
   buildColliders(); initSignals(); initDoorMarks(); prof('colliders');
   initSmoke(); initFlyers();
@@ -3194,6 +3252,7 @@ function updateGame(dt) {
   try { updateYardTrucks(dt); } catch (e) {}
   obstacles.length = 0;
   if (!game.on) return;
+  try { // one failing part no longer stops the HUD, the camera, the clock and the economy
   updateTaxi(dt); updateFlight(dt); updateTrain(dt); updateWorldEvents(); updateWeather(dt);
   if (player.onBus) player.pos.copy(player.onBus.obj.position);
   else if (player.inCar) updatePlayerCar(dt); else updatePlayerFoot(dt);
@@ -3201,6 +3260,7 @@ function updateGame(dt) {
   updateInterior(dt);
   updateJobs(dt);
   updateLife(dt);
+  } catch (e) { frameErr('jeu', e); }
   obstacles.push({ x: player.pos.x, z: player.pos.z });
   for (const c of parkedPlayerCars) obstacles.push({ x: c.obj.position.x, z: c.obj.position.z });
   if (!game.freeCam) updateGameCamera(dt);
@@ -3549,7 +3609,7 @@ function showScr(id) { NAV.t = performance.now();
 }
 function menuWho() { const w = document.getElementById('menuWho'); if (!w) return; const esc = (x) => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); w.innerHTML = '<img src="ui/ic/' + (sbUser ? 'verify' : 'save') + '.png" alt="">' + (CHAR ? '<b>' + esc(CHAR.name || 'Joueur') + '</b> · ' : '') + (sbUser ? 'sauvegarde en ligne · ' + esc(sbUser.email) : 'sauvegarde sur cet appareil'); }
 // while the city is still being built behind the menus, a line says so (the screen can be slow to react for a moment)
-function menuBusy() { let m = document.getElementById('menuBusy'); const on = !WORLD_READY && document.getElementById('start').style.display !== 'none'; if (!m) { m = document.createElement('div'); m.id = 'menuBusy'; document.getElementById('start').append(m); } m.style.display = on ? 'flex' : 'none'; if (on) { if (!m.firstChild || m.firstChild.nodeType !== 1) m.innerHTML = '<span>La ville se prépare en arrière-plan</span><i><b></b></i><em></em>'; m.querySelector('b').style.width = Math.round(LOADP) + '%'; m.querySelector('em').textContent = Math.round(LOADP) + ' %'; } if (!WORLD_READY) setTimeout(menuBusy, 700); }
+function menuBusy() { let m = document.getElementById('menuBusy'); const ld = document.getElementById('scrLoad'), on = !WORLD_READY && document.getElementById('start').style.display !== 'none' && !(ld && ld.classList.contains('on')); if (!m) { m = document.createElement('div'); m.id = 'menuBusy'; document.getElementById('start').append(m); } m.style.display = on ? 'flex' : 'none'; if (on) { if (!m.firstChild || m.firstChild.nodeType !== 1) m.innerHTML = '<span>La ville se prépare en arrière-plan</span><i><b></b></i><em></em>'; m.querySelector('b').style.width = Math.round(LOADP) + '%'; m.querySelector('em').textContent = Math.round(LOADP) + ' %'; } if (!WORLD_READY) setTimeout(menuBusy, 700); }
 const whenWorld = (scr, fn) => { const p = document.querySelector('#' + scr + ' .wait'); if (WORLD_READY) { if (p) p.textContent = LATE_CHARS === 'done' ? '' : 'D’autres styles arrivent en arrière-plan…'; return fn(); } if (p) p.textContent = 'Les personnages arrivent… (' + Math.round(LOADP) + ' %)'; setTimeout(() => { if (document.getElementById(scr).classList.contains('on')) whenWorld(scr, fn); }, 1000); };
 function fillBody() {
   const grid = document.getElementById('bodyGrid'); grid.innerHTML = '';
@@ -3902,6 +3962,7 @@ function invCount() { return Object.values(J.inv).reduce((a, b) => a + b, 0); }
 function jobAction() {
   const car = player.inCar;
   if (deliveryAction()) return true;
+  if (kitAction()) return true;
   // job spots (take / quit job, sell, garage)
   for (const s of jobSpots) {
     if (Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) > (car ? 6 : 2.6)) continue;
@@ -4059,8 +4120,12 @@ function jobTarget() {
   if (J.job === 'recolteur') return invCount() >= INV_MAX ? (nearestSpot('warehouse') || {}).pos : (() => { const zs = WORLD.forests.concat(WORLD.quarries).map(z => new THREE.Vector3((z.rect[0] + z.rect[2]) / 2, 0, (z.rect[1] + z.rect[3]) / 2)); return zs.sort((p, q) => p.distanceTo(player.pos) - q.distanceTo(player.pos))[0]; })();
   return null;
 }
+function kitPrompt() { if (!player.inCar) return null; const q = kitBay(player.pos.x, player.pos.z); if (!q) return null; const nm = q.k.net === 'h' ? q.k.d.name : q.k.name;
+  return q.kind === 'un' ? 'Zone de déchargement · ' + nm + ' · arrête-toi : déchargement automatique · E : menu du dépôt' : 'E : charger au dépôt · ' + nm; }
+function kitAction() { if (!player.inCar) return false; const q = kitBay(player.pos.x, player.pos.z); if (!q) return false; if (q.k.net === 'h') depotMenu(q.k.d); else menu(() => airCargoMenu(q.k.d)); return true; }
 function jobPrompt() {
   { const d = deliveryPrompt(); if (d) return d; }
+  { const k = kitPrompt(); if (k) return k; }
   for (const s of jobSpots) {
     if (Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) > (player.inCar ? 6 : 2.6)) continue;
     if (s.kind === 'dealer') return player.inCar ? 'Concession : descends du véhicule' : 'E : ' + s.def.label;
@@ -4175,8 +4240,8 @@ function lerpKey(h) {
 function hourStr() { const m = Math.floor(GT.min) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
 function phase(h) { return h < 5 ? 'Nuit' : h < 7.5 ? 'Aube' : h < 18.5 ? 'Jour' : h < 21 ? 'Coucher de soleil' : 'Nuit'; }
 let lampT = 0;
-function updateDayNight(dt) {
-  GT.min += dt * 1440 / DAY_SEC; if (GT.min >= 1440) { GT.min -= 1440; GT.day++; } if (game.on) bizDaily();
+function updateDayNight(dt, real) {
+  GT.min += (real === undefined ? dt : real) * 1440 / DAY_SEC; if (GT.min >= 1440) { GT.min -= 1440; GT.day++; } if (game.on) bizDaily();
   const h = GT.min / 60, k = lerpKey(h);
   const indoor = !!inside;
   // sun path: rises at 6:00 in the east, sets at 20:00 in the west
@@ -6403,15 +6468,19 @@ function mgrTick(co, now) { const M = co.mgr; if (!M || !M.on || !myFactory()) r
     if (extra <= 0) continue; const left = ECO.shopDemand(id) - (co.sold && co.sold.day === GT.day ? co.sold.q[id] || 0 : 0), a = Math.min(extra, Math.max(0, left)); let gain = 0;
     if (a > 0) { const r = ECO.sell(co, id, a, 'magasins', GT.day); if (r.ok) { gain += r.gain; extra -= a; } } for (const dz of ['usines', 'pnj']) { const b = Math.min(extra, ECO.demandLeft(co, id, dz, GT.day)); if (b > 0) { const r = ECO.sell(co, id, b, dz, GT.day); if (r.ok) { gain += r.gain; extra -= b; } } } if (gain) rep.push(ECO.itemName(id) + ' vendus +' + Math.round(gain) + ' $'); }
   if (rep.length) { M.last = rep.join(' · '); phoneNotify('👔 ' + M.name, rep.join(' · ')); } }
+// one failing part of the economy (an old or unexpected saved value…) must not stop the rest: each part runs on its own, production always ticks; the error is kept and shown in the factory screen
+const ECO_ERR = { last: '', n: 0 };
+function ecoSafe(k, f) { try { return f(); } catch (e) { const m = k + ' · ' + String(e && e.message || e).slice(0, 120); ECO_ERR.n++; if (ECO_ERR.last !== m) { ECO_ERR.last = m; console.warn('economie', m, e); } } }
 function ecoTick() {
-  const E = ecoState(), now = Math.floor(gameNow()); if (E.last < 0) E.last = now; const dm = now - E.last; if (dm <= 0) return; E.last = now;
-  ECO.pnjTick(E.pnj, Math.min(dm, 1440)); cutTick(dm);
+  const E = ecoState(), now = Math.floor(gameNow()); if (!(E.last >= 0)) E.last = now; const dm = now - E.last; if (dm <= 0) return; E.last = now;
+  ecoSafe('pnj', () => ECO.pnjTick(E.pnj, Math.min(dm, 1440))); ecoSafe('bûcherons', () => cutTick(dm));
   const co = myCompany(); if (!co) return;
+  ecoSafe('commandes', () => {
   if (wevPausesNpc()) { for (const o of co.orders || []) if (o.state === 'acceptée' && o.mode && o.mode !== 'self') o.deadline += dm; } // PNJ wait, their delay is suspended
-  for (const ev of ECO.refreshOrders(co, now)) if (ev.type === 'fail') phoneNotify('🏭 ' + co.name, 'Commande échouée (délai dépassé) : ' + ev.o.client + ' · réputation ' + co.rep + '/3' + (co.rep === ECO.REP_MIN ? ' — attention, une commande ratée de plus et tu perds ton usine' : ''));
-  if (checkRepLoss(co)) return;
-  supplyTick(co, now); mgrTick(co, now);
-  for (const ev of (wevPausesNpc() ? [] : ECO.tickDeliveries(co, dm, now, truckCount()))) {
+  for (const ev of ECO.refreshOrders(co, now)) if (ev.type === 'fail') phoneNotify('🏭 ' + co.name, 'Commande échouée (délai dépassé) : ' + ev.o.client + ' · réputation ' + co.rep + '/3' + (co.rep === ECO.REP_MIN ? ' — attention, une commande ratée de plus et tu perds ton usine' : '')); });
+  if (ecoSafe('réputation', () => checkRepLoss(co))) return;
+  ecoSafe('fournisseurs', () => supplyTick(co, now)); ecoSafe('gérant', () => mgrTick(co, now));
+  ecoSafe('livraisons', () => { for (const ev of (wevPausesNpc() ? [] : ECO.tickDeliveries(co, dm, now, truckCount()))) {
     if (ev.type === 'levelup') { phoneNotify('🧑‍💼 ' + co.name, ev.e.name + ' passe ' + ECO.XP_LEVELS[ev.lv].n + ' : salaire ' + ECO.XP_LEVELS[ev.lv].pay + ' $ / jour'); continue; }
     if (ev.type === 'nodriver') { phoneNotify('🚚 ' + co.name, 'Livraison en attente : pas de chauffeur libre pour ' + ev.o.client); continue; }
     const who = ev.o.mode === 'ext' ? 'Transporteur extérieur' : 'Chauffeur';
@@ -6421,15 +6490,15 @@ function ecoTick() {
     if (ev.type === 'done') phoneNotify('✅ ' + co.name, 'Commande livrée à ' + ev.o.client + ' : +' + ev.r.amount + ' $');
     if (ev.type === 'done' && ev.o.mode === 'npc') { try { yardTruck(yardOf('fac'), 'in', 'V_Truck_030', 40); } catch (e) {} }
     if (ev.type === 'nostock') phoneNotify('🚚 ' + co.name, who + ' en attente : stock insuffisant de ' + ECO.itemName(ev.o.pid));
-  }
-  for (const ev of ECO.tickProduction(co, dm)) {
+  } });
+  ecoSafe('fabrication', () => { for (const ev of ECO.tickProduction(co, dm)) {
     if (ev.type === 'levelup') { phoneNotify('🧑‍💼 ' + co.name, ev.e.name + ' passe ' + ECO.XP_LEVELS[ev.lv].n + ' : salaire ' + ECO.XP_LEVELS[ev.lv].pay + ' $ / jour'); continue; }
     if (ev.type === 'done') phoneNotify('🏭 ' + co.name, ev.n + ' × ' + ECO.itemName(ev.pid) + ' fabriqué' + (ev.n > 1 ? 's' : ''));
     if (ev.type === 'stop') phoneNotify('🏭 ' + co.name, 'Fabrication automatique arrêtée : ' + ev.why);
-  }
-  co.costDay = co.costDay ?? GT.day; if (GT.day > co.costDay) { const r = ECO.payDailyCosts(co, GT.day - co.costDay); co.costDay = GT.day; phoneNotify('🏭 ' + co.name, 'Électricité ' + r.elec + ' $ + eau ' + r.eau + ' $ par jour : −' + r.paid + ' $' + (r.short ? ' (trésorerie insuffisante)' : '')); }
-  co.salDay = co.salDay ?? GT.day; if (GT.day > co.salDay) { const r = ECO.paySalaries(co, GT.day - co.salDay); co.salDay = GT.day; if (r.paid) phoneNotify('🏭 ' + co.name, 'Salaires : −' + r.paid + ' $' + (r.short ? ' (trésorerie insuffisante, automatique arrêté)' : '')); }
-  if (FAC.open && !uiBusy(document.getElementById('usine'))) facRender();
+  } });
+  ecoSafe('charges', () => { co.costDay = co.costDay ?? GT.day; if (GT.day > co.costDay) { const r = ECO.payDailyCosts(co, GT.day - co.costDay); co.costDay = GT.day; phoneNotify('🏭 ' + co.name, 'Électricité ' + r.elec + ' $ + eau ' + r.eau + ' $ par jour : −' + r.paid + ' $' + (r.short ? ' (trésorerie insuffisante)' : '')); } });
+  ecoSafe('salaires', () => { co.salDay = co.salDay ?? GT.day; if (GT.day > co.salDay) { const r = ECO.paySalaries(co, GT.day - co.salDay); co.salDay = GT.day; if (r.paid) phoneNotify('🏭 ' + co.name, 'Salaires : −' + r.paid + ' $' + (r.short ? ' (trésorerie insuffisante, automatique arrêté)' : '')); } });
+  if (FAC.open && !uiBusy(document.getElementById('usine'))) ecoSafe('écran', () => facRender());
 }
 const myCompany = () => ecoState().companies[playerId()] || null;
 // ---- warehouses & general storage counter (phase 6, GDD §20)
@@ -6452,6 +6521,10 @@ const myWh = (w) => { const s = whState()[w.d.id]; return s && s.mode ? s : null
 const NPC_TRUCKS = ['Van_3', 'PostCar_4', 'PickUp_3', 'C_X_van'];
 function updateZones() {
   { const t = nowS(), car = player.inCar; if (car && Math.abs(car.speed) <= 0.6) { WH.msgT = WH.msgT || 0; const f = myFactory(), Z = f && facSpots()[f.i] && facSpots()[f.i].yard && facSpots()[f.i].yard.zone, co = myCompany(); if (Z && co && Math.hypot(car.obj.position.x - Z.x, car.obj.position.z - Z.z) < 5) { const CG = cargoOf(car); let n = 0; for (const B of [CG, J.inv]) for (const [k, v] of Object.entries(B)) if (v > 0 && ECO.RAW[k]) { ECO.addStock(co, k, v); n += v; delete B[k]; } if (n) { banner('📦 Déchargé à l’usine : ' + n + ' unités ajoutées au stock de matières', 2600); phoneNotify('🏭 ' + co.name, n + ' unités déchargées à l’usine'); } else if (t > WH.msgT) { WH.msgT = t + 6; banner('Zone de chargement de l’usine : rien à décharger', 1400); } } } }
+  { const car = player.inCar; if (car && Math.abs(car.speed) <= 0.6) { const q = kitBay(car.obj.position.x, car.obj.position.z); if (q && q.kind === 'un') { const k = q.k; let n = 0, full = false;
+      if (k.net === 'h') { const S = depotStore(k.d), acc = ECO.DEPOT_ACCEPT[k.d.kind] || []; for (const B of [cargoOf(car), J.inv]) for (const r of acc) if (B[r] > 0) { const m = ECO.storeIn(S, r, B[r]); B[r] -= m; n += m; if (B[r] > 0) full = true; else delete B[r]; } }
+      else { const A = k.net === 'rail' ? (L.railc || (L.railc = {})) : (L.airc || (L.airc = {})), S = A[k.d.c] || (A[k.d.c] = ECO.newStore(10)); for (const B of [cargoOf(car), J.inv]) for (const [r, v] of Object.entries(B)) if (v > 0) { const m = ECO.storeIn(S, r, v); B[r] -= m; n += m; if (B[r] > 0) full = true; else delete B[r]; } }
+      if (n) banner('📦 Déchargé au dépôt ' + (k.net === 'h' ? k.d.name : k.name) + ' : ' + n + ' unités' + (full ? ' · dépôt plein pour le reste' : ''), 2600); else if (full && nowS() > (k.fullT || 0)) { k.fullT = nowS() + 6; banner('Dépôt plein', 1400); } } } }
   if (!WH.list) return; const t = nowS();
   // freed zones: remove the NPC truck that was parked there
   for (const zs of [...WH.list.map(w => w.zones), WH.comptoir ? WH.comptoir.zones : []]) for (const z of zs) if (z.by && z.until <= t) { if (z.npcObj) { scene.remove(z.npcObj); z.npcObj = null; } z.by = null; }
@@ -6879,7 +6952,7 @@ function prodCard(co, small) { const p = co.production, W = ECO.workersOf(co), P
   if (!p) return '<div class="pcard idle"><b>Aucune fabrication en cours</b><small>' + (co.mgr && co.mgr.on ? 'Ton directeur ' + co.mgr.name + ' relance dès qu’il a les matières.' : 'Choisis un produit et une quantité ci-dessous.') + '</small></div>';
   const done = p.total - p.left, per = p.total / p.n, u = Math.min(p.n, Math.floor(done / per + 1e-6)), pc = done / p.total;
   return '<div class="pcard"><div class="pch"><b>🏭 ' + p.n + ' × ' + P.n + (p.auto ? ' · automatique' : '') + '</b><span class="pcu" data-pu="1">' + u + ' / ' + p.n + '</span></div><div class="bar big"><i data-pb="1" style="width:' + (pc * 100).toFixed(1) + '%"></i></div>'
-    + (small ? '' : '<div class="bar thin"><i data-pbu="1" style="width:' + (((done % per) / per) * 100).toFixed(1) + '%"></i></div>') + '<div class="pcd">⏱ <b data-pcd="1">' + realLeft(pLeft(p)) + '</b> <span>restantes · unité en cours <b data-pcu="1">' + realLeft(pLeft(p) % per || per) + '</b></span></div><small data-pt="1">' + Math.round(pc * 100) + ' % · ' + fmtMin(p.left) + ' de jeu · ' + (W.length ? W.length + ' ouvrier' + (W.length > 1 ? 's' : '') + ' (' + W.map(e => esc0(e.name.split(' ')[0])).join(', ') + ')' : 'toi seul') + ' · vitesse ×' + ECO.speedOf(co).toFixed(2) + '</small></div>'; }
+    + (small ? '' : '<div class="bar thin"><i data-pbu="1" style="width:' + (((done % per) / per) * 100).toFixed(1) + '%"></i></div>') + '<div class="pcd">⏱ <b data-pcd="1">' + realLeft(pLeft(p)) + '</b> <span>restantes · unité en cours <b data-pcu="1">' + realLeft(pLeft(p) % per || per) + '</b></span></div><small data-pt="1">' + Math.round(pc * 100) + ' % · ' + fmtMin(p.left) + ' de jeu · ' + (W.length ? W.length + ' ouvrier' + (W.length > 1 ? 's' : '') + ' (' + W.map(e => esc0(e.name.split(' ')[0])).join(', ') + ')' : 'toi seul') + ' · vitesse ×' + ECO.speedOf(co).toFixed(2) + '</small>' + (!small && (ECO_ERR.last || ECO_ERR.frame) ? '<small style="color:#b91c1c">⚠️ Incident technique (le reste continue) : ' + esc0(ECO_ERR.last || ECO_ERR.frame) + '</small>' : '') + '</div>'; }
 const esc0 = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function orderProg(co, o) { const md = o.mode ? ECO.MODES[o.mode] : null, tr = o.trip ? 1 - Math.max(0, o.t || 0) / o.trip : 0;
   return '<div class="prow"><span>' + (o.mode === 'self' ? '🙋' : o.mode === 'npc' ? '👷' : o.mode === 'ext' ? '🏢' : '⏳') + ' ' + o.qty + ' × ' + ECO.itemName(o.pid) + ' → ' + esc0(o.client) + '</span><div class="bar"><i style="width:' + Math.round((o.delivered || 0) / o.qty * 100) + '%"></i></div><small>' + (o.delivered || 0) + ' / ' + o.qty + ' livrés' + (o.loaded ? ' · ' + o.loaded + ' dans le camion (trajet ' + Math.round(tr * 100) + ' %)' : '') + ' · ' + (md || 'mode à choisir') + (o.waitDrv ? ' · attend un chauffeur libre' : '') + (o.waitStock ? ' · attend du stock' : '') + ' · délai ' + fmtMin(o.deadline - Math.floor(gameNow())) + '</small>'
@@ -8469,6 +8542,7 @@ function badlyParked(car) {
   const p = car.obj.position;
   if (lotsParking.some(l => Math.abs(p.x - l.x) < 21 && Math.abs(p.z - l.z) < 21)) return false;
   if (jobLots.some(l => Math.abs(p.x - l.cx) < 20 && Math.abs(p.z - l.cz) < 20)) return false;
+  if (kitAt(p.x, p.z)) return false; // depot apron: car park, truck park and bays
   if (onRoadway(p.x, p.z)) return true; // left on a motorway / country road lane: it blocks the traffic
   if (Math.abs(p.x) > HALF + 2 || Math.abs(p.z) > HALF + 2) return false; // countryside (farm, quarry)
   if (!BAYS) BAYS = parkedSpots.map(s => [s.x, s.z]).concat(L.impoundBays || []);
@@ -9009,7 +9083,8 @@ function updatePhone(dt) {
   PH.battery = Math.max(0, PH.battery - dt * (PH.open ? 0.12 : 0.02));
   if (inside) PH.battery = Math.min(100, PH.battery + dt * 2);
   if (PH.order) { PH.order.t -= dt; if (PH.order.t <= 0) { chest[PH.order.id] = (chest[PH.order.id] || 0) + 1; phoneNotify('🛵 Livraison', ITEMS[PH.order.id].n + ' livré chez toi (coffre)'); PH.order = null; } }
-  updatePaid(); updateImpound(dt); updateGates(dt); updateGpsStrip(); updateContracts(dt); try { marketTick(); } catch (e) {} try { ecoTick(); } catch (e) {} updateTaxes(); updatePrison(); updateSirens(performance.now() / 1000); updateCallouts(dt, performance.now() / 1000);
+  for (const [k, f] of [['parking', updatePaid], ['fourrière', () => updateImpound(dt)], ['barrières', () => updateGates(dt)], ['gps', updateGpsStrip], ['contrats', () => updateContracts(dt)], ['bourse', marketTick]]) try { f(); } catch (e) { frameErr(k, e); }
+  try { ecoTick(); } catch (e) { frameErr('économie', e); } updateTaxes(); updatePrison(); updateSirens(performance.now() / 1000); updateCallouts(dt, performance.now() / 1000);
   if (M.active !== PH.lastMis) { PH.lastMis = M.active; if (M.active) gpsOpen(); }
   if (J.task !== PH.lastTask) { PH.lastTask = J.task; if (J.task) phoneNotify(JOBS[J.job] ? JOBS[J.job].icon + ' ' + JOBS[J.job].label : '💼 Métier', J.task.goal || 'Nouvelle tâche'); }
   phTick += dt; if (PH.open && phTick > (PH.app === 'carte' ? 0.1 : 0.5)) { phTick = 0; if (PH.app === 'carte') { drawPhoneMap(); drawPhoneGps(); } else { const sb = $('phStatus'); if (sb && sb.firstChild) { sb.firstChild.textContent = String(Math.floor(GT.min / 60)).padStart(2, '0') + ':' + String(Math.floor(GT.min % 60)).padStart(2, '0'); if (sb.children[1]) sb.children[1].textContent = '💵 ' + M.money + ' $'; } } }
@@ -9042,14 +9117,15 @@ function perfTick(T0, T1, T2) {
   PERF.el.textContent = `FPS ${(1000 / avg(PERF.ft)).toFixed(0)} · 1% bas ${(1000 / p99).toFixed(0)}\nimage ${avg(PERF.ft).toFixed(1)} ms (jeu ${avg(PERF.js).toFixed(1)} · rendu ${avg(PERF.rd).toFixed(1)})\ndessins ${I.render.calls} · ${(I.render.triangles / 1e6).toFixed(2)} M tri\ngéo ${I.memory.geometries} · tex ${I.memory.textures} · JS ${mem}\n${QUAL} · résolution ${Math.round(renderer.getPixelRatio() / (devicePixelRatio || 1) * 100)} %`;
 }
 window.togglePerf = () => { const v = !PERF.on; if (window.__fpsOn) window.__fpsOn(v); else PERF.on = v; banner(v ? 'Compteur de performances affiché' : 'Compteur masqué', 1200); };
+function frameErr(k, e) { const m = k + ' · ' + String(e && e.message || e).slice(0, 120); if (ECO_ERR.frame !== m) { ECO_ERR.frame = m; console.warn('image', m, e); } }
 function frame() {
   const T0 = performance.now();
-  const dt = Math.min(0.05, clock.getDelta()); const t = clock.elapsedTime;
+  const raw = clock.getDelta(), dt = Math.min(0.05, raw), rdt = Math.min(1, raw); const t = clock.elapsedTime; // dt: movement step; rdt: real time for the game clock (1 s at most: a page left in the background does not jump ahead)
   if (window.PAUSED) { renderer.render(scene, camera); return; }
   updateSignals(dt); if (game.on) { try { initWarehouses(); updateZones(); } catch (e) { console.warn('zones', e); } }
-  updateDayNight(dt);
-  updateGame(dt);
-  if (game.on) updatePhone(dt);
+  updateDayNight(dt, rdt);
+  try { updateGame(dt); } catch (e) { frameErr('jeu', e); } // an error in one part no longer stops the clock, the economy and the picture
+  if (game.on) try { updatePhone(dt); } catch (e) { frameErr('téléphone', e); }
   if (!game.on || game.freeCam) controls.update();
   updateCars(dt); updateRouteTraffic(dt); updatePeds(dt); updateCutters(dt); updateSmoke(dt); updateFlyers(dt, t);
   animLOD(dt); charCull(dt); cullCity(dt); updateTerrainLOD(dt); updateGrass(dt);
@@ -9708,6 +9784,7 @@ function start() {
             else if (p.w === 'toll') { [tx, tz] = TOLL_AT[p.i]; }
             else if (p.w === 'fac') { const F = jobSpots.filter(s => s.kind === 'factory'); const f = F[p.i % F.length]; tx = f.yard.cx; tz = f.yard.cz; info.n = F.length; info.big = f.big; }
             else if (p.w === 'res') { const R = doors.filter(isResidence), d = R[p.i % R.length]; tx = d.x; tz = d.z; info.n = resName(d); info.count = R.length; p.yaw = Math.atan2(d.out[0], d.out[1]) * 180 / Math.PI + (p.yo || 0); }
+            else if (p.w === 'dep') { const D = p.k === 'f' ? railDepots.concat(airDepots) : depots, d = D[p.i % D.length]; tx = d.cx; tz = d.cz; info.n = d.name || d.c + ' ' + d.net; info.kind = d.kind || d.net; info.rot = +(d.rot || 0).toFixed(2); info.count = D.length; }
             else if (p.w === 'wh') { const Y = whYards[p.i % whYards.length]; tx = Y.cx; tz = Y.cz; info.n = whYards.length; info.size = Y.size; }
             else if (p.w === 'bb') { const e = ADS.extra.filter(e => e[0] === 'BB_billboard')[p.i]; tx = e[1]; tz = e[3]; info.rot = e[4]; info.n = ADS.extra.filter(e => e[0] === 'BB_billboard').length; }
             else if (p.w === 'ic') { const JJ = WORLD_ROADS.filter(r => r.hw).flatMap(r => r.junctions || []); const j = JJ[p.i % JJ.length]; tx = j.x; tz = j.z; info.n = JJ.length; }
@@ -10418,6 +10495,38 @@ function start() {
           GT.day = 1; GT.min = 480; localStorage.setItem('cartooncity_save', window.SAVE_NEW); loadGame(); const newOk = [GT.day, Math.round(GT.min)];
           const co2 = myCompany(), l0 = co2.production.left; GT.min += 5; ecoTick(); const l1 = myCompany().production.left;
           console.log('MKSAVE ' + JSON.stringify({ start: r.ok, savedGt: sv.gt, last: E.last, oldSaveClock: oldOk, newSaveClock: newOk, left: [+l0.toFixed(2), +l1.toFixed(2)], auto: !!(co2.auto && co2.auto.on) })); })();
+      } else if (auto === 'prodframes') { game.on = true; window.PENDING = (async () => { // production while the game really runs frame by frame (the same updates as the game loop), screen open outside then from the factory office
+          const E = ecoState(); delete E.companies[playerId()]; ECO.createCompany(E.companies, playerId(), 'McoTest', 'agro'); L.fac = { i: 0, mode: 'buy', day: GT.day }; const co = myCompany(); co.cash = 300; L.bank = 8000;
+          ECO.hire(co, 'fabrication', 'Alice', { spec: 'agro', xp: 0 }); ECO.hire(co, 'fabrication', 'Anaïs', { spec: 'agro', xp: 0 }); for (const r of Object.keys(ECO.RAW)) co.stockRaw[r] = 50; co.stockRaw.plaque_metal = 50;
+          if (Q.get('bad')) { const k = Object.keys(E.pnj)[0]; E.pnj[k] = {}; /* an old / unexpected saved value: the PNJ restock throws at every tick */ }
+          const P = ECO.companyProducts(co), pid = P[0]; { const r0 = ECO.startProduction(co, pid, 1); console.log('PRODFR why ' + JSON.stringify(r0) + ' ' + JSON.stringify(ECO.canMake(co, pid, 1))); co.production = null; for (const id of Object.keys(ECO.PROD || {})) co.stockProd[id] = co.stockProd[id] || 0; } const errs = []; const fr = (n) => { for (let i = 0; i < n; i++) { try { updateSignals(0.05); updateDayNight(0.05); updateGame(0.05); updatePhone(0.05); } catch (e) { if (errs.length < 5) errs.push(String(e && e.stack || e).slice(0, 300)); } } };
+          const snap = () => { const p = co.production; return p ? +p.left.toFixed(2) : 'fini ' + (co.stockProd[pid] || 0); };
+          const r1 = ECO.startProduction(co, pid, 1); FAC.tab = 'production'; openFactory(); const a0 = snap(), g0 = +gameNow().toFixed(1); fr(120); const a1 = snap(), g1 = +gameNow().toFixed(1); closeFactory();
+          // inside the factory: door -> office -> management screen
+          const d = facSpots()[0].door; player.pos.set(d.x + d.out[0] * 1.6, SW, d.z + d.out[1] * 1.6); await enterDoor(d); player.pos.copy(inside.room.mgrDesk); const pr = lifePrompt(); lifeAction(); const open = FAC.open;
+          if (!co.production) ECO.startProduction(co, pid, 3); const b0 = snap(), h0 = +gameNow().toFixed(1); fr(160); const b1 = snap(), h1 = +gameNow().toFixed(1);
+          ECO.setAuto(co, pid, 1, true); fr(400); const autoMade = co.stockProd[pid] || 0;
+          const out = { diag: ECO_ERR.last, diagShown: /Incident technique/.test((document.getElementById('usine') || {}).textContent || ''), start: r1.ok, pid, outside: [a0, a1, g0, g1], inside: { prompt: pr, open, left: [b0, b1], clock: [h0, h1] }, autoStock: autoMade, auto: !!(co.auto && co.auto.on), errs };
+          const js = JSON.stringify(out); for (let i = 0; i < js.length; i += 240) console.log('PRODFR' + i + ' ' + js.slice(i, i + 240)); })();
+      } else if (auto === 'kitscan') { game.on = true; window.PENDING = (async () => { // which side of each depot has room for a parking + loading / unloading apron
+          const all = depots.map(d => ({ n: d.name, k: d.kind, cx: d.cx, cz: d.cz, rot: d.rot })).concat(railDepots.concat(airDepots).map(d => ({ n: d.c + ' ' + d.net, k: d.net, cx: d.cx, cz: d.cz, rot: d.rot })));
+          const out = [];
+          for (const D of all) { const c = Math.cos(D.rot), s = Math.sin(D.rot), at = (u, v) => [D.cx + u * c + v * s, D.cz - u * s + v * c];
+            const sides = { front: (a, b) => at(a, 16 + b), back: (a, b) => at(-a, -10 - b), left: (a, b) => at(-17 - b, 3 + a), right: (a, b) => at(17 + b, 3 - a) }, r = {};
+            for (const [sn, f] of Object.entries(sides)) { const ob = { road: 0, lane: 0, rail: 0, bld: 0, prop: 0, lot: 0, node: 0, water: 0, slope: 0, h: 0 }; const pts = [];
+              for (let a = -21; a <= 21; a += 2) for (let b = 0; b <= 14; b += 2) { const [x, z] = f(a, b); pts.push([x, z]); const lane = Math.abs(a) < 4.6;
+                if (onRoadway(x, z)) { if (lane && D.k === 'foret') ob.lane++; else ob.road++; }
+                if (WORLD_ROADS.some(R => R.rail && R.pts.some((q, i) => i + 1 < R.pts.length && (() => { const [ax, az] = q, [bx, bz] = R.pts[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)); return Math.hypot(x - ax - dx * t, z - az - dz * t) < 6; })()))) ob.rail++;
+                if (placed.some(q => x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1)) ob.bld++;
+                if (lotsParking.some(l => Math.abs(x - l.x) < 21 && Math.abs(z - l.z) < 21)) ob.lot++;
+                if (WORLD.lakes.some(([, lx, lz, lr]) => Math.hypot(x - lx, (z - lz) / 0.75) < lr + 4)) ob.water++;
+                const h = worldH(x, z); ob.h = Math.max(ob.h, Math.abs(h)); if (Math.abs(h) > 0.08) ob.slope++; }
+              const [x0, z0] = f(-21, 0), [x1, z1] = f(21, 14), X0 = Math.min(x0, x1), X1 = Math.max(x0, x1), Z0 = Math.min(z0, z1), Z1 = Math.max(z0, z1);
+              for (const q of PUTLOG) { if (q[1] < X0 || q[1] > X1 || q[3] < Z0 || q[3] > Z1) continue; if (/^(Tree|Bush|Grass|Flower|Plant|Rock_|Stone_|Mushroom|Fern|Cact)/i.test(q[0])) continue; ob.prop++; if (ob.prop < 4) (ob.pn = ob.pn || []).push(q[0]); }
+              for (const nd of nodes) if (nd.pos.x > X0 && nd.pos.x < X1 && nd.pos.z > Z0 && nd.pos.z < Z1) ob.node++;
+              ob.h = +ob.h.toFixed(2); r[sn] = ob; }
+            out.push({ n: D.n, k: D.k, rot: +D.rot.toFixed(2), r }); }
+          const js = JSON.stringify(out); for (let i = 0; i < js.length; i += 240) console.log('KITSCAN' + String(i).padStart(6, '0') + ' ' + js.slice(i, i + 240)); })();
       } else if (auto === 'machshot') { game.on = true; window.PENDING = (async () => { let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Scierie Test', Q.get('f') || 'scierie'); co = myCompany(); } co.cash = 50000; co.machine = 1;
           if (Q.get('g')) { if (!VCAT.length) await loadVCat(); const car = await buyVeh(null, VCAT[0], { x: player.pos.x + 4, z: player.pos.z }); carInit(car); car.mot = 'origine'; M.money = 9999; garageMenu(car); const ml = document.querySelector('#menu .ml'); if (ml) ml.scrollTop = 260; }
           else { openFactory(); FAC.tab = 'machines'; facRender && facRender(); } })();
