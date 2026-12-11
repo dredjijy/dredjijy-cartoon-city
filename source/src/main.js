@@ -405,6 +405,7 @@ function put(name, x, y, z, rot = 0, sc = 1, sy) {
   let sfoot = null; if (!put._raw) name = variantOf(name, x, z); /* footprint of the variant actually placed */
   if (SPROP.test(name) && (y === 0 || y < 3) && Math.abs(x) < HALF + 14 && Math.abs(z) < HALF + 14 && !put._raw) { sfoot = sFoot(name, x, z, rot, sc); const hit = sHits(sfoot);
     if (hit.length) { if (SPOLE.test(name) && hit.every(e => !SPOLE.test(e.n))) { for (const e of hit) { e.gone = true; if (e.h) hideInstance(e.h); } } else { put.skipped = (put.skipped || 0) + 1; return; } } }
+  if (/^(Road_A_|ParkingRoad_A_[1-4]$)/.test(name) && (y === 0 || Math.abs(y - TILE_Y) < 1e-6)) y = RA_Y; // city pack roads: asphalt at RT, where people walk and cars drive (they stood 25 cm higher: legs and wheels sank into the road)
   if (y === 0 && TERRAIN.ready) y = worldH(x, z); // countryside props sit on the relief (0 wherever the ground is kept flat)
   if (/^(Tree|Bush|Bench)/.test(name) && y < 2.5 && NOGREEN.some(r => x > r[0] && x < r[2] && z > r[1] && z < r[3])) return; // fenced truck yards stay clear
   if (YARD_DRIVES.length && SPROP.test(name) && !/^(BusStop|SignHolder_3_A)/.test(name) && YARD_DRIVES.some(r => x > r[0] && x < r[2] && z > r[1] && z < r[3])) return; // yard entrances stay clear (bus stops are moved in the line data instead)
@@ -1482,7 +1483,7 @@ function ribbon(pts, w, mat, y = 0.03, closed = false) { // flat strip following
 const roadMat = new THREE.MeshStandardMaterial({ color: 0x3d4047, roughness: 0.95 }), lineMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.8 }), yelMat = new THREE.MeshStandardMaterial({ color: 0xf5c518, roughness: 0.8 });
 const WORLD_ROADS = [];
 // road tiles of the Roads pack (8 x 8 m, running along local Z), sunk so their surface is at ground level
-const TILE_Y = RT - 0.06, GRAVEL_Y = RT - 0.27, MR_Y = TILE_Y - 0.05 * 2 / 3; // MR_Y: Modular Roads asphalt (0.2 u) level with the Highway-pack country road it replaces (0.15 u) // gravel tile (pack Gravel_Segment, 0.26 m thick at 8 m): top at the road surface // explicit height (a 0 would be read by put() as 'sit on the relief' and every other tile dropped 0.35 m into the embankment) // outer roads and motorways at exactly the town road height (tile top = RT): no step where they meet
+const TILE_Y = RT - 0.06, GRAVEL_Y = RT - 0.27, MR_Y = TILE_Y - 0.05 * 2 / 3, RA_Y = RT - 0.316; // RA_Y: the city pack road pieces (Road_A_*, their asphalt is 0.316 above the origin) with the asphalt at the driving / walking height RT // MR_Y: Modular Roads asphalt (0.2 u) level with the Highway-pack country road it replaces (0.15 u) // gravel tile (pack Gravel_Segment, 0.26 m thick at 8 m): top at the road surface // explicit height (a 0 would be read by put() as 'sit on the relief' and every other tile dropped 0.35 m into the embankment) // outer roads and motorways at exactly the town road height (tile top = RT): no step where they meet
 function tileRun(pts, closed, name, off = 0) { // lays tiles along a polyline (offset sideways by `off`), returns nothing
   const P = closed ? pts.concat([pts[0]]) : pts; put._raw = 1; const NV = closed ? P.length - 1 : P.length, vi = (j) => ((j % NV) + NV) % NV;
   const turn = (j) => { if (!closed && (j <= 0 || j >= P.length - 1)) return 0; const a = P[(j - 1 + P.length) % P.length], b = P[j], c = P[(j + 1) % P.length]; const a1 = Math.atan2(b[0] - a[0], b[1] - a[1]), a2 = Math.atan2(c[0] - b[0], c[1] - b[1]); let d = Math.abs(a2 - a1); if (d > Math.PI) d = 2 * Math.PI - d; return d; };
@@ -1676,7 +1677,7 @@ function layHighway(h) { // 2x2-lane road built only with the city pack: Road_A_
   for (const [sa, sb] of spans) { const LL = sb - sa; if (LL < 1) continue; const n = Math.max(1, Math.round(LL / 8)), st = LL / n; put._sz = st / 8 + 0.005;
     for (let k = 0; k < n; k++) { const s2 = sa + st * (k + 0.5), [x, z] = at(s2, 0); put(nearT(s2, 30) && proto.Road_A_2L_1_2 ? 'Road_A_2L_1_2' : 'Road_A_2L_1_1', x, TILE_Y, z, rot); } put._sz = 0; }
   // median strip: planted kerb pieces, open at the junctions (turning) and at the toll booths; solid for the player
-  for (let s2 = s0 + 2; s2 < s1 - 2; s2 += 4) { if (nearJ(s2, 6) || nearT(s2, 9)) continue; const [x, z] = at(s2, 0); put('RoadMid_1_A', x, TILE_Y - 0.1, z, rot); const hx = Math.abs(ux) * 2 + Math.abs(uz) * 1.5, hz = Math.abs(uz) * 2 + Math.abs(ux) * 1.5; propCols.push([x - hx, z - hz, x + hx, z + hz]); }
+  for (let s2 = s0 + 2; s2 < s1 - 2; s2 += 4) { if (nearJ(s2, 6) || nearT(s2, 9)) continue; const [x, z] = at(s2, 0); put('RoadMid_1_A', x, RA_Y - 0.1, z, rot); const hx = Math.abs(ux) * 2 + Math.abs(uz) * 1.5, hz = Math.abs(uz) * 2 + Math.abs(ux) * 1.5; propCols.push([x - hx, z - hz, x + hx, z + hz]); }
   // guard rails standing along both edges, open at the junctions and at the toll plaza (booths outside the road)
   if (proto.RoadBarier_2_A_1) for (let s2 = s0 + 3; s2 < s1 - 3; s2 += 6) { if (nearJ(s2, 4) || nearT(s2, 14)) continue; for (const sd of [-1, 1]) { const [x, z] = at(s2, sd * HW.rail); put('RoadBarier_2_A_1', x, TILE_Y, z, rot); for (const k of [-2, 0, 2]) { const cx = x + ux * k, cz = z + uz * k; propCols.push([cx - 0.35, cz - 0.35, cx + 0.35, cz + 0.35]); } } }
   h.JN = JN; put._raw = 0;
@@ -2216,7 +2217,7 @@ function environment() {
     put(pick(['Tree_A_1', 'Tree_A_2', 'Tree_A_3', 'Tree_A_4', 'Tree_A_6', 'Tree_A_7', 'Tree_A_5']), Math.cos(a) * r, 0, Math.sin(a) * r, rr(0, 6), rr(1.3, 2.2));
   }
   const sky = loadTexBlob(BASE + 'tex/sky_panorama.jpg', t => { // (phones: the sky keeps 2048 px, the other pictures 1024 px at most)
-    t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
+    t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; if (t.image) t.image.__keep = true; // never released: the background cube is made from this picture at the first outdoor frame (a released picture left the sky black, day and night)
     scene.background = t;
     const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(t).texture; pm.dispose(); // (its own working buffers freed)
     skyReady = true;
@@ -6303,7 +6304,7 @@ function marketTick() {
     }
     if ((now - steps) % 15 === 0 || steps === 0) for (const [id] of FIN.ASSETS) { const q = F.mk[id], h = q.h; if (h[h.length - 1] !== q.p) { h.push(q.p); if (h.length > 96) h.shift(); } }
   }
-  if (BOURSE.open) bourseRender();
+  if (BOURSE.open && !uiBusy(document.getElementById('bourse'))) bourseRender();
 }
 // ================================================================ PHASE 9 — WORLD EVENTS (GDD §21) AND WEATHER (GDD §22)
 // One world event at most, occasional (random check every game hour, never right after the previous one), lasting 2 game days (2 real hours, §21.1).
@@ -6428,7 +6429,7 @@ function ecoTick() {
   }
   co.costDay = co.costDay ?? GT.day; if (GT.day > co.costDay) { const r = ECO.payDailyCosts(co, GT.day - co.costDay); co.costDay = GT.day; phoneNotify('🏭 ' + co.name, 'Électricité ' + r.elec + ' $ + eau ' + r.eau + ' $ par jour : −' + r.paid + ' $' + (r.short ? ' (trésorerie insuffisante)' : '')); }
   co.salDay = co.salDay ?? GT.day; if (GT.day > co.salDay) { const r = ECO.paySalaries(co, GT.day - co.salDay); co.salDay = GT.day; if (r.paid) phoneNotify('🏭 ' + co.name, 'Salaires : −' + r.paid + ' $' + (r.short ? ' (trésorerie insuffisante, automatique arrêté)' : '')); }
-  if (FAC.open) facRender();
+  if (FAC.open && !uiBusy(document.getElementById('usine'))) facRender();
 }
 const myCompany = () => ecoState().companies[playerId()] || null;
 // ---- warehouses & general storage counter (phase 6, GDD §20)
@@ -6907,7 +6908,19 @@ function facLive() { const el = document.getElementById('usine'); if (!el || el.
 function prodChip() { let c = document.getElementById('prodChip'); const co = myCompany(), p = co && co.production; if (!p || FAC.open) { if (c) c.style.display = 'none'; return; }
   if (!c) { c = document.createElement('div'); c.id = 'prodChip'; c.onclick = () => { FAC.tab = 'production'; openFactory(); }; (document.getElementById('hud') || document.body).append(c); }
   const done = p.total - p.left, per = p.total / p.n, u = Math.min(p.n, Math.floor(done / per + 1e-6)); c.style.display = 'block'; c.innerHTML = '<b>🏭 ' + ECO.itemName(p.pid) + ' ' + u + '/' + p.n + '</b><div class="bar"><i style="width:' + (done / p.total * 100).toFixed(1) + '%"></i></div><small>⏱ ' + realLeft(pLeft(p)) + ' · ' + Math.round(done / p.total * 100) + ' %</small>'; }
-function facRender() {
+// ---- panels rebuilt while open (company screen, stock exchange, phone): what the player is looking at stays put.
+// The scroll positions are kept across a rebuild of the same screen, and the timed refreshes wait while a finger / the mouse is on the panel or a field is typed in
+// (the page used to jump back to the top every economy / market tick, and a touch scroll was cut short).
+const UIK = new WeakMap();
+function uiWatch(el) { if (!el || el._uiw) return; el._uiw = 1; const mark = () => UIK.set(el, performance.now()); for (const ev of ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'wheel', 'scroll', 'keydown']) el.addEventListener(ev, mark, { passive: true, capture: true }); }
+function uiBusy(el) { if (!el) return false; uiWatch(el); const a = document.activeElement; return performance.now() - (UIK.get(el) || 0) < 1500 || !!(a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); }
+function keepScroll(el, sig, render) { if (!el) return render(); uiWatch(el); const same = el._sig === sig, key = (e) => { const k = e.tagName + '.' + e.className; let i = 0; for (const x of el.querySelectorAll(e.tagName)) { if (x === e) break; if (x.tagName + '.' + x.className === k) i++; } return [k, i]; };
+  const saved = same ? [...el.querySelectorAll('*')].filter(e => e.scrollTop || e.scrollLeft).map(e => [key(e), e.scrollTop, e.scrollLeft]) : [], top = same ? [el.scrollTop, el.scrollLeft] : [0, 0];
+  render(); el._sig = sig; el.scrollTop = top[0]; el.scrollLeft = top[1];
+  for (const [[k, i], t, l] of saved) { let n = 0; for (const x of el.querySelectorAll(k.split('.')[0])) { if (x.tagName + '.' + x.className !== k) continue; if (n++ === i) { x.scrollTop = t; x.scrollLeft = l; break; } } } }
+function facRender() { const el = document.getElementById('usine'), sig = [FAC.tab, FAC.adv ? 'adv' + (FAC.adv.cat || '') : '', FAC.bank ? 'bank' : '', FAC.mairie ? 'mairie' : '', FAC.ltab || ''].join('|'), changed = !el || el._sig !== sig; keepScroll(el, sig, facRender0);
+  if (changed && el) requestAnimationFrame(() => { const on = el.querySelector('.ut button.on'), bar = on && on.parentElement; if (bar && bar.scrollWidth > bar.clientWidth) { const a = on.getBoundingClientRect(), b = bar.getBoundingClientRect(); bar.scrollLeft += (a.left - b.left) - (b.width - a.width) / 2; } }); } // the chosen tab stays in sight in the tab bar (phones: the bar scrolls sideways)
+function facRender0() {
   const el = document.getElementById('usine'); if (!el) return; if (FAC.bank) return loanRender(el); if (FAC.adv) return adRender(el); const E = ecoState(), co = myCompany();
   const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let h = '<div class="uh"><img class="uhi" src="' + BASE + 'ui/ic/' + (co ? FAC_SECTOR_ICON[co.factory] || 'hammer' : 'house') + '.png"><div class="uht"><b>' + (co ? esc(co.name) : 'Créer mon entreprise') + '</b><small>' + (co ? ECO.FACTORIES[co.factory].n + ' · réputation ' + '★'.repeat(co.rep ?? ECO.REP_START) + '☆'.repeat(Math.max(0, ECO.REP_MAX - (co.rep ?? ECO.REP_START))) : 'Mairie') + '</small></div>' + facWallet(co) + '<button data-x="close">✕</button></div>';
@@ -7215,7 +7228,8 @@ function finTrade(id, n) {
   q.flow += n; bourseRender();
 }
 function spark(h, w, hgt, col) { if (h.length < 2) return ''; const mn = Math.min(...h), mx = Math.max(...h), d = mx - mn || 1; const pts = h.map((v, i) => (i / (h.length - 1) * w).toFixed(1) + ',' + (hgt - (v - mn) / d * (hgt - 4) - 2).toFixed(1)).join(' '); return '<svg viewBox="0 0 ' + w + ' ' + hgt + '" width="' + w + '" height="' + hgt + '"><polyline fill="none" stroke="' + col + '" stroke-width="2" points="' + pts + '"/></svg>'; }
-function bourseRender() {
+function bourseRender() { const el = document.getElementById('bourse'); keepScroll(el, 'b|' + BOURSE.cat, bourseRender0); }
+function bourseRender0() {
   const F = L.fin, el = document.getElementById('bourse'); if (!el || !F) return;
   const si = finSession(), open = si >= 0;
   const fmt = (v) => v >= 100 ? v.toFixed(0) : v.toFixed(2);
@@ -8644,7 +8658,7 @@ function phoneNotify(app, text) {
   const hh = String(Math.floor(GT.min / 60)).padStart(2, '0') + ':' + String(Math.floor(GT.min % 60)).padStart(2, '0');
   PH.notifs.unshift({ app, text, hh }); PH.notifs.length = Math.min(PH.notifs.length, 20);
   const b = $('phBadge'); if (b) { b.textContent = PH.notifs.length; b.style.display = 'block'; }
-  if (PH.open && !PH.app) phoneRender();
+  if (PH.open && !PH.app && !uiBusy($('phone'))) phoneRender();
 }
 function togglePhone(v = !PH.open) {
   PH.open = v; $('phone').classList.toggle('on', v); document.body.classList.toggle('phon', v);
@@ -8890,7 +8904,8 @@ const APP = {
     for (const [kk, u] of Object.entries(UTILS)) qAct(k, { em: u.ic, t: u.n, sub: L[kk] ? 'Actif · touche pour résilier' : 'Souscrire', meta: L[kk] ? '✔' : u.p + ' $', dis: !L[kk] && L.home === null, fn: () => utilToggle(kk) });
   },
 };
-function phoneRender() {
+function phoneRender() { keepScroll($('phBody'), PH.app || 'home', phoneRender0); }
+function phoneRender0() {
   const scr = $('phScreen'); if (!scr) return;
   const sb = $('phStatus'); const hh = String(Math.floor(GT.min / 60)).padStart(2, '0') + ':' + String(Math.floor(GT.min % 60)).padStart(2, '0');
   sb.innerHTML = ''; sb.append(pel('span', '', hh), pel('span', 'phm', '💵 ' + M.money + ' $'), pel('span', '', (PH.battery < 20 ? '🪫 ' : '🔋 ') + Math.round(PH.battery) + ' %'));
@@ -8903,7 +8918,7 @@ function phoneRender() {
     q.oninput = () => { PH.q = q.value; fill(); }; q.onkeydown = (e) => e.stopPropagation(); fill();
     const nt = qCard(body, 'Notifications', 'chat', PH.notifs.length ? String(PH.notifs.length) : '');
     if (!PH.notifs.length) qText(nt, 'Rien de nouveau', 'dim');
-    for (const n of PH.notifs.slice(0, 5)) { const r = pel('div', 'qnot'); r.append(pel('small', '', n.hh + ' · ' + n.app), pel('span', '', n.text)); nt.append(r); }
+    for (const n of PH.notifs.slice(0, 2)) { const r = pel('div', 'qnot'); r.append(pel('small', '', n.hh + ' · ' + n.app), pel('span', '', n.text)); nt.append(r); }
   } else {
     const a = APPS.find(x => x.id === PH.app); body.style.setProperty('--ac', a.c || '#1d2740'); const h = pel('div', 'phead'); const im = pel('img'); im.src = 'ui/' + a.ic + '.png'; h.append(im, pel('b', '', a.n)); body.append(h);
     APP[PH.app](body);
@@ -9602,6 +9617,34 @@ function start() {
           if (Q.get('buy')) { const b = document.querySelector('#usine [data-add="7"]'); const bank0 = L.bank + M.money; b.click(); o.paid = bank0 - (L.bank + M.money); o.ads = (L.ads || []).length; o.adUntil = co.adUntil > gameNow(); }
           if (Q.get('logo')) { document.querySelector('#usine [data-adlogo]').click(); o.logoTab = FAC.tab; const back = document.querySelector('#usine [data-backad]'); o.back = !!back; if (back) back.click(); o.backToAgency = !!FAC.adv && !!document.querySelector('#usine [data-adtxt]'); }
           { const js = JSON.stringify(o); for (let i = 0; i < js.length; i += 240) console.log('ADSHOT' + i + ' ' + js.slice(i, i + 240)); } window.DONE = 1;
+      } else if (auto === 'roadh') { game.on = true; window.PENDING = (async () => { await new Promise(r => setTimeout(r, 3000)); for (let i = 0; i < 20; i++) { try { cullCity(1); } catch (e) {} } scene.updateMatrixWorld(true);
+          const rc = new THREE.Raycaster(), out = [], skip = (o) => { for (let p = o; p; p = p.parent) if (p === player.ch?.o || /Car|Truck|Van|Bus|Taxi|ped|npc/i.test(p.name || '')) return true; return false; };
+          const probe = (tag, x, z) => { rc.set(new THREE.Vector3(x, 3, z), new THREE.Vector3(0, -1, 0)); rc.far = 4; const hs = rc.intersectObjects(scene.children, true).filter(h => h.object.visible && !skip(h.object) && h.point.y < 1.6); const top = hs.length ? hs[0].point.y : null; const g = groundY(x, z); out.push([tag, Math.round(x), Math.round(z), +g.toFixed(2), top === null ? null : +top.toFixed(2), hs.length ? (hs[0].object.name || hs[0].object.type).slice(0, 18) : '-']); };
+          for (const [tag, cx, cz, h] of [['main', 0, 0, HALF]].concat(TOWNS.map((T, i) => ['town' + i, T.x, T.z, T.h]))) for (let k = 0; k < 6; k++) { const t = -h + 30 + k * (2 * h - 60) / 5, line = Math.round((t + h) / P) * P - h; probe(tag + 'X', cx + line + 2.5, cz + t); probe(tag + 'Z', cx + t, cz + line - 2.5); }
+          const bad = out.filter(r => r[4] !== null && Math.abs(r[4] - r[3]) > 0.08); for (let i = 0; i < out.length; i += 8) console.log('ROADH ' + JSON.stringify(out.slice(i, i + 8))); console.log('ROADH bad=' + bad.length + ' of ' + out.length); window.DONE = 1; })();
+      } else if (auto === 'feet') { game.on = true; const T = TOWNS[+(Q.get('town') || -1)]; const x = T ? T.x - T.h + P * 3 : (+(Q.get('x') ?? -28)), z = T ? T.z - T.h + P * 2.5 : (+(Q.get('z') ?? -100)); player.pos.set(x, groundY(x, z), z); for (let i = 0; i < 30; i++) step();
+          setFreeCam(true); const y = player.pos.y, ch = +(Q.get('ch') || 0.9), ct = +(Q.get('ct') || 0.35); camera.position.set(x + 2.2, y + ch, z + 2.2); controls.target.set(x, y + ct, z); camera.lookAt(controls.target); controls.update(); console.log('FEET ' + JSON.stringify({ x, z, y: +y.toFixed(3), g: +groundY(x, z).toFixed(3), wh: +worldH(x, z).toFixed(3), ch: player.ch && player.ch.o ? +player.ch.o.position.y.toFixed(3) : null }));
+      } else if (auto === 'roadtop') { game.on = true; const agg = {}; const reg = (x, z) => Math.abs(x) < HALF + 10 && Math.abs(z) < HALF + 10 ? 'main' : TOWNS.some(T => Math.abs(x - T.x) < T.h + 4 && Math.abs(z - T.z) < T.h + 4) ? 'town' : 'outside';
+          for (const q of PUTLOG) { const [n, x, y, z, r, sc] = q; if (!/^(Road_|HW_|MR_|RoadMid|ParkingRoad|Bridge)/.test(n) || !proto[n] || !proto[n].bb) continue; const top = y + proto[n].bb.max.y * (sc || 1), g = groundY(x, z), d = top - g; const k = reg(x, z) + ':' + n + ':' + (d > 0.12 ? 'HIGH' : d < -0.12 ? 'LOW' : 'ok'); const e = agg[k] || (agg[k] = { n: 0, d: 0, ex: null }); e.n++; e.d = Math.max(e.d, Math.abs(d)); if (!e.ex) e.ex = [Math.round(x), Math.round(z), +y.toFixed(2), +top.toFixed(2), +g.toFixed(2)]; }
+          const rows = Object.entries(agg).filter(([k]) => !k.endsWith(':ok')).map(([k, e]) => k + ' n=' + e.n + ' max=' + e.d.toFixed(2) + ' ex=' + JSON.stringify(e.ex)); for (const r of rows) console.log('ROADTOP ' + r); console.log('ROADTOP ok-kinds=' + Object.keys(agg).filter(k => k.endsWith(':ok')).length + ' bad-kinds=' + rows.length); window.DONE = 1;
+      } else if (auto === 'surf') { game.on = true; window.PENDING = (async () => { const sleep = (ms) => new Promise(r => setTimeout(r, ms)); const rc = new THREE.Raycaster(), out = [];
+          const V = WORLD.villages[0], ve = V.road[V.road.length - 1], T0 = TOWNS[0];
+          const pts = Q.get('pts') ? JSON.parse(Q.get('pts')) : [['mainStreet', -28, -100], ['mainCross', -28, -28 - 56], ['townStreet', T0.x - T0.h + P * 3, T0.z - T0.h + P * 2.5], ['townCross', T0.x - T0.h + P * 3, T0.z - T0.h + P * 3], ['expressway', 28 + 3.65, -656], ['aireLot', -9, -1492], ['outerMR', 28, -440], ['villageEnd', ve[0], ve[1]]];
+          for (const [tag, x, z] of pts) { player.pos.set(x, groundY(x, z), z); camera.position.set(x + 3, 3, z + 3); camera.lookAt(x, 0, z); for (let k = 0; k < 40; k++) { step(); try { cullCity(1); } catch (e) {} await sleep(30); } scene.updateMatrixWorld(true);
+            rc.set(new THREE.Vector3(x, 4, z), new THREE.Vector3(0, -1, 0)); rc.far = 6; const hs = rc.intersectObjects(scene.children, true).filter(h => { for (let p2 = h.object; p2; p2 = p2.parent) { if (p2 === (player.ch && player.ch.o)) return false; if (!p2.visible) return false; } return h.point.y < 2; });
+            out.push([tag, Math.round(x), Math.round(z), 'walk=' + groundY(x, z).toFixed(2), hs.slice(0, 8).map(h => h.point.y.toFixed(2) + ':' + (h.object.name || h.object.type).slice(0, 12) + '/' + ([].concat(h.object.material)[0] || {}).type + '/' + (([].concat(h.object.material)[0] || {}).name || '').slice(0, 10) + '/' + (h.object.geometry && h.object.geometry.attributes.position.count))]); }
+          for (const r of out) console.log('SURF ' + JSON.stringify(r)); window.DONE = 1; })();
+      } else if (auto === 'asph') { const out = []; const rc = new THREE.Raycaster(); for (const n of (Q.get('n') || 'Road_A_1,Road_A_2,Road_A_2_1,Road_A_5,Road_A_7,Road_A_9,Road_A_2L_1_1,Road_A_2L_1_3,Road_A_2L_1_4,Road_A_2L_1_5,ParkingRoad_A_3,ParkingRoad_A_4,ParkingRoad_A_5,MR_ROAD,HW_BLANK,StreetTile_1_A_1').split(',')) { if (!proto[n]) { out.push(n + ':none'); continue; } const o = makeObject(n); const g = new THREE.Group(); g.add(o); g.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(o);
+            const cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2, hs = []; for (const [dx, dz] of [[0, 0], [0.5, 0.3], [-0.6, -0.4], [1.2, 0], [0, -1.5]]) { rc.set(new THREE.Vector3(cx + dx, 5, cz + dz), new THREE.Vector3(0, -1, 0)); const h = rc.intersectObject(g, true)[0]; hs.push(h ? +h.point.y.toFixed(3) : null); }
+            out.push(n + ' ' + JSON.stringify(hs) + ' bb' + bb.min.y.toFixed(2) + '..' + bb.max.y.toFixed(2)); } for (const r of out) console.log('ASPH ' + r); window.DONE = 1;
+      } else if (auto === 'keepscroll') { game.on = true; window.PENDING = (async () => { const o = {}; let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Test Bois', 'scierie'); co = myCompany(); } L.fac = { i: 0, mode: 'buy', day: GT.day }; L.bank = 50000;
+          FAC.tab = Q.get('tab') || 'finances'; openFactory(); await new Promise(r => setTimeout(r, 300)); const ub = () => document.querySelector('#usine .ub'); const u0 = ub(); o.facScrollable = u0 ? u0.scrollHeight - u0.clientHeight : -1; if (u0) u0.scrollTop = 200; o.facBefore = u0 ? u0.scrollTop : null; facRender(); o.facAfter = ub() ? ub().scrollTop : null;
+          FAC.tab = 'stocks'; facRender(); o.facOtherTab = ub() ? ub().scrollTop : null; closeFactory();
+          const F = finInit(); F.cash = 1000; openBourse(); const bl = () => document.querySelector('#bourse .bl'), bd = () => document.querySelector('#bourse .bd'); bl().scrollTop = 120; bd().scrollTop = 60; o.bBefore = [bl().scrollTop, bd().scrollTop]; bourseRender(); o.bAfter = [bl().scrollTop, bd().scrollTop];
+          document.getElementById('bourse').dispatchEvent(new Event('pointerdown')); o.busyAfterTouch = uiBusy(document.getElementById('bourse')); await new Promise(r => setTimeout(r, 1700)); o.busyLater = uiBusy(document.getElementById('bourse')); closeBourse();
+          for (let i = 0; i < 6; i++) phoneNotify('Test', 'Message ' + i); togglePhone(true); o.homeNotifs = document.querySelectorAll('#phBody .qnot').length; togglePhone(false);
+          console.log('KEEPSCROLL ' + JSON.stringify(o)); window.DONE = 1; })();
+      } else if (auto === 'facshot') { game.on = true; let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Test Bois', 'scierie'); co = myCompany(); } L.fac = { i: 0, mode: 'buy', day: GT.day }; L.bank = 50000; FAC.tab = Q.get('tab') || 'production'; openFactory(); window.DONE = 1;
       } else if (auto === 'progsig') { game.on = true; window.PENDING = (async () => { while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; await new Promise(r => setTimeout(r, 3000)); cullCity(1);
           const M = new Map(); const vis = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
           scene.traverse(o => { if (!o.isMesh || !vis(o)) return; const g = o.geometry, mats = Array.isArray(o.material) ? o.material : [o.material]; for (const m of mats) { if (!m) continue; const ca = g.attributes.color, sig = (o.isInstancedMesh ? 'I' : '-') + (o.isSkinnedMesh ? 'S' : '-') + (o.isInstancedMesh && o.instanceColor ? 'C' : '-') + (m.vertexColors && ca && ca.itemSize === 4 ? 'A' : '-') + (g.attributes.tangent && (m.normalMap || m.anisotropy > 0) ? 'T' : '-') + (g.morphAttributes && Object.keys(g.morphAttributes).length ? 'M' : '-');

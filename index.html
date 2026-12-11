@@ -193,7 +193,12 @@
   #bourse .bd{flex:1;overflow:auto;background:#1e293b;border-radius:10px;padding:10px}#bourse .bd svg{width:100%;height:110px}#bourse .bp{font-size:24px;margin:4px 0}#bourse .bx{color:#94a3b8;margin:6px 0}
   #bourse .bq{display:flex;gap:6px}#bourse .bt{display:flex;gap:8px;margin-top:8px}#bourse .bt button{flex:1;border:0;border-radius:10px;padding:10px;color:#fff;font-size:14px}#bourse #bxBuy{background:#16a34a}#bourse #bxSell{background:#dc2626}#bourse .bt button:disabled{opacity:.35}
   #bourse .bn{margin-top:8px;color:#cbd5e1;font-size:12px}#bourse .bn div{padding:2px 0;border-top:1px solid #334155}
-  @media(max-width:700px),(max-height:500px){#bourse{inset:4px}#bourse .bm{flex-direction:column}#bourse .bd svg{height:80px}}
+  @media(max-width:700px),(max-height:500px){#bourse{inset:4px;padding:8px}#bourse .bd svg{height:64px}}
+  /* phones held upright: list on top (scrolls on its own), the chosen asset and its buttons below */
+  @media(max-width:700px){#bourse .bm{flex-direction:column}#bourse .bl{flex:none;max-height:38%}#bourse .br{grid-template-columns:1fr 52px 60px 62px}#bourse .br svg{width:52px}}
+  /* phones held sideways: list on the left, the chosen asset with Acheter / Vendre on the right, all visible without scrolling */
+  @media(max-height:500px) and (min-width:701px){#bourse{font-size:12px}#bourse .bh{gap:8px;flex-wrap:wrap}#bourse .bh b{font-size:15px}#bourse .bh button{width:30px;height:30px}#bourse .bs{margin:2px 0 4px;font-size:11px}#bourse .bc{margin-bottom:4px;gap:4px}#bourse .bc button{padding:3px 8px}
+    #bourse .bm{flex-direction:row;gap:8px}#bourse .bl{flex:1.15}#bourse .br{grid-template-columns:1fr 54px 58px 64px;padding:3px 6px;font-size:12px}#bourse .br svg{width:54px}#bourse .bd{flex:1;padding:8px}#bourse .bd svg{height:52px}#bourse .bp{font-size:18px;margin:2px 0}#bourse .bx{margin:3px 0;font-size:11px}#bourse .bt{margin-top:6px}#bourse .bt button{padding:8px}#bourse .bn{font-size:11px}}
   #joboffer{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:44;background:#1d2740;color:#fff;border-radius:14px;padding:10px 16px;display:none;flex-direction:column;align-items:center;gap:6px;font:700 15px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4)}#joboffer div{display:flex;gap:10px}#joboffer button{border:0;border-radius:10px;padding:9px 16px;font:inherit;color:#fff;cursor:pointer}#joboffer .y{background:#16a34a}#joboffer .n{background:#dc2626}
   .tb.dv{display:none;flex-direction:column;align-items:center;justify-content:center;width:84px;height:84px;font-size:26px;line-height:1}.tb.dv small{font-size:11px;margin-top:2px}
   body.touch.driving .tb:not(.dv){display:none!important}body.touch.driving .tb.dv{display:flex}
@@ -604,6 +609,9 @@ body.loading #ld .ldh span{font-size:inherit!important}
 body.touch #hudBtns button,body.touch #mission,body.touch #job,body.touch #needs,body.touch #needs.v2,body.touch #prompt,body.touch #help,body.touch #minimap,body.touch #top .btn,body.touch #top button,body.touch #decoBar,body.touch #covPanel{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 body.touch #mission,body.touch #job,body.touch #prompt,body.touch #help,body.touch #hudBtns button,body.touch #top .btn,body.touch #top button{background:rgba(15,23,42,.9)!important}
 body.touch #needs.v2{background:linear-gradient(180deg,rgba(22,30,52,.95),rgba(12,18,36,.95))!important}
+  html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  #phone{touch-action:manipulation}#phone img{max-width:100%}
+  @media(max-width:700px),(max-height:500px){@supports(height:1dvh){#phone{height:min(94dvh,545px);bottom:3dvh}}}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1d2740"><link rel="apple-touch-icon" href="ui/app192.png"><meta name="mobile-web-app-capable" content="yes">
 </head>
@@ -725,6 +733,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261210h" defer></script>
+<script src="city.js?v=20261211a" defer></script>
 </body>
 </html>
