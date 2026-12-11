@@ -5138,7 +5138,7 @@ function lifeAction() {
   if (L.sitting) { L.sitting = null; standPose(player.ch); closeMenu(); banner('Debout', 600); return true; }
   if (!inside && !player.inCar) { const h = nearestSpot('hospital'); if (h && Math.hypot(h.pos.x - player.pos.x, h.pos.z - player.pos.z) < 7) { const hd = hospitalDoor(); if (hd) { enterDoor(hd); return true; } } }
   if (L.working) return true;
-  if (player.inCar && gateAction()) return true;
+  if (player.inCar && !deliveryPrompt() && gateAction()) return true; // a delivery to (un)load here comes before the private barrier next to it
   if (inside && inside.door.type === 'lobby' && lobbyAction()) return true;
   if (parkomatNear()) { if (L.street) payStreet(1); else banner('Aucune voiture à payer ici', 1200); return true; }
   if (player.inCar) {
@@ -5287,7 +5287,7 @@ function lifePrompt() {
   { const tp = taxiPrompt(); if (tp) return tp; }
   if (L.placing || L.deco) return '';
   if (L.sitting) return 'Assis (repos) · E : se lever';
-  if (player.inCar && gatePrompt()) return gatePrompt();
+  if (player.inCar && gatePrompt() && !deliveryPrompt()) return gatePrompt();
   if (inside && inside.door.type === 'lobby' && lobbyPrompt()) return lobbyPrompt();
   if (parkomatNear()) return L.street ? 'E : horodateur — payer 1 h (' + PAID.price + ' $)' : 'Horodateur';
   if (player.inCar) {
@@ -10395,7 +10395,7 @@ function start() {
           camera.position.set(3010, 302.5, 3017); controls.target.set(3010, 300.6, 3004); controls.update(); })();
       } else if (auto === 'facreal') { game.on = true; window.PENDING = (async () => { await loadVeh('Truck_030').catch(() => {}); const E = ecoState(); delete E.companies[playerId()]; ECO.createCompany(E.companies, playerId(), 'Test Bois', 'scierie'); L.fac = { i: 0, mode: 'buy', day: GT.day }; const co = myCompany(); co.cash = 60000; L.bank = 50000;
           ECO.hire(co, 'fabrication', 'Paul Martin', { spec: 'scierie', xp: 0 }); if (Q.get('drv')) ECO.hire(co, 'chauffeur', 'Karim Diallo', { spec: 'conduite', xp: 0 }); co.stockRaw.bois = 200; L.truck = 'own'; companyTruck(); ECO.refreshOrders(co, Math.floor(gameNow())); for (const o of co.orders) co.stockProd[o.pid] = (co.stockProd[o.pid] || 0) + o.qty + 5;
-          window.TT = { co: () => myCompany(), FAC, GT, ECO, ecoTick, facRender, openFactory, closeFactory, deliveryPrompt, deliveryAction, factoryPos, destPos, facSpots, player, coTruck: () => coTruck, companyTruck, L, J, updateZones, interact: () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', key: 'e', bubbles: true })), cam: (x, y, z, tx, tz) => { setFreeCam(true); camera.position.set(x, y, z); controls.target.set(tx, 0, tz); controls.update(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); } };
+          window.TT = { co: () => myCompany(), FAC, GT, ECO, ecoTick, facRender, openFactory, closeFactory, deliveryPrompt, deliveryAction, factoryPos, destPos, facSpots, player, coTruck: () => coTruck, companyTruck, L, J, updateZones, interact: () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', key: 'e', bubbles: true })), hudPrompt: () => lifePrompt() || jobPrompt(), DEST_SVC, initWarehouses, WH: () => WH, myWarehouse, selfOrder, toggleCar, cargoOf, gameNow, myFactory, step: (n = 1) => { for (let i = 0; i < n; i++) step(); }, banners: () => [...document.querySelectorAll('.banner,#banner')].map(e => e.textContent).join(' | '), cam: (x, y, z, tx, tz) => { setFreeCam(true); camera.position.set(x, y, z); controls.target.set(tx, 0, tz); controls.update(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); } };
           FAC.tab = Q.get('ftab') || 'machines'; openFactory(); console.log('FACREAL ready orders=' + co.orders.length); })();
       } else if (auto === 'whreal') { game.on = true; window.PENDING = (async () => { initWarehouses(); const out = { wh: [], fac: [] };
           // every warehouse door and every factory reception door: walk up to it from the yard side, the body is not pushed away, the E prompt shows and E opens the right screen
