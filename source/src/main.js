@@ -390,7 +390,7 @@ const modelBase = (n) => n.replace(/(_[A-Z])_\d+$/, '$1').replace(/_[A-Z]{1,2}$/
 const DESIG_SET = new Set(Object.values(DESIG));
 // the reserved model, always in the same colour (first variant), never recoloured by variantOf
 const DESIG_ALT = { }; // storefront models of the user's pack used when the main one is too big for the lot
-function desigModel(kind) { const b = DESIG[kind]; if (!b) return null; if (proto[b + '_A']) return b + '_A'; if (proto[b]) return b; return Object.keys(proto).sort().find(n => modelBase(n) === b) || null; }
+function desigModel(kind) { let T = null; try { T = editTpl('ext', kind); } catch (e) {} if (T && T.base && proto[T.base]) return T.base; const b = DESIG[kind]; if (!b) return null; if (proto[b + '_A']) return b + '_A'; if (proto[b]) return b; return Object.keys(proto).sort().find(n => modelBase(n) === b) || null; }
 const PUTREC = [], NOGREEN = [];
 const YARD_DRIVES = []; // [x0, z0, x1, z1] in front of each yard barrier (driveway + the truck's turn in): no street furniture, tree or lamp there
 // street furniture registry (main city, ground level): nothing is ever placed inside another object
@@ -1771,12 +1771,119 @@ function depotAt(x, z, kind, name, rot = 0) { // GDD §21.3.1: small storage dep
 // Every placed object (PUTLOG) has a stable key: its model + its original position. The changes ({ ops: key -> new place or deleted, adds: new objects })
 // come from edits.json (shared, shipped with the game) then from this browser (localStorage), and are applied while the city loads, before the
 // objects are merged: the world is built already corrected. In the editor the changed objects are shown live (hidden in their chunk, drawn alone).
+// ---- editor library: every model of the packs, the ones the city uses and all the others (never placed, or only loaded on demand:
+// interiors, hospital, house plants, shop sets, the 465 vehicles, and the ~6100 models of the user's packs the game had never loaded,
+// compressed in dist/lib). A model is downloaded only when it is used (placed in the editor, or named in an edit / a template).
+const LIB = { p: null, idx: null, loading: new Map() };
+function libIndex() { return LIB.p || (LIB.p = (async () => {
+  const J = (u) => fetch(BASE + u).then(r => r.ok ? r.json() : null).catch(() => null);
+  const [ix, files, sets, vmp, mi, mg] = await Promise.all([J('lib/index.json?' + ASSET_V), J('lib/files.json?' + ASSET_V), J('int/sets.json'), J('vmp/info.json'), J('miindex.json?' + ASSET_V), J('mgindex.json?' + ASSET_V)]);
+  const E = new Map();
+  for (const I of [mi, mg]) if (I) for (const n of Object.keys(I.index || I)) E.set(n, { k: 'ipack', c: 'Intérieur', g: 'intérieurs' });
+  if (sets) for (const [set, list] of Object.entries(sets)) for (const n of list) if (!E.has(n)) E.set(n, { k: 'set', set, c: 'Intérieur', g: 'boutique ' + set });
+  for (const n of X2_HOSP) E.set('H_' + n, { k: 'x2', c: 'Intérieur', g: 'hôpital' }); for (const n of X2_PLANTS) E.set('P_' + n, { k: 'x2', c: 'Intérieur', g: 'plantes' });
+  if (vmp) for (const v of vmp) E.set('V_' + v.n, { k: 'veh', n: v.n, c: 'Véhicules', g: 'véhicules ' + v.cat });
+  if (files) for (const [n, path, c] of files) E.set(n, { k: 'file', path, c, g: path.split('/')[0] });
+  if (ix) for (const [n, [f, off, len, c, g]] of Object.entries(ix.m)) E.set(n, { k: 'lib', file: ix.files[f], off, len, c, g });
+  LIB.idx = E; return E; })()); }
+function protoGltf(name, scene) { scene.traverse(o => { if (o.isMesh) floatGeo(o.geometry); }); scene.updateMatrixWorld(true); const parts = [];
+  scene.traverse(o => { if (!o.isMesh) return; const mats = Array.isArray(o.material) ? o.material : [o.material]; if (mats.length === 1 || !o.geometry.groups.length) parts.push({ geo: o.geometry, mat: sharedMat(mats[0]), mtx: o.matrixWorld.clone() });
+    else for (const grp of o.geometry.groups) { const geo = o.geometry.clone(); geo.clearGroups(); if (geo.index) geo.setIndex(new THREE.BufferAttribute(geo.index.array.slice(grp.start, grp.start + grp.count), 1)); parts.push({ geo, mat: sharedMat(mats[grp.materialIndex] || mats[0]), mtx: o.matrixWorld.clone() }); } });
+  if (!parts.length) return; proto[name] = { parts: mergeParts(parts), bb: new THREE.Box3().setFromObject(scene) }; }
+async function libEnsure(name) { if (proto[name]) return true; const E = (await libIndex()).get(name); if (!E) return false; if (LIB.loading.has(name)) return LIB.loading.get(name);
+  const p = (async () => { try {
+    if (E.k === 'lib') { const r = await fetch(BASE + 'lib/' + E.file + '?' + ASSET_V, { headers: { Range: 'bytes=' + E.off + '-' + (E.off + E.len - 1) } }); let buf = await r.arrayBuffer(); if (buf.byteLength > E.len) buf = buf.slice(E.off, E.off + E.len); /* server without ranges: whole file */
+      const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, ''); protoGltf(name, g.scene); }
+    else if (E.k === 'file') { const url = BASE + E.path; if (/\.fbx$/i.test(url)) protoFrom(name, await new FBXLoader().loadAsync(url), 1); else { const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url); protoGltf(name, g.scene); } }
+    else if (E.k === 'set') await loadFbxSet(E.set); else if (E.k === 'veh') await loadVeh(E.n); else if (E.k === 'x2') await loadX2(); else if (E.k === 'ipack') await loadInteriorPack(true);
+  } catch (e) { console.warn('lib', name, e && e.message); } return !!proto[name]; })();
+  LIB.loading.set(name, p); return p; }
+async function libEnsureAll(names, ms = 25000) { const need = [...new Set(names)].filter(n => n && !proto[n]); if (!need.length) return; await Promise.race([Promise.all(need.map(n => libEnsure(n))), new Promise(r => setTimeout(r, ms))]); }
 // the editor is for the map maker, not for every player: it appears on a device once the game has been opened with ?edition=1 (?edition=0 hides it again)
 const EDIT_ALLOWED = (() => { try { const v = Q.get('edition'); if (v === '1') localStorage.setItem('cc_edition', '1'); else if (v === '0') localStorage.removeItem('cc_edition'); return !!SHOT || localStorage.getItem('cc_edition') === '1'; } catch (e) { return !!SHOT; } })();
 const EDIT = { on: false, data: { v: 1, ops: {}, adds: [] }, shared: null, live: new Map(), addAt: new Map(), logAdd: new Map(), sel: null, undo: [], redo: [], snap: 0.5, rsnap: 15, magnet: true, grab: (() => { try { return localStorage.getItem('cc_edit_grab') === 'left' ? 'left' : 'mid'; } catch (e) { return 'mid'; } })(), place: null, ui: null, changed: 0, fetchP: null };
 const EDIT_NOSEL = /^(Building_|GS_|X_)/; // buildings: not in this first version (doors, interiors and collisions must follow)
 const editKey = (i) => { const q = PUTLOG[i]; return q[0] + '@' + q[1].toFixed(2) + ',' + q[3].toFixed(2); };
-function editLocal() { try { const d = JSON.parse(localStorage.getItem('cc_edits_v1') || 'null'); if (d && d.ops && d.adds) return d; } catch (e) {} return { v: 1, ops: {}, adds: [] }; }
+function editLocal() { let d = null; try { d = JSON.parse(localStorage.getItem('cc_edits_v1') || 'null'); } catch (e) {} if (!d || !d.ops || !d.adds) d = { v: 1, ops: {}, adds: [] };
+  d.tpl = d.tpl || {}; d.tpl.ext = d.tpl.ext || {}; d.tpl.int = d.tpl.int || {}; return d; }
+// building models: tpl.ext[kind] (outside of every building of that kind) and tpl.int[key] (inside of every room of that kind); false = back to the original
+function editTplSet(kind, key, v) { const D = EDIT.data; D.tpl = D.tpl || {}; D.tpl[kind] = D.tpl[kind] || {}; D.tpl[kind][key] = v; }
+const r3 = (v) => Math.round(v * 1000) / 1000;
+async function editPrepTemplates() { try { const S = await Promise.race([editFetchShared(), new Promise(r => setTimeout(() => r(null), 5000))]); EDIT.shared = S && S.ops ? S : null; EDIT.data = editLocal();
+    const names = []; for (const kind of Object.keys(DESIG).concat(EDIT_TYPEK)) { const T = editTpl('ext', kind); if (T) { names.push(T.base); for (const q of T.parts || []) names.push(q[0]); } } await libEnsureAll(names); } catch (e) { console.warn('templates', e); } }
+// ---- outside model of a kind of building: base building (its colour can change from one building to the next) + the parts set around and on it
+const EDIT_TYPEK = ['resto', 'epicerie', 'jouets', 'warehouse'];
+const EDIT_TPLN = {};
+function editVariants(M) { const b = modelBase(M); return Object.keys(proto).filter(n => modelBase(n) === b && proto[n].parts).sort(); }
+function editTplModel(T, kind) { const M = proto[T.base] ? T.base : desigModel(kind); if (!T.vary) return M; const V = editVariants(M), k = (EDIT_TPLN[kind] = (EDIT_TPLN[kind] || 0) + 1) - 1, i0 = Math.max(0, V.indexOf(M)); return V.length ? V[(i0 + k) % V.length] : M; }
+function editTplParts(T, cx, cz, want) { const c = Math.cos(want), s2 = Math.sin(want); put._raw = 1; put._force = 1;
+  for (const q of T.parts) { if (!proto[q[0]]) continue; put(q[0], cx + q[1] * c + q[3] * s2, SW + q[2], cz - q[1] * s2 + q[3] * c, q[4] + want, q[5] || 1); }
+  put._raw = 0; put._force = 0; }
+// ---- inside model of a kind of room: its furniture (the room itself, walls and floor, stays); interaction spots, counter and people follow the piece they stood by
+const intKey = (door) => door.type === 'lobby' ? 'lobby' + (door.kind === 'hopital' ? ':hopital' : '') : door.service ? 'svc:' + door.service : door.type;
+const intLabel = (door) => door.type === 'lobby' ? (door.kind === 'hopital' ? '🏥 Hall de l’hôpital' : '🏢 Hall d’immeuble') : door.service ? SERVICES[door.service].label : (INT_TYPES[door.type] || {}).label || door.type;
+const INT_FIXED = /Floor|Wall|Ceiling|Skirting|Baseboard/i;
+const intFurniture = (room) => room.group.children.filter(o => o.userData && o.userData.iput && !INT_FIXED.test(o.userData.iput.n));
+function editIntTpl(door) { if (!door || door.type === 'appart') return null; try { return editTpl('int', intKey(door)); } catch (e) { return null; } }
+function editIntApply(r, T) { if (r.w != null && T.w != null && (Math.abs(T.w - r.w) > 0.01 || Math.abs(T.d - r.d) > 0.01)) return; // made for a room of another size
+  const gen = intFurniture(r).map(o => ({ o, x: o.position.x - r.ox, z: o.position.z - r.oz }));
+  const shift = (x, z) => { let g = null, bd = 2.5; for (const q of gen) { const d = Math.hypot(q.x - x, q.z - z); if (d < bd) { bd = d; g = q; } } if (!g) return [x, z]; const t = T.items.find(t => t[7] != null && Math.abs(t[7] - g.x) < 0.06 && Math.abs(t[8] - g.z) < 0.06); return t ? [x + t[1] - g.x, z + t[3] - g.z] : [x, z]; };
+  const mv = (v) => { const m = shift(v.x - r.ox, v.z - r.oz); v.x = r.ox + m[0]; v.z = r.oz + m[1]; };
+  if (r.spots) for (const k of Object.keys(r.spots)) if (r.spots[k] && r.spots[k].isVector3) mv(r.spots[k]); if (r.counter) mv(r.counter); for (const ch of r.npcs || []) mv(ch.o.position);
+  const gone = new Set(gen.map(q => q.o)), goneCols = new Set(gen.map(q => q.o.userData.col).filter(Boolean)); for (const q of gen) r.group.remove(q.o);
+  r.cols = r.cols.filter(c => !goneCols.has(c)); if (r.surf) r.surf = r.surf.filter(sf => !gone.has(sf.o));
+  for (const t of T.items) { if (!proto[t[0]]) continue; const o = iput(t[0], t[1], t[3], t[4], t[2], !!t[6], /^K_/.test(t[0]) ? t[5] / 0.45 : t[5]); if (o) { o.userData.iput.gx = t[7] ?? null; o.userData.iput.gz = t[8] ?? null; } } }
+function editCtxItem(name, st, sc, o, col) { const C = EDIT.ctx, key = 'c:' + (++C.n); if (!o) { o = makeObject(name); C.parent.add(o); }
+  const it = { key, name, sc: sc || 1, o, st: st.slice(0, 4), del: false, orig: null, col: col == null ? st[1] - (C.y0 || 0) < 0.3 : col }; C.items.set(key, it); editCtxApply(it); return it; }
+function editIntOpen() { const room = inside.room, door = inside.door; if (door.type === 'appart') { banner('🛋️ Ton appartement se décore avec le mode déco (Placer chez moi)', 2600); return false; }
+  const C = EDIT.ctx = { kind: 'int', key: intKey(door), label: intLabel(door), room, door, parent: room.group, items: new Map(), n: 0, y0: 0, dirty: 0 };
+  for (const o of intFurniture(room)) { const u = o.userData.iput, it = editCtxItem(u.n, [o.position.x, o.position.y, o.position.z, o.rotation.y], o.scale.x, o, u.col); it.orig = it.st.slice();
+    it.gx = 'gx' in u ? u.gx : r3(o.position.x - room.ox); it.gz = 'gz' in u ? u.gz : r3(o.position.z - room.oz); } // where the room's own builder had put it (null: added by a model)
+  EDIT.undo.length = 0; EDIT.redo.length = 0; return true; }
+async function editIntSave() { const C = EDIT.ctx; if (!C || C.kind !== 'int') return; const room = C.room, items = [];
+  for (const it of C.items.values()) { if (it.del) continue; const sc = /^K_/.test(it.name) ? it.sc : it.sc; items.push([it.name, r3(it.st[0] - room.ox), r3(it.st[1]), r3(it.st[2] - room.oz), r3(it.st[3]), r3(sc), it.col ? 1 : 0, it.gx ?? null, it.gz ?? null]); }
+  editTplSet('int', C.key, { v: 1, w: room.w, d: room.d, items }); editStore(); C.dirty = 0; await editIntRebuild(C.door, C.key, C.label, '🛋️ Intérieur « ' + C.label + ' » appliqué à tous'); }
+async function editIntRebuild(door, key, label, msg) { // every room of this kind already built is dropped; the one the player is in is built again at once
+  EDIT.ctx = null; editClose(true); for (const d of doors) if (d.built && intKey(d) === key) { const r = d.built; if (r.group && r.group.parent) scene.remove(r.group); d.built = null; }
+  if (door.built) { const r = door.built; if (r.group && r.group.parent) scene.remove(r.group); door.built = null; } inside = null; await enterDoor(door); banner(msg, 3000); }
+async function editIntReset() { const C = EDIT.ctx; if (!C || C.kind !== 'int') return; if (!confirm('Remettre l’intérieur d’origine pour tous les « ' + C.label + ' » ?')) return; editTplSet('int', C.key, false); editStore(); await editIntRebuild(C.door, C.key, C.label, '↺ Intérieur d’origine remis'); }
+function editCtxDiscard() { const C = EDIT.ctx; if (!C) return; for (const it of C.items.values()) { if (!it.orig) { if (it.o.parent) it.o.parent.remove(it.o); continue; } it.del = false; it.st = it.orig.slice(); editCtxApply(it); } }
+// ---- the workshop: an empty lot far from the city where the outside model of a kind of building is made
+const WS = { x: 7400, z: 900 };
+function tplLabel(kind) { return (SERVICES[kind] && SERVICES[kind].label) || { resto: '🍕 Restaurant', epicerie: '🛒 Épicerie', jouets: '🧸 Magasin de jouets', warehouse: '📦 Entrepôt' }[kind] || kind; }
+function tplCount(kind) { return doors.filter(d => d.service === kind || d.type === kind || d.kind === kind).length; }
+function editTextSprite(t) { const c = document.createElement('canvas'); c.width = 1024; c.height = 96; const x = c.getContext('2d'); x.font = 'bold 46px system-ui,sans-serif'; const w = Math.min(1024, x.measureText(t).width + 60); x.fillStyle = 'rgba(20,26,40,.85)'; x.fillRect((1024 - w) / 2, 0, w, 96); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, 512, 50);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); sp.scale.set(16, 1.5, 1); sp.renderOrder = 998; return sp; }
+async function editWsOpen(kind) { editStopPlace(); editSelect(null); if (EDIT.ctx) editWsClose(true); const T = editTpl('ext', kind), base = (T && proto[T.base] && T.base) || desigModel(kind);
+  const C = EDIT.ctx = { kind: 'tpl', key: kind, label: tplLabel(kind), parent: new THREE.Group(), items: new Map(), n: 0, y0: 0, dirty: 0, base, vary: T ? !!T.vary : false, cam: [controls.target.clone(), camera.position.clone()] };
+  scene.add(C.parent); const gm = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x9aa79a, roughness: 1 })); gm.position.set(WS.x, -0.02, WS.z); C.parent.add(gm);
+  const grid = new THREE.GridHelper(90, 90, 0x55665a, 0x7d8b80); grid.position.set(WS.x, 0.004, WS.z); C.parent.add(grid);
+  editWsBase(base); if (T && T.parts) { await libEnsureAll(T.parts.map(q => q[0])); for (const q of T.parts) if (proto[q[0]]) { const it = editCtxItem(q[0], [WS.x + q[1], q[2], WS.z + q[3], q[4]], q[5] || 1, null, null); it.orig = it.st.slice(); } }
+  EDIT.undo.length = 0; EDIT.redo.length = 0; controls.target.set(WS.x, 4, WS.z); camera.position.set(WS.x + 20, 34, WS.z + 46); controls.update(); editUiCtx(); editUiCount(); }
+function editWsBase(name) { const C = EDIT.ctx; if (!C || !name || !proto[name]) return; for (const k of ['baseO', 'street', 'tag']) if (C[k]) { C.parent.remove(C[k]); C[k] = null; } C.base = name;
+  const r0 = faceRot(name, 0), f = footprint(name, r0), o = makeObject(name); o.rotation.y = r0; o.position.set(WS.x - (f.minx + f.maxx) / 2, 0, WS.z - (f.minz + f.maxz) / 2); C.parent.add(o); C.baseO = o; C.foot = f;
+  const st = new THREE.Mesh(new THREE.PlaneGeometry(90, 7).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3d4148, roughness: 1 })); st.position.set(WS.x, 0.01, WS.z + (f.maxz - f.minz) / 2 + 5.5); C.parent.add(st); C.street = st;
+  const tg = editTextSprite('Rue · façade et porte de ce côté'); tg.position.set(WS.x, 1.2, WS.z + (f.maxz - f.minz) / 2 + 5.5); C.parent.add(tg); C.tag = tg; C.dirty = 1; editUiCtx(); }
+function editWsColor(k) { const C = EDIT.ctx; const V = editVariants(C.base); if (V.length < 2) { banner('Ce bâtiment n’existe qu’en une couleur', 1600); return; } editWsBase(V[(V.indexOf(C.base) + k + V.length) % V.length]); }
+function editWsSave() { const C = EDIT.ctx; if (!C || C.kind !== 'tpl') return; const parts = []; for (const it of C.items.values()) if (!it.del) parts.push([it.name, r3(it.st[0] - WS.x), r3(it.st[1]), r3(it.st[2] - WS.z), r3(it.st[3]), r3(it.sc)]);
+  editTplSet('ext', C.key, { v: 1, base: C.base, vary: C.vary, parts }); editStore(); C.dirty = 0; C.saved = 1; editUiCtx();
+  banner('🏗️ Modèle « ' + C.label + ' » enregistré : tous les bâtiments de ce type le prendront au prochain chargement (🔄 Recharger)', 4500); }
+function editWsReset() { const C = EDIT.ctx; if (!C || C.kind !== 'tpl') return; if (!confirm('Remettre le bâtiment d’origine pour « ' + C.label + ' » ?')) return; editTplSet('ext', C.key, false); editStore(); C.saved = 1; editWsOpen(C.key); banner('↺ Modèle d’origine remis (au prochain chargement)', 2500); }
+function editWsClose(silent) { const C = EDIT.ctx; if (!C || C.kind !== 'tpl') return; if (!silent && C.dirty && !confirm('Quitter l’atelier sans enregistrer le modèle ?')) return false; editStopPlace(); editSelect(null); scene.remove(C.parent); controls.target.copy(C.cam[0]); camera.position.copy(C.cam[1]); controls.update();
+  EDIT.ctx = null; EDIT.undo.length = 0; EDIT.redo.length = 0; EDIT.pile = []; EDIT.pileG = null; editPileUi(); editUiCtx(); editUiCount(); return true; }
+function editTplPanel() { const box = EDIT.ui.querySelector('.etpl'); if (box.style.display === 'block') { box.style.display = 'none'; return; } box.style.display = 'block'; box.innerHTML = '';
+  const h = document.createElement('div'); h.className = 'esub'; h.textContent = 'Modèles d’extérieur · un modèle pour tous les bâtiments du type'; box.appendChild(h);
+  const kinds = Object.keys(DESIG).filter(k => tplCount(k) > 0).sort((a, b) => tplLabel(a).localeCompare(tplLabel(b), 'fr'));
+  for (const k of kinds) { const b = document.createElement('button'); b.className = 'erow'; const T = editTpl('ext', k); b.textContent = tplLabel(k) + ' · ' + tplCount(k) + ' dans le jeu' + (T ? ' · modifié' : ''); b.onclick = () => { box.style.display = 'none'; editWsOpen(k); }; box.appendChild(b); }
+  const h2 = document.createElement('div'); h2.className = 'esub'; h2.textContent = 'Modèles d’intérieur'; box.appendChild(h2);
+  const p = document.createElement('div'); p.style.cssText = 'opacity:.85;font-weight:500;padding:2px 4px 6px'; p.textContent = 'Entre dans un bâtiment (hôtel, banque, restaurant…), ouvre le mode édition et arrange les meubles, puis « Appliquer à tous ».'; box.appendChild(p);
+  const I = Object.assign({}, EDIT.shared && EDIT.shared.tpl && EDIT.shared.tpl.int, EDIT.data.tpl && EDIT.data.tpl.int); for (const [k, T] of Object.entries(I)) if (T) { const r = document.createElement('div'); r.style.cssText = 'padding:3px 4px;font-weight:500'; r.textContent = '✔ ' + k.replace(/^svc:/, '') + ' · ' + T.items.length + ' meubles'; box.appendChild(r); } }
+function editUiCtx() { const el = EDIT.ui && EDIT.ui.querySelector('.ectx'); if (!el) return; const C = EDIT.ctx; EDIT.ui.classList.toggle('inctx', !!C); if (!C) { el.style.display = 'none'; editTopVar(); return; } el.style.display = 'flex';
+  const T2 = (pc, mob) => MOBILE ? mob : pc;
+  if (C.kind === 'tpl') { const V = editVariants(C.base); el.innerHTML = '<span class="et">' + T2('🏗️ Atelier · ', '🏗️ ') + C.label + ' (' + tplCount(C.key) + ')</span><button data-c="base">🏢 ' + T2('Bâtiment : ', '') + C.base + '</button>' + (V.length > 1 ? '<button data-c="col-">🎨 ◀</button><button data-c="col+">▶</button><button data-c="vary">' + (C.vary ? T2('Couleurs : différentes', 'Couleurs ≠') : T2('Couleurs : identiques', 'Couleurs =')) + '</button>' : '') + '<button class="go" data-c="save">💾 ' + T2('Enregistrer le modèle', 'Enregistrer') + '</button><button data-c="reset">↺ ' + T2('Modèle d’origine', 'Origine') + '</button>' + (C.saved ? '<button data-c="reload">🔄 Recharger</button>' : '') + '<button data-c="back">↩ ' + T2('Retour à la ville', 'Ville') + '</button>'; }
+  else el.innerHTML = '<span class="et">🛋️ Intérieur · ' + C.label + ' · s’applique à tous</span><button class="go" data-c="apply">💾 Appliquer à tous</button><button data-c="ireset">↺ Intérieur d’origine</button>';
+  editTopVar(); }
+function editTpl(kind, key) { const D = EDIT.data && EDIT.data.tpl && EDIT.data.tpl[kind]; if (D && key in D) return D[key] || null; const S = EDIT.shared && EDIT.shared.tpl && EDIT.shared.tpl[kind]; return (S && S[key]) || null; }
 function editStore() { try { localStorage.setItem('cc_edits_v1', JSON.stringify(EDIT.data)); } catch (e) { banner('Modifications trop lourdes pour la mémoire du navigateur : exporte-les', 3000); } }
 function editFetchShared() { return EDIT.fetchP || (EDIT.fetchP = fetch('edits.json?t=' + Date.now(), { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null)); }
 function editMatrix(M, s0, p) { // the object drawn with matrix M when it stood at s0 = [x, y, z, rot], moved to p = [x, y, z, rot]
@@ -1796,13 +1903,19 @@ async function editApplyAtLoad() { const S = await Promise.race([editFetchShared
   if (names.size) for (let i = 0; i < PUTLOG.length; i++) { if (!names.has(PUTLOG[i][0])) continue; const op = ops[editKey(i)]; if (!op) continue;
     const rec = PUTREC[i], b = rec && buckets.get(rec.key); if (!b) continue; const m = b.mats[rec.idx], q = PUTLOG[i], tr = editColOff(i);
     if (op.del) m.makeScale(0, 0, 0); else { m.copy(editMatrix(m, [q[1], q[2], q[3], q[4]], op.p)); editColOn(q[0], op.p, q[5], tr); } n++; }
+  await libEnsureAll([...adds.values()].filter(a => !a.del).map(a => a.n)); // models of the library named by an edit: downloaded first
   for (const a of adds.values()) { if (a.del || !proto[a.n]) continue; put._raw = 1; put._force = 1; put(a.n, a.p[0], a.p[1], a.p[2], a.p[3], a.p[4] || 1); put._raw = 0; put._force = 0;
     const i = PUTLOG.length - 1; EDIT.addAt.set(a.id, i); EDIT.logAdd.set(i, a.id); if (/Tree|Conifer|Poplar/.test(a.n)) treeCol(a.p[0], a.p[2], 0.45); n++; }
   console.log('EDITS applied ' + n + (EDIT.shared ? ' (shared ' + Object.keys(EDIT.shared.ops).length + ' + ' + (EDIT.shared.adds || []).length + ')' : '') + ' local ' + Object.keys(EDIT.data.ops).length + ' + ' + EDIT.data.adds.length); }
 // ---- the editor itself: free camera (top view or 3D), click / tap to select, drag to move (grid), rotate, height, duplicate, delete,
 // models of the packs to place, undo / redo; exports (my changes, the whole map) and import. The game is paused meanwhile.
 const EDIT_PARKED = () => EDIT._pk || (EDIT._pk = new Set(parkedSpots.map(p => p.name + '@' + p.x.toFixed(2) + ',' + p.z.toFixed(2))));
-const editState = (key, i0) => { const L0 = EDIT.live.get(key); if (L0) return L0.del ? null : L0.st; if (key.startsWith('add:')) { const a = EDIT.data.adds.find(a => a.id === key.slice(4)) || (EDIT.shared && (EDIT.shared.adds || []).find(a => a.id === key.slice(4))); return a ? (a.del ? null : a.p.slice(0, 4)) : null; }
+// items of a building model being edited (workshop or interior): key 'c:<n>', live objects of their own
+const editCtxIt = (key) => EDIT.ctx && EDIT.ctx.items.get(key);
+function editInfo(key) { if (!key) return null; if (key.startsWith('c:')) { const it = editCtxIt(key); return it && { name: it.name, sc: it.sc, sz: it.sc }; } const L0 = EDIT.live.get(key); if (L0) return { name: L0.name, sc: L0.sc || 1, sz: L0.sc || 1 };
+  const i = EDIT.idx(key); if (i < 0) return null; const q = PUTLOG[i]; return { name: q[0], sc: q[5], sz: q[5] * (q[6] || 1) }; }
+function editCtxApply(it) { const o = it.o; o.visible = !it.del; if (it.del) return; o.position.set(it.st[0], it.st[1], it.st[2]); o.rotation.set(0, it.st[3], 0); o.scale.setScalar(it.sc || 1); o.updateMatrixWorld(true); }
+const editState = (key, i0) => { if (key.startsWith('c:')) { const it = editCtxIt(key); return it && !it.del ? it.st : null; } const L0 = EDIT.live.get(key); if (L0) return L0.del ? null : L0.st; if (key.startsWith('add:')) { const a = EDIT.data.adds.find(a => a.id === key.slice(4)) || (EDIT.shared && (EDIT.shared.adds || []).find(a => a.id === key.slice(4))); return a ? (a.del ? null : a.p.slice(0, 4)) : null; }
   const op = EDIT.data.ops[key] || (EDIT.shared && EDIT.shared.ops[key]); const i = i0 ?? EDIT.idx(key); if (i < 0) return null; const q = PUTLOG[i]; return op ? (op.del ? null : op.p) : [q[1], q[2], q[3], q[4]]; };
 EDIT.idx = (key) => { if (key.startsWith('add:')) { const i = EDIT.addAt.get(key.slice(4)); return i === undefined ? -1 : i; } return EDIT.keyIdx.get(key) ?? -1; }; EDIT.keyIdx = new Map();
 function editHideOriginal(i) { const rec = PUTREC[i], b = rec && buckets.get(rec.key); if (!b) return false;
@@ -1820,7 +1933,8 @@ function editApplyLive(L0) { if (L0.del) { L0.o.visible = false; return; } L0.o.
 function editMergeUndo(n0, key) { const U = EDIT.undo; if (U.length - n0 < 2 || U.slice(n0).some(u => u.key !== key)) return; const m = { key, before: U[n0].before, after: U[U.length - 1].after }; U.splice(n0, U.length - n0, m); }
 function editRecord(key, before, after) { EDIT.undo.push({ key, before, after }); if (EDIT.undo.length > 300) EDIT.undo.shift(); EDIT.redo.length = 0; }
 // state: null = deleted, [x, y, z, rot] = placed (for a new object: + scale)
-function editSet(key, st) { if (key.startsWith('add:')) { const id = key.slice(4); let a = EDIT.data.adds.find(a => a.id === id); const L0 = EDIT.live.get(key), sh = EDIT.shared && (EDIT.shared.adds || []).find(a => a.id === id);
+function editSet(key, st) { if (key.startsWith('c:')) { const it = editCtxIt(key); if (!it) return; it.del = !st; if (st) it.st = st.slice(0, 4); editCtxApply(it); EDIT.ctx.dirty = 1; editUiCount(); return; }
+  if (key.startsWith('add:')) { const id = key.slice(4); let a = EDIT.data.adds.find(a => a.id === id); const L0 = EDIT.live.get(key), sh = EDIT.shared && (EDIT.shared.adds || []).find(a => a.id === id);
     if (!a) { a = { id, n: (L0 && L0.name) || (sh && sh.n), p: (sh && sh.p.slice()) || [0, 0, 0, 0, (L0 && L0.sc) || 1] }; EDIT.data.adds.push(a); }
     if (st) { a.p = [st[0], st[1], st[2], st[3], a.p[4] || 1]; delete a.del; } else if (sh) a.del = 1; else EDIT.data.adds.splice(EDIT.data.adds.indexOf(a), 1); /* a new object removed again: nothing left to keep */
     if (L0) { L0.del = !st; if (st) L0.st = st.slice(); editApplyLive(L0); } }
@@ -1828,26 +1942,68 @@ function editSet(key, st) { if (key.startsWith('add:')) { const id = key.slice(4
     if (!st) EDIT.data.ops[key] = { n: L0.name, del: 1 }; else if (!sh && Math.abs(st[0] - orig[0]) < 0.005 && Math.abs(st[1] - orig[1]) < 0.005 && Math.abs(st[2] - orig[2]) < 0.005 && Math.abs(st[3] - orig[3]) < 0.0005) delete EDIT.data.ops[key];
     else EDIT.data.ops[key] = { n: L0.name, p: st.map(v => Math.round(v * 1000) / 1000) }; L0.del = !st; if (st) L0.st = st.slice(); editApplyLive(L0); }
   EDIT.changed++; editStore(); editUiCount(); }
-function editAdd(name, p, sc = 1) { const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7), key = 'add:' + id; EDIT.data.adds.push({ id, n: name, p: [p[0], p[1], p[2], p[3], sc] });
+function editAdd(name, p, sc = 1) { if (EDIT.ctx) { const it = editCtxItem(name, p, sc, null, null); editRecord(it.key, null, p.slice(0, 4)); EDIT.ctx.dirty = 1; editUiCount(); return it.key; } const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7), key = 'add:' + id; EDIT.data.adds.push({ id, n: name, p: [p[0], p[1], p[2], p[3], sc] });
   const M = new THREE.Matrix4().compose(new THREE.Vector3(p[0], p[1], p[2]), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p[3]), new THREE.Vector3(sc, sc, sc));
   const L0 = { key, i: -1, name, sc, ref: { M, s: p.slice(0, 4) }, st: p.slice(0, 4), del: false, o: editObj(name, M) }; EDIT.live.set(key, L0); editRecord(key, null, p.slice(0, 4)); EDIT.changed++; editStore(); editUiCount(); return key; }
 // ground under the pointer (terrain / flat city ground)
 function editGround(cx, cy) { const r = renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1), camera);
-  const o = ray.ray.origin, d = ray.ray.direction; if (d.y > -1e-4) return null; let h = 0, x = 0, z = 0; for (let k = 0; k < 4; k++) { const t = (h - o.y) / d.y; x = o.x + d.x * t; z = o.z + d.z * t; h = Math.max(0, worldH(x, z)); } return { x, z, h }; }
+  const o = ray.ray.origin, d = ray.ray.direction; if (d.y > -1e-4) return null; if (EDIT.ctx) { const y0 = EDIT.ctx.y0 || 0, t = (y0 - o.y) / d.y; return { x: o.x + d.x * t, z: o.z + d.z * t, h: y0 }; } let h = 0, x = 0, z = 0; for (let k = 0; k < 4; k++) { const t = (h - o.y) / d.y; x = o.x + d.x * t; z = o.z + d.z * t; h = Math.max(0, worldH(x, z)); } return { x, z, h }; }
 // which object is under the point: its footprint (model box, turned and scaled) contains it; the smallest wins (a bench before the paving under it)
+// what is under the pointer, from the front to the back: the pointer's ray against the box of each object (turned and scaled like it).
+// The first one is selected; the whole pile and what stands around are listed (editPileUi) so an object behind another can be chosen.
+function editRayAt(cx, cy) { const r = renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1), camera); return ray.ray; }
+function editHits(cx, cy) { const R = editRayAt(cx, cy), o = R.origin, d = R.direction, g = editGround(cx, cy), hits = [], seen = new Set();
+  const ex = g ? g.x + d.x * 25 : o.x + d.x * 600, ez = g ? g.z + d.z * 25 : o.z + d.z * 600, vx = ex - o.x, vz = ez - o.z, L2 = vx * vx + vz * vz || 1;
+  const near = (x, z, rad) => { let t = ((x - o.x) * vx + (z - o.z) * vz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t; const dx = x - o.x - vx * t, dz = z - o.z - vz * t; return dx * dx + dz * dz < rad * rad; };
+  const test = (name, st, sx, sz, key, i) => { if (seen.has(key)) return; const P = proto[name]; if (!P) return; const b = P.bb, c = Math.cos(st[3]), s2 = Math.sin(st[3]), m = 0.04;
+    const ox = o.x - st[0], oy = o.y - st[1], oz = o.z - st[2], lo = [(ox * c - oz * s2) / sx, oy / sx, (ox * s2 + oz * c) / sz], ld = [(d.x * c - d.z * s2) / sx, d.y / sx, (d.x * s2 + d.z * c) / sz];
+    const mn = [b.min.x - m, b.min.y - m, b.min.z - m], mx = [b.max.x + m, b.max.y + m, b.max.z + m]; let t0 = -1e9, t1 = 1e9;
+    for (let k = 0; k < 3; k++) { if (Math.abs(ld[k]) < 1e-9) { if (lo[k] < mn[k] || lo[k] > mx[k]) return; continue; } let a = (mn[k] - lo[k]) / ld[k], bq = (mx[k] - lo[k]) / ld[k]; if (a > bq) { const t = a; a = bq; bq = t; } if (a > t0) t0 = a; if (bq < t1) t1 = bq; if (t0 > t1) return; }
+    if (t1 < 0) return; seen.add(key); hits.push({ key, name, t: Math.max(0, t0), i }); };
+  if (EDIT.ctx) { for (const it of EDIT.ctx.items.values()) if (!it.del) test(it.name, it.st, it.sc, it.sc, it.key); }
+  else { const pk = EDIT_PARKED();
+    for (const L0 of EDIT.live.values()) if (!L0.del) test(L0.name, L0.st, L0.sc || 1, L0.sc || 1, L0.key);
+    for (let i = 0; i < PUTLOG.length; i++) { const q = PUTLOG[i]; if (!near(q[1], q[3], 30) || EDIT_NOSEL.test(q[0])) continue; const addId = EDIT.logAdd.get(i), key = addId ? 'add:' + addId : editKey(i); if (EDIT.live.has(key) || (!addId && pk.has(key))) continue;
+      const rec = PUTREC[i], b = rec && buckets.get(rec.key), M = b && b.mats[rec.idx]; if (!M || (M.elements[0] === 0 && M.elements[5] === 0 && M.elements[10] === 0)) continue;
+      const st = editState(key, i); if (!st) continue; test(q[0], st, q[5], q[5] * (q[6] || 1), key, i); } }
+  hits.sort((a, b) => a.t - b.t); for (const h of hits) if (h.i !== undefined && !h.key.startsWith('add:')) EDIT.keyIdx.set(h.key, h.i); hits.g = g; return hits; }
+// objects standing within r metres of a point, by category (for the list)
+function editAround(x, z, r = 12) { const out = []; const add = (key, name, st) => { const dd = Math.hypot(st[0] - x, st[2] - z); if (dd <= r) out.push({ key, name, d: dd }); };
+  if (EDIT.ctx) { for (const it of EDIT.ctx.items.values()) if (!it.del) add(it.key, it.name, it.st); }
+  else { const pk = EDIT_PARKED(); for (const L0 of EDIT.live.values()) if (!L0.del) add(L0.key, L0.name, L0.st);
+    for (let i = 0; i < PUTLOG.length; i++) { const q = PUTLOG[i]; if (Math.abs(q[1] - x) > r + 30 || Math.abs(q[3] - z) > r + 30 || EDIT_NOSEL.test(q[0])) continue; const addId = EDIT.logAdd.get(i), key = addId ? 'add:' + addId : editKey(i); if (EDIT.live.has(key) || (!addId && pk.has(key))) continue;
+      const st = editState(key, i); if (!st) continue; const n0 = out.length; add(key, q[0], st); if (out.length > n0 && !addId) EDIT.keyIdx.set(key, i); } }
+  return out.sort((a, b) => a.d - b.d); }
+const EDIT_ICON = { Routes: '🛣️', Nature: '🌳', 'Véhicules': '🚗', Mobilier: '🪑', 'Intérieur': '🛋️', 'Bâtiments': '🏢', 'Stock / chantier': '📦', Autres: '▫️' };
+function editClickPick(H) { EDIT.pile = H; EDIT.pileG = H.g; editSelect(H[0] ? H[0].key : null); editPileUi(); }
+function editPileShown() { if (EDIT.pileOn === undefined) { try { EDIT.pileOn = localStorage.getItem('cc_edit_pile') !== '0'; } catch (e) { EDIT.pileOn = true; } } return EDIT.pileOn; }
+function editPileStep(k) { const H = EDIT.pile || []; if (!H.length) return; let i = H.findIndex(h => h.key === EDIT.sel); i = i < 0 ? 0 : Math.max(0, Math.min(H.length - 1, i + k)); editSelect(H[i].key); editPileUi(); }
+function editPileUi() { const el = EDIT.ui && EDIT.ui.querySelector('.epile'); if (!el) return; const H = EDIT.pile || [], g = EDIT.pileG;
+  if (!editPileShown() || (!H.length && !g) || EDIT.place) { el.style.display = 'none'; return; } el.style.display = 'block'; el.innerHTML = '';
+  const head = document.createElement('div'); head.className = 'eph'; head.innerHTML = '<span>Sous le pointeur · devant → derrière</span>'; const x = document.createElement('button'); x.textContent = '✕'; x.onclick = () => { EDIT.pileOn = false; try { localStorage.setItem('cc_edit_pile', '0'); } catch (e) {} editPileUi(); }; head.appendChild(x); el.appendChild(head);
+  const row = (key, name, extra) => { const b = document.createElement('button'); b.className = 'erow' + (key === EDIT.sel ? ' on' : ''); const c = editCatOf(name); b.textContent = (EDIT_ICON[c] || '▫️') + ' ' + name + (extra ? ' · ' + extra : ''); b.title = c; b.onclick = () => { editSelect(key); editPileUi(); }; return b; };
+  if (!H.length) { const n = document.createElement('div'); n.style.opacity = '.7'; n.textContent = 'Rien à cet endroit'; el.appendChild(n); }
+  H.slice(0, 15).forEach((h, k) => el.appendChild(row(h.key, h.name, k === 0 ? 'devant' : k === H.length - 1 && H.length > 1 ? 'derrière' : '')));
+  if (g) { const A = editAround(g.x, g.z, EDIT.ctx ? 6 : 12), by = new Map(); for (const a of A) { const c = editCatOf(a.name); if (!by.has(c)) by.set(c, []); by.get(c).push(a); }
+    const sub = document.createElement('div'); sub.className = 'esub'; sub.textContent = 'Autour (' + (EDIT.ctx ? 6 : 12) + ' m) · par catégorie'; el.appendChild(sub);
+    const selCat = EDIT.sel && editInfo(EDIT.sel) ? editCatOf(editInfo(EDIT.sel).name) : null;
+    for (const [c, L2] of by) { const det = document.createElement('details'); if (c === selCat) det.open = true; const su = document.createElement('summary'); su.textContent = (EDIT_ICON[c] || '▫️') + ' ' + c + ' (' + L2.length + ')'; det.appendChild(su);
+      for (const a of L2.slice(0, 30)) det.appendChild(row(a.key, a.name, a.d.toFixed(1) + ' m')); el.appendChild(det); } } }
+function editCatOf(n) { const E = LIB.idx && LIB.idx.get(n); for (let k = 1; k < EDIT_CATS.length; k++) if (EDIT_CATS[k][1].test(n) || (E && E.c === EDIT_CATS[k][0])) return EDIT_CATS[k][0]; return 'Autres'; }
 function editPick(x, z) { let best = null; const pk = EDIT_PARKED(), test = (name, px, pz, rot, sx, sz, key, i) => { const P = proto[name]; if (!P) return; const c = Math.cos(rot), s2 = Math.sin(rot), dx = x - px, dz = z - pz, lx = (dx * c - dz * s2) / sx, lz = (dx * s2 + dz * c) / sz, b = P.bb, m = 0.35;
     if (lx < b.min.x - m / sx || lx > b.max.x + m / sx || lz < b.min.z - m / sz || lz > b.max.z + m / sz) return; const area = (b.max.x - b.min.x) * sx * (b.max.z - b.min.z) * sz; if (!best || area < best.area) best = { key, area, i }; };
+  if (EDIT.ctx) { for (const it of EDIT.ctx.items.values()) if (!it.del) test(it.name, it.st[0], it.st[2], it.st[3], it.sc, it.sc, it.key); return best && best.key; }
   for (let i = 0; i < PUTLOG.length; i++) { const q = PUTLOG[i]; if (Math.abs(q[1] - x) > 40 || Math.abs(q[3] - z) > 40) continue; if (EDIT_NOSEL.test(q[0])) continue;
     const addId = EDIT.logAdd.get(i), key = addId ? 'add:' + addId : editKey(i); if (EDIT.live.has(key)) continue; if (!addId && pk.has(key)) continue;
     const rec = PUTREC[i], b = rec && buckets.get(rec.key), m = b && b.mats[rec.idx]; if (!m || (m.elements[0] === 0 && m.elements[5] === 0 && m.elements[10] === 0)) continue;
     const st = editState(key, i) || [q[1], q[2], q[3], q[4]]; test(q[0], st[0], st[2], st[3], q[5], q[5] * (q[6] || 1), key, i); }
   for (const L0 of EDIT.live.values()) if (!L0.del) test(L0.name, L0.st[0], L0.st[2], L0.st[3], L0.sc || 1, L0.sc || 1, L0.key);
   if (best && best.i !== undefined && !best.key.startsWith('add:')) EDIT.keyIdx.set(best.key, best.i); return best && best.key; }
-function editBox(key) { if (EDIT.box) { scene.remove(EDIT.box); EDIT.box = null; } if (!key) return; const i = EDIT.idx(key), L0 = EDIT.live.get(key), name = L0 ? L0.name : PUTLOG[i][0], P = proto[name]; if (!P) return;
+function editBox(key) { if (EDIT.box) { scene.remove(EDIT.box); EDIT.box = null; } if (!key) return; const inf = editInfo(key), P = inf && proto[inf.name]; if (!P) return;
   const b = P.bb, g = new THREE.BoxGeometry(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z).translate((b.max.x + b.min.x) / 2, (b.max.y + b.min.y) / 2, (b.max.z + b.min.z) / 2);
   const ln = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0xffd600, depthTest: false })); ln.renderOrder = 999; ln.matrixAutoUpdate = false; scene.add(ln); EDIT.box = ln; editBoxFollow(); }
 function editBoxFollow() { const key = EDIT.sel; if (!EDIT.box || !key) return; const L0 = EDIT.live.get(key); let M;
-  if (L0) M = editMatrix(L0.ref.M, L0.ref.s, L0.st); else { const i = EDIT.idx(key), rec = PUTREC[i]; M = buckets.get(rec.key).mats[rec.idx]; } EDIT.box.matrix.copy(M); EDIT.box.matrixWorldNeedsUpdate = true; }
+  if (key.startsWith('c:')) { const it = editCtxIt(key); if (!it) return; it.o.updateMatrixWorld(true); M = it.o.matrixWorld; } else if (L0) M = editMatrix(L0.ref.M, L0.ref.s, L0.st); else { const i = EDIT.idx(key), rec = PUTREC[i]; M = buckets.get(rec.key).mats[rec.idx]; } EDIT.box.matrix.copy(M); EDIT.box.matrixWorldNeedsUpdate = true; }
 function editSelect(key) { EDIT.stuck = false; EDIT.sel = key; editBox(key); editUiSel(); }
 const editSnap = (v) => EDIT.snap ? Math.round(v / EDIT.snap) * EDIT.snap : v;
 // road magnet: a road piece (road, motorway, track, parking lane, pavement tile, kerb) dragged or placed near a piece of the same family sticks to it, end to end
@@ -1858,7 +2014,7 @@ function editRGrid() { if (EDIT.rgrid) return EDIT.rgrid; const G = new Map(); f
 function editFoot(name, rot, sc, sz) { const P = proto[name], bb = P && P.bb; if (!bb) return null; const c = Math.cos(rot), s2 = Math.sin(rot), q4 = Math.abs(Math.abs(c) - Math.abs(Math.round(c))) < 0.02; if (!q4) return null;
   const lx = (bb.max.x - bb.min.x) * sc, lz = (bb.max.z - bb.min.z) * sz, cx = (bb.max.x + bb.min.x) / 2 * sc, cz = (bb.max.z + bb.min.z) / 2 * sz, turned = Math.abs(s2) > 0.7;
   return { ex: turned ? lz : lx, ez: turned ? lx : lz, ox: c * cx + s2 * cz, oz: -s2 * cx + c * cz }; }
-function editMagnet(name, x, z, rot, sc, skipKey) { if (!EDIT.magnet) return null; const fam = editFam(name); if (fam < 0) return null; const me = editFoot(name, rot, sc, sc); if (!me) return null;
+function editMagnet(name, x, z, rot, sc, skipKey) { if (!EDIT.magnet || EDIT.ctx) return null; const fam = editFam(name); if (fam < 0) return null; const me = editFoot(name, rot, sc, sc); if (!me) return null;
   const cx = x + me.ox, cz = z + me.oz, lim = Math.min(4, Math.max(1.2, 0.3 * Math.min(me.ex, me.ez))), cand = [], occ = [];
   const tryN = (n, st, nsc, nsz, deleted) => { const f = editFoot(n, st[3], nsc, nsz); if (!f) return; const nx = st[0] + f.ox, nz = st[2] + f.oz; if (!deleted) occ.push([nx, nz, f.ex, f.ez]);
     const C = deleted ? [[nx, nz]] : [[nx + (f.ex + me.ex) / 2, nz], [nx - (f.ex + me.ex) / 2, nz], [nx, nz + (f.ez + me.ez) / 2], [nx, nz - (f.ez + me.ez) / 2]];
@@ -1871,21 +2027,22 @@ function editMagnet(name, x, z, rot, sc, skipKey) { if (!EDIT.magnet) return nul
   /* a spot already covered by a piece of the same family is not offered (no road stacked on a road) */
   cand.sort((a, b) => a.d - b.d); for (const c of cand) if (!occ.some(o => Math.abs(o[0] - c.px) < (o[2] + me.ex) / 2 - 0.3 && Math.abs(o[1] - c.pz) < (o[3] + me.ez) / 2 - 0.3)) return c;
   return null; }
-function editMoveTo(key, x, z, commit) { const st0 = editState(key); if (!st0) return; const h0 = Math.max(0, worldH(st0[0], st0[2])), h1 = Math.max(0, worldH(x, z)); let st = [editSnap(x), st0[1] + (h1 - h0), editSnap(z), st0[3]];
-  const L0 = EDIT.live.get(key), i = EDIT.idx(key), name = L0 ? L0.name : i >= 0 ? PUTLOG[i][0] : null, mg = name && editMagnet(name, x, z, st0[3], L0 ? L0.sc || 1 : PUTLOG[i][5], key); EDIT.stuck = !!mg; if (mg) st = [mg.x, mg.y, mg.z, st0[3]];
+function editMoveTo(key, x, z, commit) { const st0 = editState(key); if (!st0) return; const flat = !!EDIT.ctx, h0 = flat ? 0 : Math.max(0, worldH(st0[0], st0[2])), h1 = flat ? 0 : Math.max(0, worldH(x, z)); let st = [editSnap(x), st0[1] + (h1 - h0), editSnap(z), st0[3]];
+  const inf = editInfo(key), name = inf && inf.name, mg = name && editMagnet(name, x, z, st0[3], inf.sc, key); EDIT.stuck = !!mg; if (mg) st = [mg.x, mg.y, mg.z, st0[3]];
   if (commit) editRecord(key, EDIT.dragFrom, st); editSet(key, st); editBoxFollow(); }
 function editRotate(key, d) { const st0 = editState(key); if (!st0) return; const r = EDIT.rsnap ? Math.round((st0[3] + d) / (EDIT.rsnap * Math.PI / 180)) * (EDIT.rsnap * Math.PI / 180) : st0[3] + d; const st = [st0[0], st0[1], st0[2], r]; editRecord(key, st0, st); editSet(key, st); editBoxFollow(); }
 function editLift(key, d) { const st0 = editState(key); if (!st0) return; const st = [st0[0], st0[1] + d, st0[2], st0[3]]; editRecord(key, st0, st); editSet(key, st); editBoxFollow(); }
 function editDelete(key) { const st0 = editState(key); if (!st0) return; editRecord(key, st0, null); editSet(key, null); editSelect(null); }
-function editDuplicate(key) { const st0 = editState(key); if (!st0) return; const L0 = EDIT.live.get(key), i = EDIT.idx(key), name = L0 ? L0.name : PUTLOG[i][0], sc = L0 ? L0.sc : PUTLOG[i][5];
-  const st = [st0[0] + 2, st0[1], st0[2] + 2, st0[3]]; editSelect(editAdd(name, st, sc || 1)); }
+function editDuplicate(key) { const st0 = editState(key); if (!st0) return; const inf = editInfo(key), name = inf.name, sc = inf.sc, dd = EDIT.ctx ? 0.6 : 2;
+  const st = [st0[0] + dd, st0[1], st0[2] + dd, st0[3]]; editSelect(editAdd(name, st, sc || 1)); }
 function editUndo(redo) { const A = redo ? EDIT.redo : EDIT.undo, B = redo ? EDIT.undo : EDIT.redo, e = A.pop(); if (!e) return; B.push(e); editSet(e.key, redo ? e.after : e.before); if (EDIT.sel === e.key) editBoxFollow(); }
 // ---- interface
-function editUiCount() { const el = EDIT.ui && EDIT.ui.querySelector('[data-ecount]'), n = Object.keys(EDIT.data.ops).length + EDIT.data.adds.length; if (el) el.textContent = n + ' modif.';
+function editUiCount() { const el = EDIT.ui && EDIT.ui.querySelector('[data-ecount]'), n = Object.keys(EDIT.data.ops).length + EDIT.data.adds.length + editTplCount();
+  if (EDIT.ctx) { if (el) el.textContent = [...EDIT.ctx.items.values()].filter(it => !it.del).length + ' éléments' + (EDIT.ctx.dirty ? ' · non enregistré' : ''); return; } if (el) el.textContent = n + ' modif.';
   const ex = EDIT.ui && EDIT.ui.querySelector('[data-e="export"]'); if (ex && MOBILE) ex.textContent = '💾 Exporter' + (n ? ' (' + n + ')' : ''); }
 function editUiSel() { const el = EDIT.ui && EDIT.ui.querySelector('.esel'); if (!el) return; const key = EDIT.sel; if (!key) { el.style.display = 'none'; return; } el.style.display = 'flex';
-  const L0 = EDIT.live.get(key), i = EDIT.idx(key), name = L0 ? L0.name : PUTLOG[i][0], st = editState(key) || [0, 0, 0, 0];
-  el.querySelector('.en').textContent = name + (key.startsWith('add:') ? ' · ajouté' : '') + (/^(Road_|HW_|MR_|ParkingRoad|Crossroad|Road)/.test(name) ? ' · route (la circulation suivra après intégration)' : '');
+  const inf = editInfo(key), name = inf ? inf.name : '?', st = editState(key) || [0, 0, 0, 0], it = editCtxIt(key);
+  el.querySelector('.en').textContent = name + (key.startsWith('add:') || (it && !it.orig) ? ' · ajouté' : '') + (/^(Road_|HW_|MR_|ParkingRoad|Crossroad|Road)/.test(name) ? ' · route (la circulation suivra après intégration)' : '');
   el.querySelector('.ep').textContent = 'x ' + st[0].toFixed(1) + ' · z ' + st[2].toFixed(1) + ' · h ' + st[1].toFixed(2) + ' · ' + Math.round(((st[3] * 180 / Math.PI) % 360 + 360) % 360) + '°' + (EDIT.stuck ? ' · 🧲 collé' : ''); }
 function editCss() { if (document.getElementById('editCss')) return; const st = document.createElement('style'); st.id = 'editCss'; st.textContent = `
 body.editing #hud, body.editing #touch, body.editing #phOpen, body.editing #phone, body.editing #minimap, body.editing #prodChip, body.editing #gpsStrip, body.editing .tb, body.editing #pause { display: none !important }
@@ -1894,6 +2051,16 @@ body.editing #hud, body.editing #touch, body.editing #phOpen, body.editing #phon
 #editor button { pointer-events: auto; flex: none; border: 0; border-radius: 9px; padding: 8px 11px; background: #2c3650; color: #fff; font: 700 13px system-ui, sans-serif; cursor: pointer; white-space: nowrap }
 #editor button.on { background: #ffb300; color: #1a1a1a } #editor button.red { background: #c62828 } #editor button.go { background: #2e7d32 }
 #editor .ecount { align-self: center; padding: 0 6px; opacity: .85; white-space: nowrap }
+#editor .ectx { flex-basis: 100%; display: none; flex-wrap: wrap; gap: 6px; align-items: center; padding-top: 4px; border-top: 1px solid rgba(255,255,255,.15) } #editor .ectx .et { font-weight: 800; margin-right: 4px }
+#editor .etpl { pointer-events: auto; position: absolute; right: 6px; top: var(--etop, 62px); width: 360px; max-height: calc(100% - var(--etop, 62px) - 84px); overflow-y: auto; display: none; padding: 8px; background: rgba(20,26,40,.95); border-radius: 12px; color: #fff; font: 600 13px system-ui, sans-serif }
+#editor .etpl .erow { display: block; width: 100%; text-align: left; padding: 6px 8px; margin: 2px 0 } #editor .etpl .esub { opacity: .8; margin: 6px 2px 4px; font-weight: 800 }
+#editor.inctx [data-e="magnet"], #editor.inctx [data-e="models"], #editor.inctx [data-e="reset"], #editor.inctx [data-e="import"] { display: none }
+#editor .epile { pointer-events: auto; position: absolute; left: 6px; top: calc(var(--etop, 62px) + 30px); width: 270px; max-height: calc(100% - var(--etop, 62px) - 84px); overflow-y: auto; display: none; padding: 8px; background: rgba(20,26,40,.94); border-radius: 12px; color: #fff; font: 600 12px system-ui, sans-serif }
+#editor .epile .eph { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 2px 0 6px } #editor .epile .eph button { padding: 3px 8px }
+#editor .epile .erow { display: block; width: 100%; text-align: left; padding: 5px 7px; margin: 1px 0; background: transparent; border: 0; color: #fff; font: 500 12px system-ui, sans-serif; border-radius: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#editor .epile .erow.on { background: #ffd600; color: #111; font-weight: 700 } #editor .epile .erow:hover { background: rgba(255,255,255,.12) } #editor .epile .erow.on:hover { background: #ffd600 }
+#editor .epile .esub { opacity: .75; margin: 8px 0 3px; font-weight: 700 } #editor .epile summary { cursor: pointer; padding: 4px 2px }
+@media (max-height: 500px), (max-width: 700px) { #editor .epile { top: var(--etop, 62px); width: 215px; max-height: calc(100% - var(--etop, 62px) - 80px) } #editor .etpl { width: 300px } }
 #editor .esel { pointer-events: auto; position: absolute; left: 6px; right: 6px; bottom: 6px; display: none; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; background: rgba(20,26,40,.9); border-radius: 12px }
 #editor .esel .ei { flex: 1 1 220px; min-width: 0 } #editor .esel .en { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } #editor .esel .ep { display: block; font-weight: 500; opacity: .8; font-size: 12px }
 #editor .eassets { pointer-events: auto; position: absolute; top: 62px; right: 6px; bottom: 6px; width: min(340px, 70vw); display: none; flex-direction: column; gap: 6px; padding: 8px; background: rgba(20,26,40,.94); border-radius: 12px }
@@ -1904,13 +2071,21 @@ body.editing #hud, body.editing #touch, body.editing #phOpen, body.editing #phon
 #editor .emenu { pointer-events: auto; position: absolute; top: 62px; display: none; flex-direction: column; gap: 5px; padding: 8px; background: rgba(20,26,40,.95); border-radius: 12px }
 #editor .eassets, #editor .emenu { top: var(--etop, 62px) } #editor .ehint { top: calc(var(--etop, 62px) + 2px) }
 @media (max-height: 500px), (max-width: 700px) { #editor .ebar { gap: 5px; padding: 5px } #editor .ecount { display: none } #editor button { padding: 7px 9px; font-size: 12px } #editor .ehint { display: none; white-space: normal; text-align: center } #editor .ehint[data-on="1"] { display: block } }`; document.head.appendChild(st); }
-const EDIT_CATS = [['Tout', null], ['Routes', /^(Road|HW_|MR_|ParkingRoad|Crossroad|Kerb|StreetTile|Sidewalk|RoadBarier|Bridge|PK_)/], ['Nature', /^(Tree|Bush|N_|KF_|Rock|Grass|Flower|Plant|Fern|D_|K_Tree|K_Rock)/], ['Véhicules', /(Car|Truck|Van|Bus|PickUp|Taxi|Moto|Tractor)/i], ['Mobilier', /^(Bench|Lights_|Lamp|StreetLamp|Sign|Trash|Bin|Bollard|Fence|FN_|Hydrant|PostBox|Kiosk|BusStop|Parkomat|Cone|Barrier|Bilboard|Pot|PlantPot)/], ['Stock / chantier', /^(Container|Pallet|Wood|Barrel|Pipes|Crate|Box|Sack|K_|Forklift|GasTank|Chimney)/]];
-function editAssets() { return EDIT._assets || (EDIT._assets = Object.keys(proto).filter(n => !/^Character_/.test(n) && !EDIT_NOSEL.test(n) && proto[n].parts && proto[n].parts.length).sort()); }
-function editAssetList() { const box = EDIT.ui.querySelector('.elist'), q = EDIT.ui.querySelector('.eassets input').value.trim().toLowerCase(), cat = EDIT_CATS[EDIT.cat || 0][1];
-  const L2 = editAssets().filter(n => (!cat || cat.test(n)) && (!q || n.toLowerCase().includes(q))); box.innerHTML = '';
-  for (const n of L2.slice(0, 200)) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { editStartPlace(n); if (MOBILE) EDIT.ui.querySelector('.eassets').style.display = 'none'; }; box.appendChild(b); }
-  const more = document.createElement('div'); more.style.cssText = 'opacity:.7;font-weight:500;padding:4px'; more.textContent = L2.length + ' modèle' + (L2.length > 1 ? 's' : '') + (L2.length > 200 ? ' (200 affichés : précise la recherche)' : ''); box.prepend(more); }
-function editStartPlace(name) { editStopPlace(); const M = new THREE.Matrix4(); EDIT.place = { name, rot: 0, o: editObj(name, M) }; EDIT.place.o.visible = false;
+const EDIT_CATS = [['Tout', null], ['Routes', /^(Road|HW_|MR_|ParkingRoad|Crossroad|Kerb|StreetTile|Sidewalk|RoadBarier|Bridge|PK_)/], ['Nature', /^(Tree|Bush|N_|KF_|Rock|Grass|Flower|Plant|Fern|D_|K_Tree|K_Rock)/], ['Véhicules', /(Car|Truck|Van|Bus|PickUp|Taxi|Moto|Tractor)/i], ['Mobilier', /^(Bench|Lights_|Lamp|StreetLamp|Sign|Trash|Bin|Bollard|Fence|FN_|Hydrant|PostBox|Kiosk|BusStop|Parkomat|Cone|Barrier|Bilboard|Pot|PlantPot)/], ['Intérieur', /^(I_|R_|G_|H_|P_|T_|CR_)/], ['Bâtiments', /^(Building_|X_|GS_)/], ['Stock / chantier', /^(Container|Pallet|Wood|Barrel|Pipes|Crate|Box|Sack|K_|Forklift|GasTank|Chimney)/]];
+// a model of the library (not loaded yet) also belongs to the category written in the library index
+function editAssets() { if (EDIT._assets) return EDIT._assets; const S = new Set(Object.keys(proto).filter(n => !/^Character_/.test(n) && proto[n].parts && proto[n].parts.length));
+  if (LIB.idx) for (const n of LIB.idx.keys()) S.add(n); else libIndex().then(() => { EDIT._assets = null; if (EDIT.ui && EDIT.ui.querySelector('.eassets').style.display !== 'none') editAssetList(); });
+  return (EDIT._assets = [...S].sort()); }
+function editUsed() { return EDIT._used || (EDIT._used = new Set(PUTLOG.map(q => q[0]))); }
+function editAssetList() { const box = EDIT.ui.querySelector('.elist'), q = EDIT.ui.querySelector('.eassets input').value.trim().toLowerCase(), [cname, cat] = EDIT_CATS[EDIT.cat || 0], used = editUsed(), I = LIB.idx;
+  const inCat = (n) => { if (!cat) return true; if (cat.test(n)) return true; const E = I && I.get(n); return !!(E && E.c === cname); };
+  const want = EDIT.baseOnly ? (n) => /^(Building_|X_|GS_)/.test(n) || (I && I.get(n) && I.get(n).c === 'Bâtiments') : null;
+  const L2 = editAssets().filter(n => (want ? want(n) : inCat(n)) && (!EDIT.unused || !used.has(n)) && (!q || n.toLowerCase().includes(q) || (I && I.get(n) && (I.get(n).g || '').toLowerCase().includes(q)))); box.innerHTML = '';
+  for (const n of L2.slice(0, 200)) { const b = document.createElement('button'), E = !proto[n] && I && I.get(n); b.textContent = n + (E ? ' ⤓' : '') + (used.has(n) ? '' : ' ·'); b.title = (E ? 'chargé à la demande · ' + (E.g || '') : 'déjà dans le jeu') + (used.has(n) ? ' · utilisé dans la ville' : ' · pas encore dans la ville');
+    b.onclick = () => { if (EDIT.baseOnly) { EDIT.baseOnly(n); return; } editStartPlace(n); if (MOBILE) EDIT.ui.querySelector('.eassets').style.display = 'none'; }; box.appendChild(b); }
+  const more = document.createElement('div'); more.style.cssText = 'opacity:.7;font-weight:500;padding:4px'; more.textContent = (EDIT.baseOnly ? 'Choisis le bâtiment de base · ' : '') + L2.length.toLocaleString('fr-FR') + ' modèle' + (L2.length > 1 ? 's' : '') + (L2.length > 200 ? ' (200 affichés : précise la recherche)' : '') + (I ? ' · ⤓ = téléchargé à la première utilisation · « · » = pas encore dans la ville' : ' · chargement de la bibliothèque…'); box.prepend(more); }
+async function editStartPlace(name) { if (!proto[name]) { banner('⤓ Chargement du modèle ' + name + '…', 1500); const ok = await libEnsure(name); if (!ok) { banner('Modèle impossible à charger : ' + name, 2500); return; } EDIT._assets = null; }
+  if (!EDIT.on) return; editStopPlace(); const M = new THREE.Matrix4(); EDIT.place = { name, rot: 0, o: editObj(name, M) }; EDIT.place.o.visible = false;
   EDIT.placeHint = MOBILE ? 'Pose : ' + name + ' · touche la carte pour poser, ou appui long et glisse pour viser puis lâche · ✋ Stop pour arrêter' : 'Placement : ' + name + ' · clic pour poser (plusieurs fois possible) · bouton maintenu + molette, ou Q / E : tourner · Échap : arrêter'; editHint(EDIT.placeHint); editUiPlace(); }
 function editStopPlace() { if (EDIT.place) { scene.remove(EDIT.place.o); EDIT.place = null; } editUiPlace(); editHint(); }
 function editUiPlace() { const b = EDIT.ui && EDIT.ui.querySelector('[data-e="stop"]'); if (b) b.style.display = EDIT.place ? '' : 'none'; editTopVar(); }
@@ -1923,21 +2098,22 @@ function editUi() { editCss(); if (EDIT.ui) { EDIT.ui.style.display = ''; editTo
   const T2 = (pc, mob) => MOBILE ? mob : pc; /* shorter labels on the phone: the bar fits on the screen */
   d.innerHTML = '<div class="ebar"><button class="red" data-e="quit">✕ Quitter</button><button data-e="undo">' + T2('↶ Annuler', '↶') + '</button><button data-e="redo">' + T2('↷ Rétablir', '↷') + '</button><button data-e="top">' + T2('🗺️ Vue du dessus', '🗺️ Dessus') + '</button>'
     + '<button data-e="snap"></button><button data-e="rsnap"></button><button data-e="magnet"></button>' + (MOBILE ? '' : '<button data-e="grab"></button>') + '<button class="go" data-e="assets">' + '➕ Ajouter' + '</button><button data-e="stop" style="display:none">' + T2('✋ Arrêter de poser', '✋ Stop') + '</button>'
-    + '<button data-e="export">💾 Exporter</button><button data-e="import">📂 Importer</button><button data-e="reset">' + T2('🧹 Tout effacer', '🧹 Effacer') + '</button><span class="ecount" data-ecount></span></div>'
+    + '<button data-e="models" title="Modèles de bâtiment">' + T2('🏗️ Modèles de bâtiment', '🏗️') + '</button><button data-e="export">💾 Exporter</button><button data-e="import">📂 Importer</button><button data-e="reset">' + T2('🧹 Tout effacer', '🧹 Effacer') + '</button><span class="ecount" data-ecount></span><div class="ectx"></div></div>'
     + '<div class="ehint"></div><div class="emenu" data-em="export"><button data-e="exmods">📄 Mes modifications (à m’envoyer)</button><button data-e="exall">🗺️ Toute la carte (gros fichier)</button></div>'
-    + '<div class="esel"><div class="ei"><span class="en"></span><span class="ep"></span></div><button data-e="rl">⟲</button><button data-e="rr">⟳</button><button data-e="up">▲</button><button data-e="down">▼</button><button data-e="dup">⧉ Dupliquer</button><button class="red" data-e="del">🗑 Supprimer</button><button data-e="revert">↺ Remettre</button><button data-e="desel">✓</button></div>'
-    + '<div class="eassets"><input placeholder="Chercher un modèle (ex. Bench, Tree, Road)"><div class="ecats"></div><div class="elist"></div></div><input type="file" accept=".json,application/json" style="display:none">';
+    + '<div class="esel"><div class="ei"><span class="en"></span><span class="ep"></span></div><button data-e="rl">⟲</button><button data-e="rr">⟳</button><button data-e="up">▲</button><button data-e="down">▼</button><button data-e="dup">⧉ Dupliquer</button><button class="red" data-e="del">🗑 Supprimer</button><button data-e="revert">↺ Remettre</button><button data-e="front" title="L’objet devant (Maj + Tab)">' + (MOBILE ? '◀' : '◀ Devant') + '</button><button data-e="back" title="L’objet derrière (Tab)">' + (MOBILE ? '▶' : 'Derrière ▶') + '</button><button data-e="pile" title="Ce qu’il y a sous le pointeur et autour, par catégorie">📋</button><button data-e="desel">✓</button></div>'
+    + '<div class="epile"></div><div class="etpl"></div><div class="eassets"><input placeholder="Chercher un modèle (ex. Bench, Tree, Road, Bed)"><div class="ecats"></div><div class="elist"></div></div><input type="file" accept=".json,application/json" style="display:none">';
   document.body.appendChild(d); EDIT.ui = d;
   const cats = d.querySelector('.ecats'); EDIT_CATS.forEach(([n], k) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { EDIT.cat = k; cats.querySelectorAll('button').forEach((x, j) => x.classList.toggle('on', j === k)); editAssetList(); }; if (!k) b.classList.add('on'); cats.appendChild(b); });
+  { const u = document.createElement('button'); u.textContent = 'Pas encore dans la ville'; u.onclick = () => { EDIT.unused = !EDIT.unused; u.classList.toggle('on', EDIT.unused); editAssetList(); }; cats.appendChild(u); }
   d.querySelector('.eassets input').oninput = () => editAssetList();
   const lab = () => { d.querySelector('[data-e="snap"]').textContent = '▦ Grille ' + (EDIT.snap ? EDIT.snap + ' m' : 'libre'); d.querySelector('[data-e="rsnap"]').textContent = '∠ ' + (EDIT.rsnap ? EDIT.rsnap + '°' : 'libre'); const mb = d.querySelector('[data-e="magnet"]'); mb.textContent = (MOBILE ? '🧲 ' : '🧲 Aimant : ') + (EDIT.magnet ? 'oui' : 'non'); mb.title = 'Aimant routes : une pièce de route se colle à la pièce voisine'; mb.classList.toggle('on', EDIT.magnet); const gb = d.querySelector('[data-e="grab"]'); if (gb) { gb.textContent = '🖱️ Déplacer : ' + (EDIT.grab === 'left' ? 'clic gauche' : 'molette'); gb.title = EDIT.grab === 'left' ? 'Clic gauche maintenu sur un objet : le déplacer · molette enfoncée : bouger la vue' : 'Molette enfoncée sur un objet (ou clic maintenu) : le déplacer · clic gauche glissé : bouger la vue'; } editTopVar(); }; lab();
   const SN = [0.5, 1, 2, 0.1, 0], RS = [15, 45, 90, 5, 0];
   const act = { quit: () => editClose(), undo: () => editUndo(false), redo: () => editUndo(true), top: () => editTop(),
-    snap: () => { EDIT.snap = SN[(SN.indexOf(EDIT.snap) + 1) % SN.length]; lab(); }, rsnap: () => { EDIT.rsnap = RS[(RS.indexOf(EDIT.rsnap) + 1) % RS.length]; lab(); }, magnet: () => { EDIT.magnet = !EDIT.magnet; lab(); }, grab: () => { EDIT.grab = EDIT.grab === 'left' ? 'mid' : 'left'; try { localStorage.setItem('cc_edit_grab', EDIT.grab); } catch (e) {} editMouseMode(); lab(); if (!EDIT.place) editHint(); },
+    snap: () => { EDIT.snap = SN[(SN.indexOf(EDIT.snap) + 1) % SN.length]; lab(); }, rsnap: () => { EDIT.rsnap = RS[(RS.indexOf(EDIT.rsnap) + 1) % RS.length]; lab(); }, magnet: () => { EDIT.magnet = !EDIT.magnet; lab(); }, front: () => editPileStep(-1), back: () => editPileStep(1), pile: () => { EDIT.pileOn = !editPileShown(); try { localStorage.setItem('cc_edit_pile', EDIT.pileOn ? '1' : '0'); } catch (e) {} editPileUi(); }, grab: () => { EDIT.grab = EDIT.grab === 'left' ? 'mid' : 'left'; try { localStorage.setItem('cc_edit_grab', EDIT.grab); } catch (e) {} editMouseMode(); lab(); if (!EDIT.place) editHint(); },
     assets: () => { const a = d.querySelector('.eassets'), on = a.style.display !== 'flex'; a.style.display = on ? 'flex' : 'none'; if (on) editAssetList(); }, stop: () => editStopPlace(),
     export: () => { const m = d.querySelector('[data-em="export"]'), b = d.querySelector('[data-e="export"]').getBoundingClientRect(); m.style.left = Math.max(6, b.left) + 'px'; m.style.display = m.style.display === 'flex' ? 'none' : 'flex'; },
     exmods: () => { d.querySelector('[data-em="export"]').style.display = 'none'; editExportMods(); }, exall: () => { d.querySelector('[data-em="export"]').style.display = 'none'; editExportAll(); },
-    import: () => d.querySelector('input[type=file]').click(), reset: () => editReset(),
+    import: () => d.querySelector('input[type=file]').click(), reset: () => editReset(), models: () => editTplPanel(),
     rl: () => EDIT.sel && editRotate(EDIT.sel, -(EDIT.rsnap || 5) * Math.PI / 180), rr: () => EDIT.sel && editRotate(EDIT.sel, (EDIT.rsnap || 5) * Math.PI / 180), up: () => EDIT.sel && editLift(EDIT.sel, 0.1), down: () => EDIT.sel && editLift(EDIT.sel, -0.1),
     dup: () => EDIT.sel && editDuplicate(EDIT.sel), del: () => EDIT.sel && editDelete(EDIT.sel), revert: () => editRevert(EDIT.sel), desel: () => editSelect(null) };
   const REP = new Set(['rl', 'rr', 'up', 'down']);
@@ -1946,19 +2122,32 @@ function editUi() { editCss(); if (EDIT.ui) { EDIT.ui.style.display = ''; editTo
     const stop = () => { clearTimeout(t); removeEventListener('pointerup', stop, true); removeEventListener('pointercancel', stop, true); b.removeEventListener('pointerleave', stop); editMergeUndo(n0, key); };
     addEventListener('pointerup', stop, true); addEventListener('pointercancel', stop, true); b.addEventListener('pointerleave', stop); });
   d.addEventListener('click', (e) => { const b = e.target.closest('[data-e]'); if (b && act[b.dataset.e]) { if (REP.has(b.dataset.e) && e.detail > 0) return; /* already done on press */ act[b.dataset.e](); editUiSel(); } });
+  // buttons of the building-model row (workshop / interior)
+  d.querySelector('.ectx').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b || !EDIT.ctx) return; const c = b.dataset.c, C = EDIT.ctx;
+    if (c === 'save') editWsSave(); else if (c === 'reset') editWsReset(); else if (c === 'back') editWsClose(); else if (c === 'reload') { try { saveGame(true); } catch (e2) {} location.reload(); }
+    else if (c === 'col-') editWsColor(-1); else if (c === 'col+') editWsColor(1); else if (c === 'vary') { C.vary = !C.vary; C.dirty = 1; editUiCtx(); }
+    else if (c === 'base') { const a = d.querySelector('.eassets'); EDIT.baseOnly = (n) => { EDIT.baseOnly = null; a.style.display = 'none'; libEnsure(n).then(ok => ok ? editWsBase(n) : banner('Modèle impossible à charger', 2000)); }; a.style.display = 'flex'; editAssetList(); }
+    else if (c === 'apply') editIntSave(); else if (c === 'ireset') editIntReset(); });
   d.querySelector('input[type=file]').onchange = (e) => { const f = e.target.files[0]; if (f) editImport(f); e.target.value = ''; };
   editUiCount(); editHint(); }
 function editRevert(key) { if (!key) return; const before = editState(key); let target;
+  if (key.startsWith('c:')) { const it = editCtxIt(key); target = it && it.orig ? it.orig.slice() : null; editRecord(key, before, target); editSet(key, target); if (!target) editSelect(null); else editBoxFollow(); return; }
   if (key.startsWith('add:')) target = null; else { const sh = EDIT.shared && EDIT.shared.ops[key], q = PUTLOG[EDIT.idx(key)]; target = sh ? (sh.del ? null : sh.p) : [q[1], q[2], q[3], q[4]]; }
   editRecord(key, before, target); editSet(key, target); if (!key.startsWith('add:') && !(EDIT.shared && EDIT.shared.ops[key])) delete EDIT.data.ops[key]; editStore(); editUiCount(); if (!target) editSelect(null); else editBoxFollow(); }
 // ---- open / close, pointer and keyboard
 function editOpen() { if (EDIT.on || !game.started) return;
-  if (inside) { banner('🛠️ Le mode édition modifie la ville : sors d’abord du bâtiment', 2600); return; }
+  if (inside && !editIntOpen()) return; // inside a building: its interior is the model of every room of that kind
   try { closeMenu(); } catch (e) {}
   EDIT.on = true; EDIT.was = { free: game.freeCam }; document.body.classList.add('editing'); try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
-  setFreeCam(true); const p = player.pos; controls.target.set(p.x, p.y, p.z); camera.position.set(p.x, p.y + 70, p.z + 0.01); controls.update(); camera.far = Math.max(camera.far, 1500); camera.updateProjectionMatrix();
-  editUi(); editMouseMode(); EDIT.changed = 0; }
-function editClose() { if (!EDIT.on) return; editStopPlace(); editSelect(null); EDIT.on = false; editMouseMode(); document.body.classList.remove('editing'); if (EDIT.ui) { EDIT.ui.style.display = 'none'; EDIT.ui.querySelector('.eassets').style.display = 'none'; }
+  setFreeCam(true); const p = player.pos; camera.far = Math.max(camera.far, 1500); camera.updateProjectionMatrix();
+  if (EDIT.ctx && EDIT.ctx.kind === 'int') { const r = EDIT.ctx.room, cx = r.ox + (r.w || 12) / 2, cz = r.oz + (r.d || 10) / 2; controls.target.set(cx, 0, cz); camera.position.set(cx, Math.max(r.w || 12, r.d || 10) * 1.25, cz + (r.d || 10) * 0.55); }
+  else { controls.target.set(p.x, p.y, p.z); camera.position.set(p.x, p.y + 70, p.z + 0.01); } controls.update();
+  editUi(); editMouseMode(); editUiCtx(); editUiCount(); EDIT.changed = 0; }
+function editClose(force) { if (!EDIT.on) return; const C = EDIT.ctx;
+  if (C && C.kind === 'tpl' && !editWsClose(!!force)) return;
+  if (C && C.kind === 'int') { if (C.dirty && !force && !confirm('Quitter sans appliquer l’intérieur ? (les meubles reviennent à leur place)')) return; if (!force) editCtxDiscard(); EDIT.ctx = null; EDIT.undo.length = 0; EDIT.redo.length = 0; }
+  EDIT.pile = []; EDIT.pileG = null; editPileUi(); { const tp = EDIT.ui && EDIT.ui.querySelector('.etpl'); if (tp) tp.style.display = 'none'; }
+  editStopPlace(); editSelect(null); EDIT.on = false; editMouseMode(); document.body.classList.remove('editing'); if (EDIT.ui) { EDIT.ui.style.display = 'none'; EDIT.ui.querySelector('.eassets').style.display = 'none'; }
   setFreeCam(!!EDIT.was.free); if (EDIT.changed) banner('Modifications enregistrées sur cet appareil · recharge la page pour que les collisions suivent · Exporter → « Mes modifications » pour me les envoyer', 5200); }
 function editInit() { if (editInit.done || !EDIT_ALLOWED) return; editInit.done = true;
   if (!document.getElementById('pEdit')) { const pe = document.createElement('button'); pe.className = 'btn'; pe.id = 'pEdit'; pe.textContent = '🛠️ Mode édition (F2)'; pe.onclick = () => { document.getElementById('pause').classList.remove('on'); window.PAUSED = false; editOpen(); }; const ps = document.getElementById('pSave'); if (ps) ps.after(pe); }
@@ -1987,7 +2176,8 @@ function editPointer() { const cv = renderer.domElement; let down = null, wacc =
     if (EDIT.place) { if (e.button !== 0) { down = null; return; }
       if (!mouse) down.timer = setTimeout(() => { if (down && !down.moved && !down.multi) { down.placeDrag = true; controls.enabled = false; editHoldFeel(); editPlaceAt(down.lastG); editHint('Déplace le doigt · lâche pour poser'); } }, EDIT_HOLD_MS);
       return; }
-    const hit = editPick(g.x, g.z), now = hit && (hit === EDIT.sel && e.button === 0 || e.button === 1 && EDIT.grab !== 'left' || e.button === 0 && mouse && EDIT.grab === 'left');
+    const H = editHits(e.clientX, e.clientY), onSel = !!EDIT.sel && H.some(h => h.key === EDIT.sel), hit = onSel ? EDIT.sel : H[0] && H[0].key; down.H = H; // the selected object even when something stands in front of it
+    const now = hit && (onSel && e.button === 0 || e.button === 1 && EDIT.grab !== 'left' || e.button === 0 && mouse && EDIT.grab === 'left');
     if (now) { if (editGrabStart(down, hit, e.pointerId)) { down.own = true; e.preventDefault(); e.stopImmediatePropagation(); } return; }
     if (e.button === 1) { down = null; return; } // the pressed wheel on nothing: the view
     if (hit) down.timer = setTimeout(() => { if (down && !down.drag && !down.moved && !down.multi && editGrabStart(down, hit, down.pid)) editHoldFeel(); }, EDIT_HOLD_MS); }, true);
@@ -2002,7 +2192,7 @@ function editPointer() { const cv = renderer.domElement; let down = null, wacc =
   const up = (e) => { if (!EDIT.on || !down || e.pointerId !== down.pid) return; endHold(); const moved = down.moved || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8;
     if (down.drag) { const st = editState(down.key), a = EDIT.dragFrom; if (st && a && st.some((v, k) => Math.abs(v - a[k]) > 1e-6)) editRecord(down.key, a, st); controls.enabled = true; editHint(); if (down.own) e.stopImmediatePropagation(); }
     else if (down.placeDrag || (!moved && down.g && down.btn === 0)) { if (EDIT.place) { const P = EDIT.place; editPlaceAt(editGround(e.clientX, e.clientY) || down.lastG || down.g); if (P.at) { const y = P.stuck ? P.at[1] : editSurfaceY(e.clientX, e.clientY, P.at[0], P.at[2]); editSelect(editAdd(P.name, [P.at[0], y ?? P.at[1], P.at[2], P.rot], 1)); } if (down.placeDrag) { controls.enabled = true; editHint(EDIT.place ? EDIT.placeHint : ''); } }
-      else editSelect(editPick(down.g.x, down.g.z)); }
+      else editClickPick(down.H || editHits(e.clientX, e.clientY)); }
     down = null; editUiSel(); };
   cv.addEventListener('pointerup', up, true);
   for (const t of ['mousedown', 'auxclick']) cv.addEventListener(t, (e) => { if (EDIT.on && e.button === 1) e.preventDefault(); }, true); // no autoscroll with the pressed wheel
@@ -2015,6 +2205,7 @@ function editPointer() { const cv = renderer.domElement; let down = null, wacc =
     else if ((e.ctrlKey || e.metaKey) && k === 'KeyD') { if (sel) editDuplicate(sel); }
     else if (k === 'KeyQ' || k === 'KeyE') { const d = k === 'KeyQ' ? -step : step; if (EDIT.place) { const r = EDIT.place.rot + d; EDIT.place.rot = EDIT.rsnap ? Math.round(r / step) * step : r; editPlaceAt(EDIT.place.g); } else if (sel) editRotate(sel, d); }
     else if (k === 'KeyR' && sel) editLift(sel, 0.1); else if (k === 'KeyF' && sel) editLift(sel, -0.1);
+    else if (k === 'Tab') editPileStep(e.shiftKey ? -1 : 1);
     else if ((k === 'Delete' || k === 'Backspace') && sel) editDelete(sel);
     else if (k === 'KeyT') editTop(); else if (k === 'KeyG') EDIT.ui.querySelector('[data-e="snap"]').click();
     else if (sel && /^Arrow/.test(k)) { const st = editState(sel), s2 = EDIT.snap || 0.1, dx = k === 'ArrowLeft' ? -s2 : k === 'ArrowRight' ? s2 : 0, dz = k === 'ArrowUp' ? -s2 : k === 'ArrowDown' ? s2 : 0; if (st) { EDIT.dragFrom = st.slice(); editMoveTo(sel, st[0] + dx, st[2] + dz, true); } }
@@ -2024,12 +2215,14 @@ function editPlaceAt(g) { const P = EDIT.place; if (!P || !g) return; let x = ed
 const TOWN_GROUND = (x, z) => 0; // while moving, the new object follows the terrain; it is put on the surface seen under the pointer (editSurfaceY)
 function editSurfaceY(cx, cy, x, z) { try { const r = renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1), camera); ray.far = 3000;
     const skip = new Set([...EDIT.live.values()].map(L0 => L0.o).concat(EDIT.place ? [EDIT.place.o] : [], EDIT.box ? [EDIT.box] : [])), cand = scene.children.filter(o => o.visible && (o.isMesh || o.isInstancedMesh) && !skip.has(o));
+    if (EDIT.ctx) { const root = EDIT.ctx.parent, sel = EDIT.sel && editCtxIt(EDIT.sel); const hs = ray.intersectObject(root, true).filter(h => { let o = h.object; while (o && o !== root) { if ((sel && o === sel.o) || (EDIT.place && o === EDIT.place.o)) return false; o = o.parent; } return h.object.visible && Math.hypot(h.point.x - x, h.point.z - z) < 1.5; }); return hs.length ? hs[0].point.y : null; }
     const hit = ray.intersectObjects(cand, false).find(h => Math.hypot(h.point.x - x, h.point.z - z) < 3); return hit ? hit.point.y : null; } catch (e) { return null; } }
 // ---- files
 function editDownload(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
 const editStamp = () => { const d = new Date(), z = (n) => String(n).padStart(2, '0'); return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()); };
-function editExportMods() { const D = { v: 1, jeu: 'cartoon-city', version: (document.querySelector('script[src*="city.js"]') || {}).src || '', date: new Date().toISOString(), ops: EDIT.data.ops, adds: EDIT.data.adds };
-  const n = Object.keys(D.ops).length + D.adds.length; if (!n) { banner('Aucune modification à exporter', 1600); return; }
+function editTplCount() { const t = EDIT.data.tpl || {}; return Object.keys(t.ext || {}).length + Object.keys(t.int || {}).length; }
+function editExportMods() { const D = { v: 1, jeu: 'cartoon-city', version: (document.querySelector('script[src*="city.js"]') || {}).src || '', date: new Date().toISOString(), ops: EDIT.data.ops, adds: EDIT.data.adds, tpl: EDIT.data.tpl || {} };
+  const n = Object.keys(D.ops).length + D.adds.length + editTplCount(); if (!n) { banner('Aucune modification à exporter', 1600); return; }
   editDownload('cartoon-city-modifs-' + editStamp() + '.json', new Blob([JSON.stringify(D)], { type: 'application/json' })); banner('📄 ' + n + ' modification' + (n > 1 ? 's' : '') + ' exportée' + (n > 1 ? 's' : '') + ' : envoie-moi ce fichier', 3000); }
 async function editExportAll() { banner('Préparation de la carte complète…', 2000); await new Promise(r => setTimeout(r, 60));
   const parts = ['{"v":1,"jeu":"cartoon-city","format":"[modèle, x, y, z, rotation, échelle]","objets":[']; let first = true, n = 0, buf = [];
@@ -2040,8 +2233,9 @@ async function editExportAll() { banner('Préparation de la carte complète…',
   try { if (typeof CompressionStream !== 'undefined') { blob = await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(); name += '.gz'; } } catch (e) {}
   editDownload(name, blob); banner('🗺️ Carte complète exportée : ' + n.toLocaleString('fr-FR') + ' objets', 3000); }
 function editImport(f) { const r = new FileReader(); r.onload = () => { try { const D = JSON.parse(r.result); if (!D || !D.ops || !D.adds) throw new Error('format'); Object.assign(EDIT.data.ops, D.ops); for (const a of D.adds) { const k = EDIT.data.adds.findIndex(b => b.id === a.id); if (k >= 0) EDIT.data.adds[k] = a; else EDIT.data.adds.push(a); }
+      if (D.tpl) for (const kind of ['ext', 'int']) for (const [k, v] of Object.entries(D.tpl[kind] || {})) editTplSet(kind, k, v);
       editStore(); banner('📂 ' + (Object.keys(D.ops).length + D.adds.length) + ' modifications importées · rechargement…', 2000); try { saveGame(true); } catch (e) {} setTimeout(() => location.reload(), 1600); } catch (e) { banner('Fichier non reconnu : il faut un fichier « Mes modifications » exporté du jeu', 3000); } }; r.readAsText(f); }
-function editReset() { if (!confirm('Effacer toutes tes modifications sur cet appareil ? (pense à les exporter avant)')) return; EDIT.data = { v: 1, ops: {}, adds: [] }; editStore(); banner('Modifications effacées · rechargement…', 1600); try { saveGame(true); } catch (e) {} setTimeout(() => location.reload(), 1400); }
+function editReset() { if (!confirm('Effacer toutes tes modifications sur cet appareil ? (pense à les exporter avant)')) return; EDIT.data = { v: 1, ops: {}, adds: [], tpl: { ext: {}, int: {} } }; editStore(); banner('Modifications effacées · rechargement…', 1600); try { saveGame(true); } catch (e) {} setTimeout(() => location.reload(), 1400); }
 // ---- every depot (forests, quarries, rail and air freight) gets an apron beside its yard: car park (4 places), truck park (2 places),
 // an unloading bay (yellow, hatched) and a loading bay (blue), used by the player and by the PNJ trucks. The side is the first one with nothing
 // built on it (road, railway, building, car park, water, resource, prop); the ground follows the terrain; the greenery inside is removed (clearKits).
@@ -5026,8 +5220,8 @@ function lotRoom(d, M) {
 }
 // replace the building behind a door by the reserved model of its type (same lot, facade on the same street)
 function swapBuilding(d, kind) {
-  const P = d.bld && d.bld.p; let M = desigModel(kind); if (!P || !M || P.r1 === undefined) return false;
-  if (modelBase(P.nm) === DESIG[kind] || (DESIG_ALT[kind] || []).includes(modelBase(P.nm))) return true;
+  const P = d.bld && d.bld.p, T = editTpl('ext', kind); let M = desigModel(kind); if (!P || !M || P.r1 === undefined) return false;
+  if (T) M = editTplModel(T, kind); else if (modelBase(P.nm) === DESIG[kind] || (DESIG_ALT[kind] || []).includes(modelBase(P.nm))) return true;
   let L = lotRoom(d, M); for (const b of (L.ok ? [] : DESIG_ALT[kind] || [])) { const M2 = proto[b + '_A'] ? b + '_A' : proto[b] ? b : null; if (!M2) continue; const L2 = lotRoom(d, M2); if (L2.ok) { M = M2; L = L2; break; } }
   if (!L.ok) return false; const { rt, f, w, dd } = L;
   for (let i = P.r0; i < P.r1; i++) { const r = PUTREC[i]; if (r.key) buckets.get(r.key).mats[r.idx] = ZM; PUTLOG[r.log] = ['__gone', 0, 0, 0, 0, 1]; }
@@ -5035,6 +5229,7 @@ function swapBuilding(d, kind) {
   for (let i = P.s0; i < P.s1; i++) smokers[i].set(0, -999, 0); // smoke of removed roof chimneys
   const x0 = (P.x0 + P.x1) / 2 - w / 2, z0 = P.side === 'N' ? P.z0 : P.z1 - dd;
   put._raw = true; putAt(M, x0, z0, SW, rt); roofProps(x0, z0, f, M, rt); put._raw = false;
+  if (T && T.parts) editTplParts(T, x0 + w / 2, z0 + dd / 2, d.out[1] < 0 ? Math.PI : 0);
   Object.assign(P, { nm: M, x0, z0, x1: x0 + w, z1: z0 + dd }); d.bld = { nm: M, h: proto[M].bb.max.y, p: P };
   return true;
 }
@@ -5050,6 +5245,7 @@ function doorClear() { let n = 0; const DS = doors.filter(d => !d.unit && d.out)
       for (const [px, pz] of pts) { for (const A of [propCols, extraCols]) for (let i = A.length - 1; i >= 0; i--) { const c = A[i]; if (c && px > c[0] - 0.05 && px < c[2] + 0.05 && pz > c[1] - 0.05 && pz < c[3] + 0.05) A.splice(i, 1, [0, 0, 0, 0]); } } n++; } }
   console.log('DOORCLEAR hidden=' + n); return n; }
 async function assignServices() {
+  await editPrepTemplates(); // building models made in the editor (this device and the shared file): their models downloaded first
   if (/bsize/.test(location.search)) { const out = []; for (const n of Object.keys(proto).filter(n => /^Building_\d+(_\d+)?_A$/.test(n)).sort()) { const f = footprint(n, 0); out.push(n + ':' + (f.maxx - f.minx).toFixed(0) + 'x' + (f.maxz - f.minz).toFixed(0) + 'h' + proto[n].bb.max.y.toFixed(0)); } for (let i = 0; i < out.length; i += 8) console.log('BSZ ' + out.slice(i, i + 8).join(' ')); }
   UIY = performance.now(); for (const d of doors) { await uiYield(); d.bld = doorBuilding(d); }
   const fit = (d, want) => { const h = d.bld.h; return want === 'low' ? (h < 14 ? 0 : h < 22 ? 1 : 3) : want === 'tall' ? (h >= 24 ? 0 : h >= 16 ? 1 : 3) : want === 'mid' ? (h >= 12 && h < 32 ? 0 : 2) : 0; };
@@ -5821,7 +6017,7 @@ async function loadFbxSet(set) {
 let curRoom = null;         // room being built
 function iput(name, x, z, rot = 0, y = 0, col = true, sc = 1) {
   if (!proto[name]) return null;
-  const o = makeObject(name); if (/^K_/.test(name)) sc *= 0.45;
+  const o = makeObject(name); if (/^K_/.test(name)) sc *= 0.45; o.userData.iput = { n: name, col: !!col };
   o.position.set(curRoom.ox + x, y, curRoom.oz + z); o.rotation.y = rot; o.scale.setScalar(sc);
   curRoom.group.add(o);
   if (col) {
@@ -6048,9 +6244,11 @@ async function buildInterior(door) {
   const k = interiors.length;
   curRoom = { door, group: new THREE.Group(), cols: [], npcs: [], ox: 6000 + (k % 12) * 40, oz: 600 + Math.floor(k / 12) * 40 }; curRoom.group.userData.keepIn = true; curRoom.group.userData.room = true;
   scene.add(curRoom.group);
+  const T = editIntTpl(door); if (T) await libEnsureAll(T.items.map(t => t[0]));
   const saved = seed; seed = 1000 + door.id * 7919;
   ({ service: () => buildService(door.service), appart: buildAppart, resto: buildRestoPlan, epicerie: () => buildEpicerie(extra), jouets: () => buildGym(extra), entrepot: buildEntrepot, hotelroom: buildHotelRoom, lobby: () => buildLobby(door) })[door.type]();
   seed = saved;
+  if (T) try { editIntApply(curRoom, T); } catch (e) { console.warn('interior model', e); }
   for (const c of curRoom.cols) addCol(...c, 0);
   const room = curRoom; curRoom = null;
   onRoomBuilt(room, door);
@@ -10865,7 +11063,7 @@ function start() {
           // picture: the forest apron with the pickup truck
           { const [cx, cz] = at(0, k.B0 + 6); setFreeCam(true); camera.position.set(cx + 10, 22, cz + 30); controls.target.set(cx, 0, cz); controls.update(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); }
           const js = JSON.stringify(o); for (let i = 0; i < js.length; i += 200) console.log('KITTEST' + i + ' ' + js.slice(i, i + 200)); })();
-      } else if (auto === 'editsetup') { game.on = true; game.started = true; window.ED = { EDIT, PUTLOG, PUTREC, buckets, propCols, LAZY, CHUNKS, proto, camera, controls, player, worldH, editOpen, editClose, editPick, editState, editKey, editSelect, editMoveTo, editRotate, editLift, editDelete, editDuplicate, editUndo, editAdd, editExportMods, editExportAll, editSurfaceY, editGround, editMouseMode, mb: () => controls.mouseButtons, scr: (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera), r = renderer.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; }, frame: () => frame(), render: () => { for (let i = 0; i < 20; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); } };
+      } else if (auto === 'editsetup') { game.on = true; game.started = true; window.ED = { EDIT, PUTLOG, PUTREC, buckets, propCols, LAZY, CHUNKS, proto, camera, controls, player, worldH, editOpen, editClose, editPick, editState, editKey, editSelect, editMoveTo, editRotate, editLift, editDelete, editDuplicate, editUndo, editAdd, editExportMods, editExportAll, editSurfaceY, editGround, editMouseMode, editHits, editPileStep, editAround, libEnsure, libIndex, LIB, editTpl, editInfo, doors, enterDoor, getInside: () => inside, intKey, editIntSave, editWsOpen, editWsSave, editWsClose, editWsBase, editVariants, desigModel, WS, SW: () => SW, interiors, mb: () => controls.mouseButtons, scr: (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera), r = renderer.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; }, frame: () => frame(), render: () => { for (let i = 0; i < 20; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); } };
       } else if (auto === 'machshot') { game.on = true; window.PENDING = (async () => { let co = myCompany(); if (!co) { ECO.createCompany(ecoState().companies, playerId(), 'Scierie Test', Q.get('f') || 'scierie'); co = myCompany(); } co.cash = 50000; co.machine = 1;
           if (Q.get('g')) { if (!VCAT.length) await loadVCat(); const car = await buyVeh(null, VCAT[0], { x: player.pos.x + 4, z: player.pos.z }); carInit(car); car.mot = 'origine'; M.money = 9999; garageMenu(car); const ml = document.querySelector('#menu .ml'); if (ml) ml.scrollTop = 260; }
           else { openFactory(); FAC.tab = 'machines'; facRender && facRender(); } })();
