@@ -144,14 +144,14 @@ export function usersOf(id) {
 
 // ---- entreprises des joueurs : une seule par joueur (GDD §1)
 export function newCompany(ownerId, name, factory) {
-  if (!FACTORIES[factory]) throw new Error('Type d’usine inconnu');
+  if (!FACTORIES[factory] && factory !== 'livraison') throw new Error('Type d’usine inconnu'); // 'livraison': delivery company (no factory, no products)
   return { id: 'co_' + ownerId, owner: ownerId, name, factory, rep: REP_START, cash: 0, stockRaw: {}, stockProd: {}, production: null, created: Date.now() };
 }
 export function createCompany(registry, ownerId, name, factory) {
   if (registry[ownerId]) throw new Error('Une seule entreprise par joueur');
   return registry[ownerId] = newCompany(ownerId, name, factory);
 }
-export const companyProducts = (co) => FACTORIES[co.factory].products.map(([id]) => id);
+export const companyProducts = (co) => FACTORIES[co.factory] ? FACTORIES[co.factory].products.map(([id]) => id) : [];
 // stocks séparés : matières (tout ce qui entre dans une recette) / produits finis (ce que l'usine fabrique)
 function stockOf(co, id) { return companyProducts(co).includes(id) ? co.stockProd : co.stockRaw; }
 export function addStock(co, id, q) { const s = stockOf(co, id); s[id] = (s[id] || 0) + q; if (s[id] <= 0) delete s[id]; }
@@ -296,7 +296,7 @@ export const FACTORY_PRICE = { agro: 1500, scierie: 1500, construction: 3000, ch
 // Phase 4 — commerce, ventes et commandes (GDD §17.3, §17.8.1, §17.11, §15.3 réputation)
 // =====================================================================
 // Achats : matières premières au marché (stock numérique), produits des grandes entreprises PNJ
-export const BUY_MARKUP = 1.25, PNJ_MARKUP = 1.25; // même majoration que les matières : un produit d'une autre usine acheté au PNJ laisse une marge positive à toutes les recettes
+export const BUY_MARKUP = 1.10, PNJ_MARKUP = 1.10; // majoration d'achat (marché et prix fort), déc. 2026 : à 1,25 la marge réelle n'était que de 6 % et la vente aux PNJ (×0,85) ou par contrat (×0,9) faisait perdre de l'argent ; à 1,10, transport compris, toutes les destinations restent rentables au prix du marché
 const PNJ_FOR = { scierie: 'meubles_pnj', mobilier: 'meubles_pnj', construction: 'meubles_pnj', chimie: 'raffinerie', agro: 'raffinerie', metal: 'assemblage_auto', electronique: 'assemblage_auto', automobile: 'assemblage_auto' };
 export function buyOffers() {
   const r = Object.entries(RAW).map(([id, x]) => ({ id, n: x.n, p: Math.round(x.p * BUY_MARKUP * 100) / 100, from: 'Marché des matières premières' }));
@@ -310,6 +310,19 @@ export function buy(co, offer, n, pnjState) {
   if (offer.pnj && !offer.unlimited) { const s = pnjState[offer.pnj]; if ((s.stock[offer.id] || 0) < n) return { ok: false, why: 'Stock insuffisant chez ' + offer.from }; s.stock[offer.id] -= n; }
   co.cash -= cost; co.stockRaw[offer.id] = (co.stockRaw[offer.id] || 0) + n; co.spent = (co.spent || 0) + cost; return { ok: true, cost };
 }
+// ---- coût de revient (déc. 2026) : matières au fournisseur le moins cher + transport (~2 %) ; une pièce que l'usine sait fabriquer
+// coûte le moins cher entre l'acheter et la fabriquer elle-même (ses propres matières, et le temps machine en plus)
+export const TRANSPORT_K = 0.02;
+let CHEAP = null;
+export const buyCost = (id) => { if (!CHEAP) { CHEAP = {}; for (const o of buyOffers()) if (CHEAP[o.id] == null || o.p < CHEAP[o.id]) CHEAP[o.id] = o.p; } const p = CHEAP[id] ?? basePrice(id) ?? 0; return Math.round(p * (1 + TRANSPORT_K) * 100) / 100; };
+export function costPlan(co, pid, selfMake = true, depth = 0) { // { cost: matières + transport pour 1 unité, min: minutes de machine pour 1 unité (pièces faites sur place comprises) }
+  const own = companyProducts(co), P = PRODUCTS[pid]; if (!P) return { cost: 0, min: 1 }; let cost = 0, min = P.minutes;
+  for (const [m, q] of Object.entries(P.recipe)) { const b = buyCost(m);
+    if (selfMake && own.includes(m) && depth < 4) { const s = costPlan(co, m, true, depth + 1); if (s.cost < b) { cost += q * s.cost; min += q * s.min; continue; } }
+    cost += q * b; }
+  return { cost: Math.round(cost * 100) / 100, min };
+}
+export const makeBetter = (co, id) => companyProducts(co).includes(id) && costPlan(co, id).cost < buyCost(id); // fabriquer la pièce revient moins cher que l'acheter
 // Ventes : destinations prévues par le GDD, prix selon la destination ; les magasins ont une demande limitée par jour
 export const DEST = {
   magasins: { n: 'Magasins de la ville', k: 1.0, daily: 1 },
@@ -318,6 +331,8 @@ export const DEST = {
 };
 export const shopDemand = (id, dest = 'magasins') => Math.max(2, Math.round(3000 / (itemPrice(id) || 1))) * ((DEST[dest] && DEST[dest].daily) || 1); // chaque acheteur a sa demande par jour (les usines 2x, les grandes entreprises 3x les magasins)
 export const demandLeft = (co, id, dest, day) => { const q = co.sold && co.sold.day === day ? ((co.sold[dest] || (dest === 'magasins' ? co.sold.q : {}))[id] || 0) : 0; return Math.max(0, shopDemand(id, dest) - q); };
+export const destPrice = (co, id, dest) => Math.round(salePrice(co, id) * DEST[dest].k * 100) / 100;
+export function marginOf(co, id, dest, selfMake = true) { const cost = costPlan(co, id, selfMake).cost, price = destPrice(co, id, dest); return { cost, price, gain: Math.round((price - cost) * 100) / 100, pct: cost ? (price - cost) / cost * 100 : 100 }; }
 export function sell(co, id, n, dest, day) {
   if ((co.stockProd[id] || 0) < n) return { ok: false, why: 'Stock insuffisant' };
   const D = DEST[dest]; if (!D) return { ok: false, why: 'Destination inconnue' };
