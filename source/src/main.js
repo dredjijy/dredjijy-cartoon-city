@@ -1443,12 +1443,14 @@ function vnoise(x, z) { const i = Math.floor(x), j = Math.floor(z), fx = x - i, 
 const fbm = (x, z) => vnoise(x, z) * 0.6 + vnoise(x * 2.1 + 17, z * 2.1 - 9) * 0.28 + vnoise(x * 4.3 - 5, z * 4.3 + 31) * 0.12;
 const smooth = (e0, e1, v) => { const k = Math.max(0, Math.min(1, (v - e0) / (e1 - e0))); return k * k * (3 - 2 * k); };
 const desertW = (x, z) => smooth(WORLD.desertX + 80 + fbm(z / 320, 3.7) * 150, WORLD.desertX - 90 + fbm(z / 320, 3.7) * 150, x - fbm(x / 70, z / 70) * 35); // 1 = desert, soft irregular border
+const CAP_K = 0.3, RELIEF_K = 0.6, capH = (x, z) => { const T = TERRAIN; if (!T.CAP) return 1e9; const gx = (x - T.o) / T.cell, gz = (z - T.o) / T.cell, i = Math.max(0, Math.min(T.n - 2, Math.floor(gx))), j = Math.max(0, Math.min(T.n - 2, Math.floor(gz))), fx = Math.max(0, Math.min(1, gx - i)), fz = Math.max(0, Math.min(1, gz - j)), F = T.CAP, n = T.n;
+  return (F[j * n + i] * (1 - fx) + F[j * n + i + 1] * fx) * (1 - fz) + (F[(j + 1) * n + i] * (1 - fx) + F[(j + 1) * n + i + 1] * fx) * fz; };
 const flatF = (x, z) => { const T = TERRAIN; if (!T.F) return 0; const gx = (x - T.o) / T.cell, gz = (z - T.o) / T.cell, i = Math.max(0, Math.min(T.n - 2, Math.floor(gx))), j = Math.max(0, Math.min(T.n - 2, Math.floor(gz))), fx = Math.max(0, Math.min(1, gx - i)), fz = Math.max(0, Math.min(1, gz - j)), F = T.F, n = T.n;
   return (F[j * n + i] * (1 - fx) + F[j * n + i + 1] * fx) * (1 - fz) + (F[(j + 1) * n + i] * (1 - fx) + F[(j + 1) * n + i + 1] * fx) * fz; };
 // biomes: desert (west), coast (south band), plains around the cities, forested hills everywhere else
 const coastW = (x, z) => smooth(WORLD.beachZ - 900 + fbm(x / 400, 9) * 200, WORLD.beachZ - 450, z);
 const plainW = (x, z) => { let m = smooth(HALF + 950, HALF + 500, Math.max(Math.abs(x), Math.abs(z))); for (const [cx, cz] of Object.values(WORLD.cities)) m = Math.max(m, smooth(1000, 520, Math.hypot(x - cx, z - cz) + fbm(x / 300, z / 300) * 150)); return m; };
-const terrace = (b, step, sharp) => { const q = b / step, i = Math.floor(q); return (i + smooth(1 - sharp, 1, q - i)) * step; };
+const terrace = (b, step, sharp) => b; // no more terraces (Dec 2026, « enlève toutes les falaises »): the relief is made of gentle slopes only — was (i + smooth(1 - sharp, 1, q - i)) * step
 function biomeW(x, z) { const d = desertW(x, z), c = coastW(x, z) * (1 - d), p = plainW(x, z) * (1 - d) * (1 - c * 0.5); return { d, c, p, f: Math.max(0, 1 - d - c - p) }; }
 function quarryRim(x, z) { let h = 0; for (const q of WORLD.quarries) { const [a, b, c, d] = q.rect, e = Math.hypot(Math.max(a - x, 0, x - c), Math.max(b - z, 0, z - d)); if (e > 260) continue;
   h = Math.max(h, terrace(smooth(8, 70, e) * (1 - smooth(170, 260, e)) * (22 + vnoise(x / 40, z / 40) * 6), 6, 0.06)); } return h; }
@@ -1461,21 +1463,21 @@ function reliefH0(x, z, B) {
   const cliffs = terrace(Math.max(0, fbm(x / 300 + 11, z / 300) + 0.45) * 30, 6, 0.15) * smooth(WORLD.beachZ - 20, WORLD.beachZ - 160, z); // coastal cliffs dropping to the beach
   return plain * B.p + forest * B.f + (dunes + mesa) * B.d + cliffs * B.c; }
 const treeD = (x, z) => fbm(x / 230 + 5, z / 230 - 3) + fbm(x / 70 - 2, z / 70 + 9) * 0.25 - (fbm(x / 55 + 70, z / 55) > 0.5 ? 0.6 : 0); // woods density (with clearings)
-function worldH(x, z) { if (x > 5200) return 0; /* interiors are built out there, on a flat floor */ const m = mountainH(x, z); if (m > 0) return m; const L = levelAt(x, z); const h0 = L >= 0 ? L * HILL.H : (() => { const f = flatF(x, z); return f > 0.001 ? f * reliefH(x, z) : 0; })(); return h0 < RT ? Math.max(h0, embH(x, z)) : h0; }
+function worldH(x, z) { if (x > 5200) return 0; /* interiors are built out there, on a flat floor */ const m = mountainH(x, z); if (m > 0) return m; const L = levelAt(x, z); const h0 = L >= 0 ? L * HILL.H : (() => { const f = flatF(x, z); return f > 0.001 ? Math.min(f * reliefH(x, z), capH(x, z)) : 0; })(); return h0 < RT ? Math.max(h0, embH(x, z)) : h0; }
 // road embankment: the ground rises to just under the road surface along every road outside the towns and around the town edges (no road standing on the grass), then eases back over ~10 m
 const EMB = { g: null, n: 0 }; let EMB_ON = false;
 function embH(x, z) { const d = embD(x, z); const top = RT - 0.06; if (d <= 1.5) return top; if (d >= 11) return 0; const t = (d - 1.5) / 9.5; return top * (1 - t * t * (3 - 2 * t)); }
 function embD(x, z) { if (!EMB_ON) return 1e9; 
-  if (!EMB.g || EMB.n !== WORLD_ROADS.length) { EMB.n = WORLD_ROADS.length; EMB.g = new Map(); const C = 64; for (const r of WORLD_ROADS) { if (r.rail || r.icx) continue; const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let i = 0; i + 1 < P2.length; i++) { const sg = [P2[i][0], P2[i][1], P2[i + 1][0], P2[i + 1][1], r.w / 2]; const R2 = r.w / 2 + 12;
+  if (!EMB.g || EMB.n !== WORLD_ROADS.length) { EMB.n = WORLD_ROADS.length; EMB.g = new Map(); const C = 64; for (const r of WORLD_ROADS) { if (r.rail || r.icx) continue; const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let i = 0; i + 1 < P2.length; i++) { const sg = [P2[i][0], P2[i][1], P2[i + 1][0], P2[i + 1][1], r.w / 2, !r.closed && i === 0, !r.closed && i === P2.length - 2]; const R2 = r.w / 2 + 12; // [5] / [6]: free road end (no bank spilling past it into a yard)
       for (let gx = Math.floor((Math.min(sg[0], sg[2]) - R2) / C); gx <= Math.floor((Math.max(sg[0], sg[2]) + R2) / C); gx++) for (let gz = Math.floor((Math.min(sg[1], sg[3]) - R2) / C); gz <= Math.floor((Math.max(sg[1], sg[3]) + R2) / C); gz++) { const k = gx * 100003 + gz; let l = EMB.g.get(k); if (!l) EMB.g.set(k, l = []); l.push(sg); } } } }
   let d = 1e9; const top = RT - 0.06;
   const boxes = EMB.b || (EMB.b = Object.values(WORLD.cities).map(([cx, cz]) => [cx, cz, WORLD.townN * P / 2 + 6]).concat([[0, 0, HALF + 6]], (WORLD.aires || []).map(A => [A.x, A.z, 80]))); for (const [bx, bz, bh] of boxes) { const dd = Math.max(Math.abs(x - bx), Math.abs(z - bz)) - bh; if (dd < d) d = dd + 4; }
-  const l = EMB.g.get(Math.floor(x / 64) * 100003 + Math.floor(z / 64)); if (l) for (const sg of l) { const dd = distSeg(x, z, sg) - sg[4]; if (dd < d) d = dd; }
+  const l = EMB.g.get(Math.floor(x / 64) * 100003 + Math.floor(z / 64)); if (l) for (const sg of l) { if (sg[5] || sg[6]) { const vx = sg[2] - sg[0], vz = sg[3] - sg[1], t = ((x - sg[0]) * vx + (z - sg[1]) * vz) / (vx * vx + vz * vz || 1); if ((t < 0 && sg[5]) || (t > 1 && sg[6])) continue; } const dd = distSeg(x, z, sg) - sg[4]; if (dd < d) d = dd; }
   return d; }
 // plateaus: the ground is split in 10 m cells, each at a whole level (6.67 m steps); the edges are dressed with the Hill_Top / Hill_Cliff modules (KayKit Forest Nature, scaled x3.33)
 const HILL = { S: 10 / 3, C: 10, H: 20 / 3, LV: null, n: 0 };
 function levelAt(x, z) { const L = HILL.LV; if (!L) return -1; const T = TERRAIN, i = Math.floor((x - T.o) / HILL.C), j = Math.floor((z - T.o) / HILL.C); if (i < 0 || j < 0 || i >= HILL.n || j >= HILL.n) return -1; return L[j * HILL.n + i]; }
-function buildLevels() {
+function buildLevels() { HILL.LV = null; HILL.n = 0; return; // no plateaus, so no cliff walls (Hill_Top / Hill_Cliff modules) any more: the ground follows the gentle relief (Dec 2026)
   const T = TERRAIN, C = HILL.C, n = HILL.n = Math.ceil(T.size / C), A = new Int8Array(n * n), CAP = new Int8Array(n * n).fill(12);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = T.o + (i + 0.5) * C, z = T.o + (j + 0.5) * C;
     if (x > 5200 || mountainH(x, z) > 0 || z > WORLD.beachZ - 40) { A[j * n + i] = z > WORLD.beachZ - 40 && mountainH(x, z) <= 0 ? 0 : -1; continue; }
@@ -1494,6 +1496,16 @@ function buildFlatGrid(feats) { // feats: segments [ax,az,bx,bz,halfwidth] and b
   for (const [x0, z0, x1, z1] of feats.box) { const [i0, i1] = span(x0, x1), [j0, j1] = span(z0, z1);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = T.o + i * c, z = T.o + j * c, d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)); if (d < D[j * n + i]) D[j * n + i] = d; } }
   T.F = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const z = T.o + Math.floor(k / n) * c; T.F[k] = z > WORLD.beachZ - 15 ? 0 : smooth(10, 60, D[k]); }
+  T.CAP = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const z = T.o + Math.floor(k / n) * c; T.CAP[k] = Math.min(D[k] < 1e8 ? CAP_K * Math.max(0, D[k] - 30) : 1e9, CAP_K * Math.max(0, WORLD.beachZ - 15 - z)); }
+  const chamfer = (C, K) => { const a = K * c, b = K * c * Math.SQRT2;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; let v = C[k]; if (i > 0) v = Math.min(v, C[k - 1] + a); if (j > 0) { v = Math.min(v, C[k - n] + a); if (i > 0) v = Math.min(v, C[k - n - 1] + b); if (i < n - 1) v = Math.min(v, C[k - n + 1] + b); } C[k] = v; }
+    for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) { const k = j * n + i; let v = C[k]; if (i < n - 1) v = Math.min(v, C[k + 1] + a); if (j < n - 1) { v = Math.min(v, C[k + n] + a); if (i < n - 1) v = Math.min(v, C[k + n + 1] + b); if (i > 0) v = Math.min(v, C[k + n - 1] + b); } C[k] = v; } };
+  { const t0 = performance.now(); chamfer(T.CAP, CAP_K); // distances are only known up to 160 m from a feature: the chamfer passes carry the limit everywhere (the cone of slope CAP_K over the flat areas, no jump at 160 m)
+    const E = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const x = T.o + (k % n) * c, z = T.o + Math.floor(k / n) * c; E[k] = x > 5200 || T.CAP[k] < 0.01 ? T.CAP[k] : reliefH(x, z); } chamfer(E, RELIEF_K); // the relief itself never steeper than RELIEF_K: the tops of the steep hillsides are lowered
+    for (let k = 0; k < n * n; k++) if (E[k] < T.CAP[k]) T.CAP[k] = E[k]; console.log('CAPGRID ms=' + Math.round(performance.now() - t0)); }
+  if (0) { const C = T.CAP, a = CAP_K * c, b = CAP_K * c * Math.SQRT2;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; let v = C[k]; if (i > 0) v = Math.min(v, C[k - 1] + a); if (j > 0) { v = Math.min(v, C[k - n] + a); if (i > 0) v = Math.min(v, C[k - n - 1] + b); if (i < n - 1) v = Math.min(v, C[k - n + 1] + b); } C[k] = v; }
+    for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) { const k = j * n + i; let v = C[k]; if (i < n - 1) v = Math.min(v, C[k + 1] + a); if (j < n - 1) { v = Math.min(v, C[k + n] + a); if (i < n - 1) v = Math.min(v, C[k + n + 1] + b); if (i > 0) v = Math.min(v, C[k + n - 1] + b); } C[k] = v; } } // gentle slopes only (Dec 2026): the ground stays flat ~30 m around the roads and zones (as with the former plateaus: yards, aprons, verges), then may rise at most CAP_K m per m, so no steep bank anywhere
   T.ready = true; buildLevels();
 }
 // ---- terrain tiles (400 m): low-poly flat shading, coarse mesh everywhere, a fine mesh only near the camera
@@ -1556,11 +1568,11 @@ const TILE_Y = RT - 0.06, GRAVEL_Y = RT - 0.27, MR_Y = TILE_Y - 0.05 * 2 / 3, RA
 function tileRun(pts, closed, name, off = 0) { // lays tiles along a polyline (offset sideways by `off`), returns nothing
   const P = closed ? pts.concat([pts[0]]) : pts; put._raw = 1; const NV = closed ? P.length - 1 : P.length, vi = (j) => ((j % NV) + NV) % NV;
   const turn = (j) => { if (!closed && (j <= 0 || j >= P.length - 1)) return 0; const a = P[(j - 1 + P.length) % P.length], b = P[j], c = P[(j + 1) % P.length]; const a1 = Math.atan2(b[0] - a[0], b[1] - a[1]), a2 = Math.atan2(c[0] - b[0], c[1] - b[1]); let d = Math.abs(a2 - a1); if (d > Math.PI) d = 2 * Math.PI - d; return d; };
-  const MR = name === 'Road_A_2' && !off && !!proto.MR_ROAD, CK = MR ? 'MR_CORNER' : 'Road_A_9', CB = MR ? ['N', 'E'] : ['W', 'S'], RY = MR ? MR_Y : TILE_Y;
+  const CITY = name === 'Road_A_2' || name === 'HW_GRAVEL', MR = false, CK = 'Road_A_9', CB = ['W', 'S'], RY = RA_Y; // Dec 2026 « 1 seul asset route, celui de la ville »: country roads and forest tracks are laid with the city road tile (Road_A_1) and its square corner (Road_A_9); no Modular Roads / gravel pieces any more
   // bends: a right angle of an axis-aligned road gets the pack's square corner (runs stop 4 m before it); a 45° bend gets the pack's 45° curve (runs stop at its tangent points); any other angle: the tile touching it is lengthened to close the wedge
   const card = (dx, dz) => { const l = Math.hypot(dx, dz); if (Math.abs(dx) / l > 0.98) return [Math.sign(dx), 0]; if (Math.abs(dz) / l > 0.98) return [0, Math.sign(dz)]; return null; };
   const cut = new Map(), T45 = 33.94 * Math.tan(Math.PI / 8) * 2 / 3; // Road1_Curve2: centre-line radius 33.94 u, 45°
-  if (name === 'Road_A_2' && !off) for (let j = 0; j < P.length; j++) { if (!closed && (j === 0 || j === P.length - 1)) continue; const a = P[(j - 1 + P.length) % P.length], b = P[j], c = P[(j + 1) % P.length], th = turn(j);
+  if (CITY && !off) for (let j = 0; j < P.length; j++) { if (!closed && (j === 0 || j === P.length - 1)) continue; const a = P[(j - 1 + P.length) % P.length], b = P[j], c = P[(j + 1) % P.length], th = turn(j);
     if (Math.abs(th - Math.PI / 2) <= 0.05 && proto[CK]) { const d1 = card(a[0] - b[0], a[1] - b[1]), d2 = card(c[0] - b[0], c[1] - b[1]); if (!d1 || !d2) continue;
       const want = [d1.join(), d2.join()]; for (let k = 0; k < 4; k++) { const got = CB.map(d => rotDir(DIRS[d], k).join()); if (got.every(g => want.includes(g))) { put(CK, b[0], RY, b[1], k * Math.PI / 2); cut.set(vi(j), 4); break; } } }
     else if (MR && Math.abs(th - Math.PI / 4) <= 0.04 && proto.MR_C45) { const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]); if (l1 < T45 + 2 || l2 < T45 + 2) continue;
@@ -1568,7 +1580,7 @@ function tileRun(pts, closed, name, off = 0) { // lays tiles along a polyline (o
       if (cr < 0) put('MR_C45', b[0] + (4 - T45) * d1[0], RY, b[1] + (4 - T45) * d1[1], Math.atan2(d1[0], d1[1])); // the piece turns that way when run from its entry
       else put('MR_C45', b[0] + (T45 - 4) * d2[0], RY, b[1] + (T45 - 4) * d2[1], Math.atan2(-d2[0], -d2[1])); // run backwards
       cut.set(vi(j), T45); } }
-  const nm2 = MR ? 'MR_ROAD' : name === 'Road_A_2' && proto.HW_COUNTRY ? 'HW_COUNTRY' : name, gy = name === 'HW_GRAVEL' ? GRAVEL_Y : RY;
+  const nm2 = CITY ? 'Road_A_1' : name, gy = /^Road_A_/.test(nm2) ? RA_Y : RY; // RA_Y: asphalt of the city tile at the driving height RT
   for (let i = 0; i + 1 < P.length; i++) { let [ax, az] = P[i], [bx, bz] = P[i + 1]; const L0 = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L0, uz = (bz - az) / L0, rot = Math.atan2(ux, uz);
     const c0 = cut.get(vi(i)) || 0, c1 = cut.get(vi(i + 1)) || 0; ax += ux * c0; az += uz * c0; bx -= ux * c1; bz -= uz * c1; const L = L0 - c0 - c1; if (L < 0.5) continue;
     const thA = c0 ? 0 : turn(i), thB = c1 ? 0 : turn(i + 1), n = Math.max(1, Math.round(L / 7.9)), st = L / n;
@@ -1590,8 +1602,10 @@ function gridNodeNear(x, z, tol) { const boxes = [[0, 0, HALF, N]].concat(Object
   for (const [cx, cz, h, n] of boxes) { if (Math.abs(x - cx) > h + tol + 1 || Math.abs(z - cz) > h + tol + 1) continue; const gx = cx - h + Math.round((x - cx + h) / P) * P, gz = cz - h + Math.round((z - cz + h) / P) * P;
     if (Math.abs(gx - cx) > h + 0.1 || Math.abs(gz - cz) > h + 0.1) continue; const onEdge = Math.abs(Math.abs(gx - cx) - h) < 0.1 || Math.abs(Math.abs(gz - cz) - h) < 0.1; if (onEdge && Math.hypot(gx - x, gz - z) < tol) return [gx, gz]; } return null; }
 // orientation of a 4-way / T / corner pack piece from the world directions of its arms (snapped to the piece's square)
+const JSKEW = { n: 0 };
 function junctionPiece(x, z, angs, y = TILE_Y, fam) { // angs: world angles (atan2(dx, dz)) of the arms; fam 'MR': Modular Roads pieces (country roads)
-  if (arguments.length < 4 && proto.HW_BLANK) { const r0 = put._raw; put._raw = 1; put('HW_BLANK', x, y, z, angs[0] || 0); put._raw = r0; return; } // country-road junction: plain asphalt square of the Highway pack (town grid nodes keep their pieces)
+  if (arguments.length < 4) { const th0 = angs[0] || 0, Q4 = Math.PI / 2, snap = angs.map(a => th0 + Math.round((a - th0) / Q4) * Q4), n0 = PUTLOG.length; junctionPiece(x, z, snap, TILE_Y); // skewed meeting of roads: the city piece of the nearest square layout (arms snapped to 90°)
+    if (PUTLOG.length === n0) { const r0 = put._raw; put._raw = 1; const q = new Set(snap.map(a => ((Math.round((a - th0) / Q4) % 4) + 4) % 4)); put(q.size === 2 && q.has(0) && q.has(2) ? 'Road_A_1' : 'Road_A_7', x, TILE_Y, z, th0); put._raw = r0; } JSKEW.n++; return; }
   const th = angs[0], loc = new Set(angs.map(a => { let d = Math.round((a - th) / (Math.PI / 2)); return ((d % 4) + 4) % 4; })), cnt = loc.size; if (cnt < 2) return;
   // local arm k (0..3) points along th + k·90°; DIRS-style vectors of the pieces in the frame rotated by th
   const dirOf = (k) => [Math.round(Math.sin(th + k * Math.PI / 2)), Math.round(Math.cos(th + k * Math.PI / 2))];
@@ -1705,7 +1719,7 @@ async function flushRoads() { UIY = performance.now();
     if (!cuts.length) { tileRun(r.pts, r.closed, r.tile || 'Road_A_2'); continue; }
     const keep = []; if (r.closed) { for (let i = 0; i < cuts.length; i++) { const a = cuts[i] + 4, b = (i + 1 < cuts.length ? cuts[i + 1] : cuts[0] + L) - 4; if (b > a + 1) keep.push([a, b]); } const P3 = P2.concat(P2.slice(1)); for (const [a, b] of keep) tileRun(polySlice(P3, a, b), false, r.tile || 'Road_A_2'); }
     else { let a = 0; for (const c of cuts) { if (c - 4 > a + 1) keep.push([a, c - 4]); a = c + 4; } if (L > a + 1) keep.push([a, L]); for (const [a2, b] of keep) tileRun(polySlice(P2, a2, b), false, r.tile || 'Road_A_2'); } }
-  for (const j of J) if (!j.skip) { const th = j.angs[0], ortho = j.angs.every(a => { const d = (a - th) / (Math.PI / 2); return Math.abs(d - Math.round(d)) < 0.12; }); const n0 = PUTLOG.length; if (ortho) junctionPiece(j.x, j.z, j.angs, proto.MR_T ? MR_Y : TILE_Y, 'MR'); if (PUTLOG.length === n0) junctionPiece(j.x, j.z, j.angs); } // pack junction pieces (T, crossing, corner) whenever the arms are square; a plain pack square for a skewed meeting
+  for (const j of J) if (!j.skip) { const th = j.angs[0], ortho = j.angs.every(a => { const d = (a - th) / (Math.PI / 2); return Math.abs(d - Math.round(d)) < 0.12; }); const n0 = PUTLOG.length; if (ortho) junctionPiece(j.x, j.z, j.angs, TILE_Y); if (PUTLOG.length === n0) junctionPiece(j.x, j.z, j.angs); } // pack junction pieces (T, crossing, corner) whenever the arms are square; a plain pack square for a skewed meeting
   // 5. motorways: tapers at both ends (4 lanes → the 2-lane road), T pieces at the exits, straight tiles in between
   for (const h of HWS) { for (const ic of h.ics || []) { await uiYield(); buildInterchange(ic); } await uiYield(); layHighway(h); }
   // 6. town / city edge nodes where a road or a motorway taper arrives: the node piece (corner / T) is replaced by the piece with one more arm
@@ -1716,37 +1730,56 @@ async function flushRoads() { UIY = performance.now();
       const r = recs.get(k); if (r) { buckets.get(r.key).mats[r.idx] = ZM; PUTLOG[r.log] = ['__gone', 0, 0, 0, 0, 1]; } junctionPiece(gx, gz, arms, 0); } }
   window.RJ = { junctions: J.length, grid: GRIDJ.size, interchanges: ICS.length }; console.log('ROADJ ' + JSON.stringify(window.RJ)); for (const j of J) console.log('RJ ' + Math.round(j.x) + ',' + Math.round(j.z) + ' arms=' + j.angs.length + ' cuts=' + j.cuts.length);
 }
-// motorway lane geometry of the pack tile Road_A_2L_1_1 (18 m wide, 2 lanes each way): median strip |x|<2.2, lane line at 5.1, edge at 8.0
-const HW = { med: 2.2, sep: 5.1, edge: 8.0, rail: 9.35, lanes: [3.65, 6.55], arm: 17, half: 12 }; // 2x2-lane road of the city pack (Road_A_2L_1_1, 18 m wide): median |x|<2.2, lane line 5.1, edge 8.0, rail just outside the kerb; junction pieces 24 m long, side arm ending 17 m from the axis
-let TOLL_AT = []; // [x, z] of the toll plazas, known before the motorways are laid (their approach uses the solid-line tile)
-function highway(pts, gaps = []) { const r = { pts, closed: false, w: 18, hw: true, junctions: [] }; WORLD_ROADS.push(r); HDEFER.push({ pts, gaps, road: r }); }
-function layHighway(h) { // 2x2-lane road built only with the city pack: Road_A_2L_1_1 straights, Road_A_2L_1_3 tapers at both ends, Road_A_2L_1_4 (T) / Road_A_2L_1_5 (both sides) at the junctions,
-  // RoadMid_1_A median, RoadBarier_2_A_1 rails along the edges, traffic lights (Lights_1_A) at every junction: long straight runs, few junctions, like the city crossings
-  const P = h.pts, [ax, az] = P[0], [bx, bz] = P[P.length - 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, rot = Math.atan2(ux, uz), vx = -uz, vz = ux; put._raw = 1;
+// 2x2 road made of two city streets side by side (Dec 2026 « 1 seul asset route, celui de la ville, même pour les autoroutes »): one Road_A_1 (8 m, 2 lanes) per direction,
+// axes at ±cw, a 3 m planted median (RoadMid_1_A) between them, guard rails outside the kerbs; lanes at 3.5 / 7.5 m from the axis; junction pieces (Road_A_7 / Road_A_5) 8 m long
+const HW = { med: 1.5, sep: 5.5, edge: 9.5, rail: 10.2, lanes: [3.5, 7.5], arm: 17, half: 4, cw: 5.5 };
+let TOLL_AT = []; // [x, z] of the toll plazas, known before the motorways are laid
+function highway(pts, gaps = []) { const r = { pts, closed: false, w: 20, hw: true, junctions: [] }; WORLD_ROADS.push(r); HDEFER.push({ pts, gaps, road: r }); }
+function taperProtos(T0) { // derived pieces made from the city pack models themselves (same geometry, materials and texture), bent along their length: no new model
+  if (proto.Road_A_1_TL || !proto.Road_A_1) return; const bend = (src, n, len, fx) => { const parts = []; for (const p of src.parts) { const gs = []; for (let k = 0; k < n; k++) { const g = p.geo.clone(); g.applyMatrix4(p.mtx); g.translate(0, 0, -len / 2 + (k + 0.5) * len / n); gs.push(g); }
+      const g = mergeGeometries(gs, false); if (!g) return null; const P = g.attributes.position; for (let i = 0; i < P.count; i++) { const f = Math.max(0, Math.min(1, (P.getZ(i) + len / 2) / len)); P.setX(i, fx(P.getX(i), f)); } P.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere(); parts.push({ geo: g, mat: p.mat, mtx: new THREE.Matrix4() }); }
+    const bb = new THREE.Box3(); for (const q of parts) bb.union(q.geo.boundingBox); return { parts, bb }; };
+  const half = (proto.Road_A_1.bb.max.x - proto.Road_A_1.bb.min.x) / 2; // 4 m: the carriageway goes from 4 m wide (local x = ±2 around +-2) at the narrow end (z = -T0/2) to 8 m wide around +-5.5 at the wide end
+  for (const [nm, sg] of [['Road_A_1_TL', 1], ['Road_A_1_TR', -1]]) { const P0 = bend(proto.Road_A_1, Math.round(T0 / 8), T0, (x, f) => x * (2 + 2 * f) / half + sg * (2 + 3.5 * f)); if (P0) proto[nm] = P0; }
+  if (proto.RoadMid_1_A) { const P1 = bend(proto.RoadMid_1_A, Math.round(T0 / 4), T0, (x, f) => x * f); if (P1) proto.RoadMid_1_A_N = P1; }
+  console.log('TAPER protos ' + ['Road_A_1_TL', 'Road_A_1_TR', 'RoadMid_1_A_N'].map(n => n + ':' + (proto[n] ? proto[n].parts.reduce((a, q) => a + q.geo.attributes.position.count, 0) : 'none')).join(' ') + ' srcVerts=' + proto.Road_A_1.parts.reduce((a, q) => a + q.geo.attributes.position.count, 0));
+}
+function layHighway(h) { // city road tiles only: Road_A_1 carriageways (narrowing and joining at both ends into the town avenue), Road_A_7 / Road_A_5 at the junctions,
+  // RoadMid_1_A median, RoadBarier_2_A_1 rails along the edges, traffic lights (Lights_1_A) at every junction
+  const P = h.pts, [ax, az] = P[0], [bx, bz] = P[P.length - 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, rot = Math.atan2(ux, uz), vx = -uz, vz = ux, rotV = Math.atan2(vx, vz); put._raw = 1;
   const at = (s2, w) => [ax + ux * s2 + vx * w, az + uz * s2 + vz * w];
-  const T0 = 32, s0 = T0 - 2, s1 = L - T0; // tapers: narrow end (local -z) on the junction with the town avenue, wide end on the 2x2 road
-  put('Road_A_2L_1_3', ax + ux * (s0 - 16), TILE_Y, az + uz * (s0 - 16), rot); put('Road_A_2L_1_3', ax + ux * (L - 16), TILE_Y, az + uz * (L - 16), rot + Math.PI);
+  const tile = (s2, w, r, sx, sz, dy = 0) => { const [x, z] = at(s2, w); put._sx = sx; put._sz = sz; put('Road_A_1', x, RA_Y + dy, z, r, 1, 1); put._sx = 0; put._sz = 0; };
+  const T0 = 32, s0 = T0 - 2, s1 = L - T0;
+  // ends: over 32 m each carriageway narrows from 8 m to 4 m and swings in from ±5.5 to ±2, so the two meet as the two halves of the town avenue (8 m) at the node
+  // (the city tile itself, four in a row, bent into a 32 m taper: Road_A_1_TL / _TR; the planted median kerb narrowing to a point between them: RoadMid_1_A_N)
+  taperProtos(T0);
+  for (const [nar, dir] of [[s0 - T0, 1], [s1 + T0, -1]]) { const sc = nar + dir * T0 / 2, r = dir > 0 ? rot : rot + Math.PI;
+    for (const sd of [-1, 1]) { const [x, z] = at(sc, 0); put._raw = 1; put(sd * dir > 0 ? 'Road_A_1_TL' : 'Road_A_1_TR', x, RA_Y + (sd > 0 ? 0.002 : 0), z, r); // local +x = −v·dir
+      if (proto.RoadBarier_2_A_1) for (const al of [9, 15, 21, 27]) { const sg = sd * dir, de = 5.5 / T0, [bx2, bz2] = at(nar + dir * al, sd * (4 + 5.5 * al / T0 + 0.7)), rb = Math.atan2(ux + vx * de * sg, uz + vz * de * sg); put('RoadBarier_2_A_1', bx2, TILE_Y, bz2, rb); for (const k of [-2, 0, 2]) { const cx = bx2 + ux * k, cz = bz2 + uz * k; propCols.push([cx - 0.35, cz - 0.35, cx + 0.35, cz + 0.35]); } } }
+    if (proto.RoadMid_1_A_N) { const [x, z] = at(sc, 0); put('RoadMid_1_A_N', x, RA_Y - 0.1, z, r); for (let al = 10; al <= 30; al += 4) { const hl = 1.5 * al / T0, [cx, cz] = at(nar + dir * al, 0), hx = Math.abs(ux) * 2 + Math.abs(uz) * hl, hz = Math.abs(uz) * 2 + Math.abs(ux) * hl; propCols.push([cx - hx, cz - hz, cx + hx, cz + hz]); } } }
   // junctions: village / farm roads (one side) and service areas (both sides)
   const JN = []; for (const t of h.tj) { const sd = Math.sign(t.side[0] * vx + t.side[1] * vz) || 1; let j = JN.find(q => Math.abs(q.s - t.s) < 2); if (!j) JN.push(j = { s: t.s, sides: new Set(), names: [] }); j.sides.add(sd); j.names.push(t.name); }
   for (const A of WORLD.aires || []) { const pr = projOn(P, A.x, A.z); if (pr.d > 2 || pr.s < 80 || pr.s > L - 80) continue; let j = JN.find(q => Math.abs(q.s - pr.s) < 2); if (!j) JN.push(j = { s: pr.s, sides: new Set(), names: [] }); j.sides.add(1); j.sides.add(-1); j.names.push(A.n); A.hw = h; A.s = pr.s; }
   JN.sort((a, b) => a.s - b.s);
   for (const j of JN) { const [x, z] = at(j.s, 0); j.x = x; j.z = z;
-    if (j.sides.size === 2) put('Road_A_2L_1_5', x, TILE_Y, z, rot); // arms on both sides
-    else { const sd = [...j.sides][0], mx = -Math.cos(rot), mz = Math.sin(rot); put('Road_A_2L_1_4', x, TILE_Y, z, (mx * vx * sd + mz * vz * sd) > 0 ? rot : rot + Math.PI); } // side arm of the piece = its local -x
+    // each carriageway: a crossroads where a side road comes in on its side (the road continues across the median), a T (arm towards the median) on the far carriageway
+    for (const sd of [-1, 1]) { const [cx, cz] = at(j.s, sd * HW.cw), arms = [rot, rot + Math.PI, rotV + (sd > 0 ? Math.PI : 0)]; if (j.sides.has(sd)) arms.push(rotV + (sd > 0 ? 0 : Math.PI)); junctionPiece(cx, cz, arms, TILE_Y);
+      if (j.sides.has(sd)) tile(j.s, sd * (HW.edge + HW.arm) / 2, rotV, 1, (HW.arm - HW.edge) / 8 + 0.006); } // side arm out to the start of the side road (HW.arm)
+    tile(j.s, 0, rotV, 1, (2 * HW.med) / 8 + 0.006); // the road across the median opening
     // traffic lights: one per approach, on the far side of the crossing at the right-hand edge, arm reaching over the lanes, lenses facing the drivers
     const inter = { x, z, off: Math.round(j.s) % 40, hw: true }; j.inter = inter; (h.road.junctions || (h.road.junctions = [])).push({ x, z, s: j.s, inter, sides: [...j.sides] });
     const light = (dx, dz, px, pz, axis) => { if (!proto.Lights_1_A) return; const r = Math.atan2(dz, -dx); put('Lights_1_A', px, SW, pz, r); propCols.push([px - 0.35, pz - 0.35, px + 0.35, pz + 0.35]);
       const lx = -dx, lz = -dz, ix = dz, iz = -dx; for (const [k, y] of Object.entries({ r: 4.24, y: 3.955, g: 3.67 })) signals.push({ inter, axis, c: k, p: new THREE.Vector3(px + lx * 0.41 + ix * 2.59, SW + y, pz + lz * 0.41 + iz * 2.59) }); };
-    for (const q of [1, -1]) { const dx = ux * q, dz = uz * q, rx = -dz, rz = dx; light(dx, dz, x + dx * (HW.half + 1.2) + rx * (9 + 0.9), z + dz * (HW.half + 1.2) + rz * (9 + 0.9), 'x'); } // main road, both directions
-    for (const sd of j.sides) { const dx = -vx * sd, dz = -vz * sd, rx = -dz, rz = dx; light(dx, dz, x + dx * (9 + 1.2) + rx * (4 + 0.9), z + dz * (9 + 1.2) + rz * (4 + 0.9), 'z'); } } // side road coming in
+    for (const q of [1, -1]) { const dx = ux * q, dz = uz * q, rx = -dz, rz = dx; light(dx, dz, x + dx * (HW.half + 1.2) + rx * (HW.edge + 0.9), z + dz * (HW.half + 1.2) + rz * (HW.edge + 0.9), 'x'); } // main road, both directions
+    for (const sd of j.sides) { const dx = -vx * sd, dz = -vz * sd, rx = -dz, rz = dx; light(dx, dz, x + dx * (HW.edge + 0.7) + rx * (4 + 0.9), z + dz * (HW.edge + 0.7) + rz * (4 + 0.9), 'z'); } } // side road coming in
   const nearJ = (s2, m) => JN.some(j => Math.abs(j.s - s2) < HW.half + m);
   const tollS = TOLL_AT.map(([tx, tz]) => projOn(P, tx, tz)).filter(pr => pr.d < 4).map(pr => pr.s), nearT = (s2, m) => tollS.some(t => Math.abs(t - s2) < m);
-  // straight tiles between the junction pieces (8 m pieces, stretched a little to fill each run exactly)
+  // straight tiles of both carriageways between the junction pieces (8 m tiles, stretched a little to fill each run exactly)
   const spans = []; let a = s0; for (const j of JN) { spans.push([a, j.s - HW.half]); a = j.s + HW.half; } spans.push([a, s1]);
-  for (const [sa, sb] of spans) { const LL = sb - sa; if (LL < 1) continue; const n = Math.max(1, Math.round(LL / 8)), st = LL / n; put._sz = st / 8 + 0.005;
-    for (let k = 0; k < n; k++) { const s2 = sa + st * (k + 0.5), [x, z] = at(s2, 0); put(nearT(s2, 30) && proto.Road_A_2L_1_2 ? 'Road_A_2L_1_2' : 'Road_A_2L_1_1', x, TILE_Y, z, rot); } put._sz = 0; }
+  for (const [sa, sb] of spans) { const LL = sb - sa; if (LL < 1) continue; const n = Math.max(1, Math.round(LL / 8)), st = LL / n;
+    for (let k = 0; k < n; k++) for (const sd of [-1, 1]) tile(sa + st * (k + 0.5), sd * HW.cw, rot, 1, st / 8 + 0.005); }
   // median strip: planted kerb pieces, open at the junctions (turning) and at the toll booths; solid for the player
-  for (let s2 = s0 + 2; s2 < s1 - 2; s2 += 4) { if (nearJ(s2, 6) || nearT(s2, 9)) continue; const [x, z] = at(s2, 0); put('RoadMid_1_A', x, RA_Y - 0.1, z, rot); const hx = Math.abs(ux) * 2 + Math.abs(uz) * 1.5, hz = Math.abs(uz) * 2 + Math.abs(ux) * 1.5; propCols.push([x - hx, z - hz, x + hx, z + hz]); }
+  for (let s2 = s0 + 2; s2 < s1 - 2; s2 += 4) { if (nearJ(s2, 2.1) || nearT(s2, 9)) continue; const [x, z] = at(s2, 0); put('RoadMid_1_A', x, RA_Y - 0.1, z, rot); const hx = Math.abs(ux) * 2 + Math.abs(uz) * 1.5, hz = Math.abs(uz) * 2 + Math.abs(ux) * 1.5; propCols.push([x - hx, z - hz, x + hx, z + hz]); }
   // guard rails standing along both edges, open at the junctions and at the toll plaza (booths outside the road)
   if (proto.RoadBarier_2_A_1) for (let s2 = s0 + 3; s2 < s1 - 3; s2 += 6) { if (nearJ(s2, 4) || nearT(s2, 14)) continue; for (const sd of [-1, 1]) { const [x, z] = at(s2, sd * HW.rail); put('RoadBarier_2_A_1', x, TILE_Y, z, rot); for (const k of [-2, 0, 2]) { const cx = x + ux * k, cz = z + uz * k; propCols.push([cx - 0.35, cz - 0.35, cx + 0.35, cz + 0.35]); } } }
   h.JN = JN; put._raw = 0;
@@ -2696,7 +2729,7 @@ function buildWorld() {
   // a loop around the lot, the gas station (paved all over) on one half and a second parking row on the back road: everything sits on asphalt or concrete, nothing on the grass
   for (const A of W.aires) for (const sd of [-1, 1]) {
     const sv = A.ns ? [sd, 0] : [0, sd], dv = [sv[1], -sv[0]], P_ = (t, w) => [A.x + dv[0] * t + sv[0] * w, A.z + dv[1] * t + sv[1] * w], ang = (d) => Math.atan2(d[0], d[1]);
-    const tile = (t, w, along) => { const [x, z] = P_(t, w); put('Road_A_2', x, TILE_Y, z, ang(along)); }, jp = (t, w, arms) => { const [x, z] = P_(t, w); junctionPiece(x, z, arms.map(ang), TILE_Y); };
+    const tile = (t, w, along) => { const [x, z] = P_(t, w); put('Road_A_1', x, TILE_Y, z, ang(along)); }, jp = (t, w, arms) => { const [x, z] = P_(t, w); junctionPiece(x, z, arms.map(ang), TILE_Y); };
     const nsv = [-sv[0], -sv[1]], ndv = [-dv[0], -dv[1]], WS = 29, WB = 77, TE = 56; put._raw = 1;
     tile(0, 21, sv); jp(0, WS, [nsv, dv, ndv]); // access road from the arm end (17 m) to the T on the service road
     for (let t = 8; t <= 48; t += 8) tile(-t, WS, dv); // service road, station half (the parking half is the parking piece below)
@@ -10086,9 +10119,11 @@ function drawPhoneGps() {
 const WMAP = { c: null, S: 1024, ext: 4300 };
 function worldMapCanvas() {
   if (WMAP.c) return WMAP.c; const S = WMAP.S, E = WMAP.ext, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), k = S / (2 * E), P2 = (x, z) => [(x + E) * k, (z + E) * k];
+  const GN = 257, gs = 2 * E / (GN - 1), HG = new Float32Array(GN * GN); for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const x = i * gs - E, z = j * gs - E; HG[j * GN + i] = mountainH(x, z) > 0 || z > WORLD.beachZ - 15 ? 0 : worldH(x, z); } // relief shading (the ground height, sampled every ~33 m)
+  const hAt = (x, z) => { const gx = Math.max(0, Math.min(GN - 1.001, (x + E) / gs)), gz = Math.max(0, Math.min(GN - 1.001, (z + E) / gs)), i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j; return (HG[j * GN + i] * (1 - fx) + HG[j * GN + i + 1] * fx) * (1 - fz) + (HG[(j + 1) * GN + i] * (1 - fx) + HG[(j + 1) * GN + i + 1] * fx) * fz; };
   const im = g.createImageData(S, S); for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const x = i / k - E, z = j / k - E, o = (j * S + i) * 4; let col;
     if (z > WORLD.beachZ + 40 && mountainH(x, z) <= 0) col = [70, 140, 210]; else if (mountainH(x, z) > 0) col = [150, 140, 128]; else if (z > WORLD.beachZ - 15) col = [236, 216, 160];
-    else { const B = biomeW(x, z), L = levelAt(x, z); col = B.d > 0.5 ? [222, 196, 140] : B.f > 0.5 ? [86, 150, 70] : [128, 190, 96]; if (L > 0) col = col.map(v => Math.max(0, v - L * 7)); }
+    else { const B = biomeW(x, z), hh = hAt(x, z); col = B.d > 0.5 ? [222, 196, 140] : B.f > 0.5 ? [86, 150, 70] : [128, 190, 96]; if (hh > 1) col = col.map(v => Math.max(0, v - hh / HILL.H * 7)); } // darker with height, as with the former plateau levels (6.67 m each)
     im.data[o] = col[0]; im.data[o + 1] = col[1]; im.data[o + 2] = col[2]; im.data[o + 3] = 255; }
   g.putImageData(im, 0, 0);
   g.fillStyle = '#4a9ad8'; for (const [, lx, lz, r] of WORLD.lakes) { const [a, b] = P2(lx, lz); g.beginPath(); g.ellipse(a, b, r * k, r * 0.75 * k, 0, 0, 7); g.fill(); }
@@ -10939,7 +10974,7 @@ function start() {
           await run('turn90', setCar(veh, 25), 400, () => { keys.add('KeyD'); player.inCar.speed = 25; });
           if (truck) await run('truckSlow', setCar(truck, 4), 600, () => { keys.add('KeyD'); player.inCar.speed = 4; });
           for (const k in out) console.log('DRIVE ' + k + ' ' + JSON.stringify(out[k])); })();
-      } else if (auto === 'bbinfo') { const re = new RegExp(Q.get('re') || '^Road_A_2L'); const out = []; for (const n of Object.keys(proto).filter(n => re.test(n)).sort()) { const b = proto[n].bb; if (!b) continue; out.push(n + ' x[' + b.min.x.toFixed(2) + ',' + b.max.x.toFixed(2) + '] y[' + b.min.y.toFixed(2) + ',' + b.max.y.toFixed(2) + '] z[' + b.min.z.toFixed(2) + ',' + b.max.z.toFixed(2) + ']'); } for (let i = 0; i < out.length; i += 4) console.log('BB ' + out.slice(i, i + 4).join(' | '));
+      } else if (auto === 'pieceinfo') { const re = new RegExp(Q.get('re') || '^Road_A_2L'); const out = []; for (const n of Object.keys(proto).filter(n => re.test(n)).sort()) { const b = proto[n].bb; if (!b) continue; out.push(n + ' x[' + b.min.x.toFixed(2) + ',' + b.max.x.toFixed(2) + '] y[' + b.min.y.toFixed(2) + ',' + b.max.y.toFixed(2) + '] z[' + b.min.z.toFixed(2) + ',' + b.max.z.toFixed(2) + ']'); } for (let i = 0; i < out.length; i += 4) console.log('BB ' + out.slice(i, i + 4).join(' | '));
       } else if (auto === 'bbface') { const o = makeObject('BB_billboard'); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o), rc = new THREE.Raycaster(), hit = (from, dir) => { rc.set(from, dir); const r = rc.intersectObject(o, true)[0]; return r ? +r.point.z.toFixed(2) : null; };
         const rows = []; for (let yf = 0.3; yf <= 0.99; yf += 0.06) { const y = b.min.y + (b.max.y - b.min.y) * yf, row = []; for (let xf = 0.05; xf <= 0.96; xf += 0.15) { const x = b.min.x + (b.max.x - b.min.x) * xf; row.push([hit(new THREE.Vector3(x, y, b.max.z + 5), new THREE.Vector3(0, 0, -1)), hit(new THREE.Vector3(x, y, b.min.z - 5), new THREE.Vector3(0, 0, 1))].join('/')); } rows.push(y.toFixed(1) + ': ' + row.join(' ')); }
         for (const r of rows) console.log('BBF ' + r);
@@ -10955,6 +10990,10 @@ function start() {
             else if (p.w === 'dep') { const D = p.k === 'f' ? railDepots.concat(airDepots) : depots, d = D[p.i % D.length]; tx = d.cx; tz = d.cz; info.n = d.name || d.c + ' ' + d.net; info.kind = d.kind || d.net; info.rot = +(d.rot || 0).toFixed(2); info.count = D.length; }
             else if (p.w === 'wh') { const Y = whYards[p.i % whYards.length]; tx = Y.cx; tz = Y.cz; info.n = whYards.length; info.size = Y.size; }
             else if (p.w === 'bb') { const e = ADS.extra.filter(e => e[0] === 'BB_billboard')[p.i]; tx = e[1]; tz = e[3]; info.rot = e[4]; info.n = ADS.extra.filter(e => e[0] === 'BB_billboard').length; }
+            else if (p.w === 'hwe') { const H = WORLD_ROADS.filter(r => r.hw), r = H[p.i % H.length], A = p.e ? r.pts[r.pts.length - 1] : r.pts[0], B = p.e ? r.pts[r.pts.length - 2] : r.pts[1], l = Math.hypot(B[0] - A[0], B[1] - A[1]); tx = A[0] + (B[0] - A[0]) / l * (p.al || 0); tz = A[1] + (B[1] - A[1]) / l * (p.al || 0); info.n = H.length; }
+            else if (p.w === 'toll') { const T = WORLD.tolls[p.i % WORLD.tolls.length]; tx = T.x + (p.ox || 0); tz = T.z + (p.oz || 0); }
+            else if (p.w === 'rd') { const R = WORLD_ROADS.filter(r => p.k === 'track' ? r.track : p.k === 'farm' ? r.icName === 'Valley Farm' : p.k === 'quarry' ? !r.hw && !r.rail && !r.ic && !r.track && !r.icName && !r.air : !r.hw && !r.rail && !r.ic), r = R[p.i % R.length], f = p.f ?? 0.5, Q = polySlice(r.pts, 0, polyLen(r.pts) * f); const E = Q[Q.length - 1] || r.pts[0]; tx = E[0]; tz = E[1]; info.n = R.length; }
+            else if (p.w === 'icx') { const ic = ICS[p.i % ICS.length]; tx = ic.x + (p.du || 0) * ic.ux + (p.dv || 0) * ic.vx; tz = ic.z + (p.du || 0) * ic.uz + (p.dv || 0) * ic.vz; info.n = ICS.length; }
             else if (p.w === 'ic') { const JJ = WORLD_ROADS.filter(r => r.hw).flatMap(r => r.junctions || []); const j = JJ[p.i % JJ.length]; tx = j.x; tz = j.z; info.n = JJ.length; }
             else if (p.w === 'put') { const re = new RegExp(p.re), L = PUTLOG.filter(q => re.test(q[0])); const q = L[p.i % L.length]; tx = q[1]; tz = q[3]; info.n = q[0]; info.count = L.length; info.rot = q[4]; info.y = q[2]; }
             else if (p.w === 'cat') { CAT.clear(); const re = new RegExp(p.re), names = Object.keys(proto).filter(n => re.test(n)).sort(); const cols = p.cols || 8, sp = p.sp || 40; names.forEach((n, k) => { try { const o = makeObject(n); const cx = p.x + (k % cols) * sp, cz = p.z + Math.floor(k / cols) * sp; o.position.set(cx, 0, cz); CAT.add(o); const t = textPlaque(n, '#222', sp * 0.7); scene.remove(t); t.rotation.x = -Math.PI / 2; t.position.set(cx, 0.5, cz + sp * 0.42); CAT.add(t); } catch (e) {} }); info.names = names; tx = p.x + (Math.min(cols, names.length) - 1) * sp / 2; tz = p.z + (Math.ceil(names.length / cols) - 1) * sp / 2; }
@@ -11133,6 +11172,16 @@ function start() {
       } else if (auto === 'phoneall') { // every phone app, one screenshot each (home first)
         game.on = true; M.money = 320; L.bank = 1500; if (Q.get('rich')) { try { setHome(doors.find(d => d.type === 'appart' && !d.unit), false); buyDealerCar(doors.find(d => d.service === 'concession'), ['Car_1_A', 'Citadine', 0, 0, 90]); const c = L.owned[L.owned.length - 1]; c.hp = 62; c.fuel = 35; L.fines = 40; L.taxes = 25; phoneNotify('🔧 Réparateur', 'Exemple de notification'); } catch (e) { console.log('RICHERR ' + e.message); } } togglePhone(true); let qi = 0; const ids = APPS.map(a => a.id).filter(id => !Q.get('only') || Q.get('only').split(',').includes(id));
         window.NEXT = () => { phoneHome(); try { phoneGo(ids[qi++]); } catch (e) { console.log('PHERR ' + ids[qi - 1] + ' ' + e.message); } if (qi >= ids.length) window.NEXT = null; setTimeout(() => { window.DONE = 1; }, 400); };
+      } else if (auto === 'roadbb') { (async () => { const names = (Q.get('n') || 'Road_A_1,Road_A_2,Road_A_2_1,Road_A_5,Road_A_7,Road_A_8,Road_A_9,Road_A_18,Road_A_2L_1_1,Road_A_2L_1_3,Road_A_2L_1_4,Road_A_2L_1_5,MR_ROAD,HW_GRAVEL,HW_BLANK,RoadMid_1_A').split(','); await libEnsureAll(names);
+        for (const n of names) { const P = proto[n]; console.log('BB ' + n + ' ' + (P ? JSON.stringify([P.bb.min, P.bb.max].map(v => [v.x, v.y, v.z].map(a => +a.toFixed(3)))) : 'none')); } console.log('CONST TILE_Y=' + TILE_Y + ' RA_Y=' + RA_Y + ' RT=' + RT + ' SW=' + SW + ' LANE=' + LANE + ' P=' + P); window.DONE = 1; })();
+      } else if (auto === 'slopestat') { const W = WORLD, st = +(Q.get('st') || 6), c = { n: 0, a: 0, b: 0, cl: 0 }, cells = new Map(); let mx = 0, mxp = null; const t0 = performance.now();
+        for (let x = -W.play; x < W.play; x += st) for (let z = -W.play; z < W.beachZ - 20; z += st) { if (mountainH(x, z) > 0 || mountainH(x + st, z) > 0 || mountainH(x, z + st) > 0) continue; const h = worldH(x, z), s = Math.max(Math.abs(worldH(x + st, z) - h), Math.abs(worldH(x, z + st) - h)) / st; c.n++;
+          if (s > 0.45) c.a++; if (s > 0.8) c.b++; if (s > 1.1) { c.cl++; const k = Math.floor(x / 250) + ',' + Math.floor(z / 250); cells.set(k, (cells.get(k) || 0) + 1); } if (s > mx) { mx = s; mxp = [x, z, +h.toFixed(1), +flatF(x, z).toFixed(2)]; } }
+        console.log('SLOPE ' + JSON.stringify({ ...c, max: +mx.toFixed(2), mxp, ms: Math.round(performance.now() - t0), play: W.play, beachZ: W.beachZ }));
+        console.log('SLOPECELLS ' + JSON.stringify([...cells.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25))); window.DONE = 1;
+      } else if (auto === 'hgrid') { const cx = +Q.get('x'), cz = +Q.get('z'), st = +(Q.get('st') || 6), out = []; for (let j = -3; j <= 3; j++) { const row = []; for (let i = -3; i <= 3; i++) { const x = cx + i * st, z = cz + j * st; row.push(worldH(x, z).toFixed(1) + '/' + flatF(x, z).toFixed(2) + '/' + capH(x, z).toFixed(0) + '/' + reliefH(x, z).toFixed(0)); } out.push(row.join(' ')); } for (const r of out) console.log('HGRID ' + r); window.DONE = 1;
+      } else if (auto === 'roadassets') { const C = {}; for (const q of PUTLOG) { const n = q[0]; if (/^(Road|MR_|HW_|F_|RoadMid|RoadBarier|Bridge|Kerb|StreetTile|ParkRoad|ParkingRoad|Crossroad|KF_Hill|KF_Cliff|.*[Cc]liff)/.test(n)) C[n] = (C[n] || 0) + 1; }
+        const js = JSON.stringify(Object.entries(C).sort((a, b) => b[1] - a[1])); for (let i = 0; i < js.length; i += 250) console.log('RA ' + String(i / 250).padStart(2, '0') + ' ' + js.slice(i, i + 250)); console.log('RAJ skew=' + JSKEW.n + ' ' + JSON.stringify(window.RJ)); window.DONE = 1;
       } else if (auto === 'phonealm') { // phone: notifications in a pull-down shade, alarm clock and reminders (ring, snooze, stop, wake-up), taxi to the player's factory and company office
         game.on = true; window.PENDING = (async () => { const o = {}, q = (sel) => document.querySelector(sel), qa = (sel) => [...document.querySelectorAll(sel)], wait = (ms) => new Promise(r => setTimeout(r, ms)), tap = (el) => { el.dispatchEvent(new PointerEvent('pointerdown', { clientY: 10, bubbles: true })); el.dispatchEvent(new PointerEvent('pointerup', { clientY: 10, bubbles: true })); };
           try { GT.day = 3; GT.min = 9 * 60; for (let i = 0; i < 6; i++) phoneNotify('🏭 Usine', 'Notification ' + i); togglePhone(true); await wait(100);
