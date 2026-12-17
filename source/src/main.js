@@ -1845,7 +1845,7 @@ function depotAt(x, z, kind, name, rot = 0) { // GDD §21.3.1: small storage dep
 const LIB = { p: null, idx: null, loading: new Map() };
 function libIndex() { return LIB.p || (LIB.p = (async () => {
   const J = (u) => fetch(BASE + u).then(r => r.ok ? r.json() : null).catch(() => null);
-  const [ix, files, sets, vmp, mi, mg] = await Promise.all([J('lib/index.json?' + ASSET_V), J('lib/files.json?' + ASSET_V), J('int/sets.json'), J('vmp/info.json'), J('miindex.json?' + ASSET_V), J('mgindex.json?' + ASSET_V)]);
+  const [ix, files, sets, vmp, mi, mg] = await Promise.all([J('lib/index.json?' + ASSET_V + '-fp1'), J('lib/files.json?' + ASSET_V), J('int/sets.json'), J('vmp/info.json'), J('miindex.json?' + ASSET_V), J('mgindex.json?' + ASSET_V)]);
   const E = new Map();
   for (const I of [mi, mg]) if (I) for (const n of Object.keys(I.index || I)) E.set(n, { k: 'ipack', c: 'Intérieur', g: 'intérieurs' });
   if (sets) for (const [set, list] of Object.entries(sets)) for (const n of list) if (!E.has(n)) E.set(n, { k: 'set', set, c: 'Intérieur', g: 'boutique ' + set });
@@ -1854,7 +1854,15 @@ function libIndex() { return LIB.p || (LIB.p = (async () => {
   if (files) for (const [n, path, c] of files) E.set(n, { k: 'file', path, c, g: path.split('/')[0] });
   if (ix) for (const [n, [f, off, len, c, g]] of Object.entries(ix.m)) E.set(n, { k: 'lib', file: ix.files[f], off, len, c, g });
   LIB.idx = E; return E; })()); }
-function protoGltf(name, scene) { scene.traverse(o => { if (o.isMesh) floatGeo(o.geometry); }); scene.updateMatrixWorld(true); const parts = [];
+let FP_MAT = null;
+function protoFP(name, scene) { // farm pack (Dec 2026): colours baked in the vertices when packed, one material for all its models; light versions get flat normals here
+  scene.updateMatrixWorld(true); const geos = [];
+  scene.traverse(o => { if (!o.isMesh) return; floatGeo(o.geometry); let g = o.geometry.clone().applyMatrix4(o.matrixWorld); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k);
+    if (!g.attributes.normal) { g = g.toNonIndexed(); g.computeVertexNormals(); } if (!g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3)); geos.push(g); });
+  if (!geos.length) return; const geo = geos.length === 1 ? geos[0] : mergeGeometries(geos.map(g => g.index ? g.toNonIndexed() : g)); if (!geo) return;
+  FP_MAT = FP_MAT || new THREE.MeshStandardMaterial({ name: 'FPvc', vertexColors: true, roughness: 0.85, metalness: 0, envMapIntensity: 0.55 }); geo.computeBoundingBox();
+  proto[name] = { parts: [{ geo, mat: FP_MAT, mtx: new THREE.Matrix4() }], bb: geo.boundingBox.clone() }; }
+function protoGltf(name, scene) { if (name.startsWith('FP_')) return protoFP(name, scene); scene.traverse(o => { if (o.isMesh) floatGeo(o.geometry); }); scene.updateMatrixWorld(true); const parts = [];
   scene.traverse(o => { if (!o.isMesh) return; const mats = Array.isArray(o.material) ? o.material : [o.material]; if (mats.length === 1 || !o.geometry.groups.length) parts.push({ geo: o.geometry, mat: sharedMat(mats[0]), mtx: o.matrixWorld.clone() });
     else for (const grp of o.geometry.groups) { const geo = o.geometry.clone(); geo.clearGroups(); if (geo.index) geo.setIndex(new THREE.BufferAttribute(geo.index.array.slice(grp.start, grp.start + grp.count), 1)); parts.push({ geo, mat: sharedMat(mats[grp.materialIndex] || mats[0]), mtx: o.matrixWorld.clone() }); } });
   if (!parts.length) return; proto[name] = { parts: mergeParts(parts), bb: new THREE.Box3().setFromObject(scene) }; }
@@ -4453,9 +4461,15 @@ const plots = [], nodes = [], sheep = [];
 const FARM_CROPS = {
   tomate: { seed: 5, grow: 18, price: 8, ic: '🍅' }, carotte: { seed: 5, grow: 14, price: 8, ic: '🥕' }, pomme_de_terre: { seed: 5, grow: 16, price: 8, ic: '🥔' },
   mais: { seed: 6, grow: 20, price: 9, ic: '🌽' }, ble: { seed: 4, grow: 12, price: 7, ic: '🌾' }, fruits: { seed: 8, grow: 24, price: 11, ic: '🍓', lab: 'Fraises' },
+  citrouille: { seed: 7, grow: 22, price: 10, ic: '🎃' }, chou: { seed: 4, grow: 14, price: 7, ic: '🥬' }, tournesol: { seed: 6, grow: 20, price: 9, ic: '🌻' },
 };
+// the plants of the Low Poly Farm Production pack (Dec 2026): model, rows across x plants along the parcel, scale; "_L" = light version for fields seen from afar
+const CROPV = { tomate: { m: 'FP_Tomato_Plant', nz: 7, sc: 1.1 }, carotte: { m: 'FP_Carrot_Plant', nz: 12, sc: 1 }, pomme_de_terre: { m: 'FP_Potato_Plant', nz: 9, sc: 1.05 },
+  mais: { m: 'FP_Corn_Stalk', nz: 7, sc: 1 }, ble: { m: 'FP_Wheat_Crop', nz: 12, sc: 1.2 }, citrouille: { m: 'FP_Pumpkin_Plant', nz: 7, sc: 1.15 },
+  chou: { m: 'FP_Cabbage', nz: 12, sc: 1.25 }, tournesol: { m: 'FP_Sunflower', nz: 7, sc: 1 }, fruits: { m: null, nz: 9, sc: 1 } };
+const FIELD_RIDGES = [-2.0, -1.15, -0.2, 0.6, 1.5, 2.3], FIELD_TOP = 0.26; // across the parcel, and the height of the ridge tops (measured on N_Field_1_1_A)
 for (const [k, c] of Object.entries(FARM_CROPS)) PRICES[k] = c.price; // sold at the farm stand (not at the ore counters)
-const FARM_YIELD = 10, FARM_LIB = ['G_Tomato', 'G_Potato', 'G_Corn', 'G_Strawberry'], FARM = { place: null, ghost: null, block: null, lib: 0, zoneIn: null, dep: null };
+const FARM_YIELD = 10, FARM_LIB = ['G_Strawberry', ...['Tomato_Plant', 'Carrot_Plant', 'Potato_Plant', 'Corn_Stalk', 'Wheat_Crop', 'Pumpkin_Plant', 'Cabbage', 'Sunflower', 'Soil_Patch', 'Irrigated_Soil_Patch'].flatMap(n => ['FP_' + n, 'FP_' + n + '_L']), ...['Shovel_in_Soil', 'Watering_Can', 'Scarecrow', 'Wheelbarrow', 'Wooden_Barrel', 'Wooden_Bucket', 'Produce_Wicker_Basket', 'Filled_Vegetable_Crate', 'Empty_Produce_Crate', 'Burlap_Sack', 'Potato', 'Corn', 'Hay_Bale', 'Pumpkin', 'Apple_Harvest_Basket'].map(n => 'FP_' + n)], FARM = { place: null, ghost: null, block: null, lib: 0, zoneIn: null, dep: null };
 const PLOT_HW = 2.7, PLOT_HD = 6.75; // half size of a parcel (N_Field_1_1_A, 5.25 x 13.38 m)
 const cropName = (c) => (FARM_CROPS[c] && FARM_CROPS[c].lab) || ECO.itemName(c);
 const farmSec = (min) => { const s = Math.max(0, Math.round(min * DAY_SEC / 1440)); return s < 90 ? s + ' s' : Math.round(s / 60) + ' min'; }; // game minutes shown as real time
@@ -4479,19 +4493,29 @@ function setPlot(pl) { // the parcel's look: plowed soil, shoots, young plants, 
   const g = new THREE.Group(), th = pl.r ? Math.PI / 2 : 0, c = Math.cos(th), sn = Math.sin(th), W = (lx, lz) => [pl.x + lx * c + lz * sn, pl.z - lx * sn + lz * c];
   let seed = (Math.round(pl.x * 7 + pl.z * 13) ^ (pl.crop || '').length * 977) >>> 0 || 1; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; // own random (never the world's)
   const one = (n, lx, lz, sc = 1, y = 0, r = 0) => { const [x, z] = W(lx, lz); farmInst(g, n, [[x, z, r + th, 1, y]], sc); };
-  const rows = (nx, nz, jit) => { const pts = []; for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const [x, z] = W(-1.7 + 3.4 * (nx > 1 ? i / (nx - 1) : 0.5) + (rnd() - 0.5) * jit, -5.7 + 11.4 * (nz > 1 ? j / (nz - 1) : 0.5) + (rnd() - 0.5) * jit); pts.push([x, z, rnd() * 6.28, 0.85 + rnd() * 0.3]); } return pts; };
+  const rows = (nx, nz, jit) => { const pts = []; for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const [x, z] = W(-1.9 + 3.8 * (nx > 1 ? i / (nx - 1) : 0.5) + (rnd() - 0.5) * jit, -6.0 + 11.1 * (nz > 1 ? j / (nz - 1) : 0.5) + (rnd() - 0.5) * jit); pts.push([x, z, rnd() * 6.28, 0.85 + rnd() * 0.3]); } return pts; };
   const on = (pts, y) => pts.map(p => [p[0] + (rnd() - 0.5) * 0.25, p[1] + (rnd() - 0.5) * 0.25, rnd() * 6.28, 0.9 + rnd() * 0.2, y]);
-  const C = pl.crop, st = pl.state;
-  if (st === 'mur' && (C === 'ble' || C === 'mais')) one(C === 'ble' ? 'N_Field_1_2_A' : 'N_Field_1_2_B', 0, 0); else one('N_Field_1_1_A', 0, 0);
-  if (st === 'seme') farmInst(g, 'N_Carrot_A', rows(3, 6, 0.5).map(p => (p[4] = 0.25, p)), 1);
-  else if (st === 'pousse') farmInst(g, 'N_Lettuce_A', rows(3, 7, 0.4).map(p => (p[4] = 0.22, p)), 0.6);
-  else if (st === 'mur') {
-    if (C === 'carotte') { farmInst(g, 'N_Carrot_A', rows(3, 10, 0.3).map(p => (p[4] = 0.2, p)), 2.2); one('CR_crate_carrots', 0.9, PLOT_HD + 0.7, 1.6); one('CR_crate_carrots', -0.9, PLOT_HD + 0.7, 1.6, 0, 0.3); }
-    else if (C === 'tomate') { const P = rows(3, 8, 0.3).map(p => (p[4] = 0.2, p)); farmInst(g, 'N_Lettuce_A', P, 1.3); farmInst(g, 'G_Tomato', on(P, 0.62), 4.5); one('CR_crate_tomatoes', 0, PLOT_HD + 0.7, 1.6); }
-    else if (C === 'pomme_de_terre') { const P = rows(3, 8, 0.3).map(p => (p[4] = 0.2, p)); farmInst(g, 'N_Lettuce_A', P, 1.0); farmInst(g, 'G_Potato', on(P.filter((q, i) => i % 2 === 0), 0.3).map(q => (q[0] += 0.35, q)), 3.2); }
-    else if (C === 'fruits') { const P = rows(3, 9, 0.3).map(p => (p[4] = 0.2, p)); farmInst(g, 'N_Lettuce_A', P, 0.8); farmInst(g, 'G_Strawberry', on(P, 0.5), 9); one('K_Food_Crate_Small_Berries', 0, PLOT_HD + 0.7, 1.5); }
-    else if (C === 'mais') { for (const k of [-1, 0, 1]) one('G_Corn', k * 0.8, PLOT_HD + 0.6, 3, 0, k); }
-  }
+  const C = pl.crop, st = pl.state, V = CROPV[C] || CROPV.tomate, nearG = new THREE.Group(), farG = new THREE.Group(); g.add(nearG, farG); g.userData.lod = [nearG, farG]; farG.visible = false;
+  const grid = () => { const pts = []; for (const rx of FIELD_RIDGES) for (let j = 0; j < V.nz; j++) { const [x, z] = W(rx + (rnd() - 0.5) * 0.08, -6.0 + 11.1 * j / (V.nz - 1) + (rnd() - 0.5) * 0.25); pts.push([x, z, rnd() * 6.28, 0.9 + rnd() * 0.2, FIELD_TOP]); } return pts; }; // one row per ridge, the head of the parcel (+z) kept for the scarecrow and the tools
+  const both = (n, pts, sc) => { farmInst(nearG, n, pts, sc); farmInst(farG, n + '_L', pts, sc); farG.traverse(o => { if (o.isInstancedMesh) o.castShadow = false; }); }, at = (n, lx, lz, sc = 1, y = 0, r = 0) => { const [x, z] = W(lx, lz); farmInst(nearG, n, [[x, z, r + th, 1, y]], sc); };
+  one('N_Field_1_1_A', 0, 0); // ploughed soil, under every stage
+  if (st === 'vide') at('FP_Shovel_in_Soil', 1.9, 5.9, 1, 0, 0.4);
+  else if (st === 'seme') { both('FP_Soil_Patch', grid().map(p => (p[2] = th + Math.round(rnd()) * Math.PI, p[3] = 1, p[4] = FIELD_TOP - 0.05, p)), 1); at('FP_Watering_Can', 1.6, 6.15, 1, 0, -0.5); }
+  else if (st === 'pousse') { const P = grid(); both('FP_Irrigated_Soil_Patch', P.map(p => [p[0], p[1], th + Math.round(rnd()) * Math.PI, 1, FIELD_TOP - 0.05]), 1);
+    if (V.m) both(V.m, P.map(q => [q[0], q[1], q[2], q[3] * 0.45, FIELD_TOP]), V.sc); else farmInst(nearG, 'N_Lettuce_A', P.map(q => [q[0], q[1], q[2], q[3] * 0.6, FIELD_TOP]), 1);
+    at('FP_Scarecrow', 0, 6.05, 0.9, 0, Math.PI); at('FP_Wooden_Barrel', -2.05, 6.1, 0.9); at('FP_Wooden_Bucket', -1.35, 6.25, 0.9, 0, 0.6); }
+  else if (st === 'mur') { const P = grid();
+    if (V.m) both(V.m, P, V.sc); else { farmInst(nearG, 'N_Lettuce_A', P, 0.8); farmInst(nearG, 'G_Strawberry', on(P, FIELD_TOP + 0.3), 9); }
+    at('FP_Scarecrow', 0, 6.05, 0.9, 0, Math.PI); at('FP_Wheelbarrow', 2.0, 6.1, 1, 0, Math.PI / 2 + 0.15);
+    if (C === 'tomate') { at('FP_Produce_Wicker_Basket', -2.0, 6.1); at('FP_Produce_Wicker_Basket', -1.4, 6.3, 1, 0, 0.7); }
+    else if (C === 'carotte') { at('FP_Filled_Vegetable_Crate', -1.85, 6.15, 1, 0, 0.1); at('FP_Empty_Produce_Crate', -1.15, 6.35, 1, 0, -0.3); }
+    else if (C === 'pomme_de_terre') { at('FP_Burlap_Sack', -2.0, 6.1, 1, 0, 0.5); at('FP_Burlap_Sack', -1.35, 6.3, 0.9, 0, -0.4); for (let k = 0; k < 6; k++) at('FP_Potato', -1.9 + k * 0.17, 5.75 + (k % 2) * 0.12, 1.4, 0, k); }
+    else if (C === 'mais') { at('FP_Empty_Produce_Crate', -1.8, 6.15, 1, 0, 0.2); for (let k = 0; k < 5; k++) at('FP_Corn', -2.0 + k * 0.1, 6.15 + (k % 2) * 0.08, 0.9, 0.12, 1.57 + k * 0.2); }
+    else if (C === 'ble') { at('FP_Hay_Bale', -1.75, 6.1, 1, 0, 0.1); at('FP_Hay_Bale', -1.75, 6.1, 1, 0.58, -0.25); }
+    else if (C === 'fruits') { at('K_Food_Crate_Small_Berries', -1.85, 6.15, 1.5); at('FP_Apple_Harvest_Basket', -1.2, 6.3, 1, 0, 0.5); }
+    else if (C === 'citrouille') for (let k = 0; k < 4; k++) at('FP_Pumpkin', -2.05 + (k % 2) * 0.45, 5.95 + (k >> 1) * 0.45, 1, 0, k * 1.3);
+    else if (C === 'chou') { at('FP_Empty_Produce_Crate', -1.8, 6.15, 1, 0, 0.2); at('FP_Cabbage', -1.85, 6.15, 0.7, 0.1); at('FP_Cabbage', -1.65, 6.1, 0.7, 0.1, 1.2); }
+    else if (C === 'tournesol') at('FP_Burlap_Sack', -1.9, 6.15, 1, 0, 0.4); }
   scene.add(g); PLOTO.set(pl, g);
 }
 function farmBlocks() { // where a parcel cannot go: the yard, the track, the pasture and every object already placed in the farm (fences, trees, buildings, fields, crates…)
@@ -4559,7 +4583,10 @@ function farmZoneTick() { // delivery zones of the depot: stop a vehicle on A (a
 const farmZonePrompt = () => { const F = WORLD.farm, car = player.inCar; if (!F || !F.zones || !car || !car.obj) return ''; for (const zn of F.zones) if (Math.abs(car.obj.position.x - zn.x) < zn.hw && Math.abs(car.obj.position.z - zn.z) < zn.hd) return zn.k === 'A' ? 'Zone A (arrivées) : arrête-toi, déchargement automatique au dépôt' : 'Zone B (départs) : arrête-toi, chargement automatique depuis le dépôt'; return ''; };
 function farmTick() { if (!plots.length) return; farmData(); const now = gameNow(); for (const pl of plots) if (pl.state === 'pousse' && now >= pl.ready) { pl.state = 'mur'; setPlot(pl); }
   farmPlaceTick(); farmZoneTick();
-  if (!FARM.lib && WORLD.farm && Math.hypot(player.pos.x - (WORLD.farm.rect[0] + WORLD.farm.rect[2]) / 2, player.pos.z - (WORLD.farm.rect[1] + WORLD.farm.rect[3]) / 2) < 600) { FARM.lib = 1; libEnsureAll(FARM_LIB).then(() => { FARM.lib = 2; plots.forEach(pl => { if (pl.state === 'mur') setPlot(pl); }); }).catch(() => {}); } } // produce models from the library, only once the player comes near
+  if (!FARM.lib && WORLD.farm && Math.hypot(player.pos.x - (WORLD.farm.rect[0] + WORLD.farm.rect[2]) / 2, player.pos.z - (WORLD.farm.rect[1] + WORLD.farm.rect[3]) / 2) < 600) { FARM.lib = 1; libEnsureAll(FARM_LIB).then(() => { FARM.lib = 2; plots.forEach(pl => setPlot(pl)); }).catch(() => {}); } // the pack's plants and tools from the library, only once the player comes near
+  farmLod(); }
+function farmLod() { const t = performance.now(); if (t - (FARM.lodT || 0) < 400) return; FARM.lodT = t; const cp = camera.position; // full plants within 60 m (25 m on phone), light ones (no shadow) up to 450 m, then only the ploughed soil
+  for (const [pl, g] of PLOTO) { const L2 = g.userData.lod; if (!L2) continue; const d = Math.hypot(cp.x - pl.x, cp.z - pl.z); const nd = MOBILE ? 25 : 60; L2[0].visible = d < nd; L2[1].visible = d >= nd && d < 450; } }
 function buildQuarry() {
   const zc = -HALF - 62, xc = 30;
   flat(170, 90, xc, 0.02, zc, new THREE.MeshStandardMaterial({ color: 0xbcaaa4, roughness: 1 }));
@@ -5931,9 +5958,9 @@ function lifeAction() {
   const b = nearBench(); if (b) { sit(b); return true; }
   return false;
 }
-function sleepNow(q) {
-  const f = document.getElementById('fade'); f.style.display = 'flex'; f.textContent = '😴 Zzz…';
-  setTimeout(() => { GT.min += 8 * 60; if (GT.min >= 1440) { GT.min -= 1440; GT.day++; } L.needs.sommeil = q; L.needs.faim = Math.max(0, L.needs.faim - 20); L.needs.soif = Math.max(0, L.needs.soif - 25); f.style.display = 'none'; banner('Bien dormi !', 1200); }, 1800);
+function sleepNow(q) { // 8 h of sleep, or until the next alarm of the phone if it rings before (at least 30 min)
+  const f = document.getElementById('fade'), now = gameNow(), nx = almUpcoming().find(a => a.at > now && a.at <= now + 480), dur = nx ? Math.max(30, Math.ceil(nx.at - now)) : 480, k = dur / 480; f.style.display = 'flex'; f.textContent = '😴 Zzz…';
+  setTimeout(() => { GT.min += dur; while (GT.min >= 1440) { GT.min -= 1440; GT.day++; } L.needs.sommeil = k >= 1 ? q : Math.max(L.needs.sommeil, Math.round(q * k)); L.needs.faim = Math.max(0, L.needs.faim - 20 * k); L.needs.soif = Math.max(0, L.needs.soif - 25 * k); f.style.display = 'none'; banner(nx ? '⏰ Réveillé à ' + almHM(GT.min) + ' (' + (dur >= 60 ? Math.floor(dur / 60) + ' h ' + String(dur % 60).padStart(2, '0') : dur + ' min') + ' de sommeil)' : 'Bien dormi !', 1800); }, 1800);
 }
 // accidents hurt the driver by impact speed (provisional values): < 20 km/h nothing, 20-50 −10, 50-90 −30, 90-150 −70, 150+ fatal
 function crashHurt(kmh) { if (kmh < 20) return 0; if (kmh < 50) return 10; if (kmh < 90) return 30; if (kmh < 150) return 70; return 999; }
@@ -6084,7 +6111,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) { if (window.__WIPED) return; // the character has just been deleted: nothing is written back while the page reloads
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, farm: L.farm && { v: 1, seeds: L.farm.seeds, parcels: plots.map(p => ({ x: p.x, z: p.z, r: p.r, state: p.state, crop: p.crop, ready: p.ready })) }, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, farm: L.farm && { v: 1, seeds: L.farm.seeds, parcels: plots.map(p => ({ x: p.x, z: p.z, r: p.r, state: p.state, crop: p.crop, ready: p.ready })) }, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets, alarms: L.alarms, almMute: L.almMute }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush(!!quiet === false);
 }
 // where the player is, saved every 15 s and when the tab is hidden: after a disconnection or a crash he comes back there (inside the same room when possible)
@@ -9713,23 +9740,35 @@ function hospitalMenu() {
 }
 
 // ================================================================ PHONE (Smart Phone Asset by PogoNR + Free Icon Pack)
-const PH = { open: false, app: null, stack: [], notifs: [], battery: 100, q: '' };
+const PH = { open: false, app: null, stack: [], notifs: [], battery: 100, q: '', shade: false, unseen: 0, tick: null };
 const APPS = [
   { id: 'carte', n: 'Carte', ic: 'Location_Pin', c: '#e53950' }, { id: 'biens', n: 'Mes biens', ic: 'Blue_House', c: '#2f6fe4' }, { id: 'taxi', n: 'Taxi', ic: 'Star', c: '#f2a900' }, { id: 'urgences', n: 'Urgences', ic: 'Heart', c: '#e53935' },
   { id: 'reparateur', n: 'Réparateur', ic: 'Hammer', c: '#7a5230' }, { id: 'vehicules', n: 'Mes véhicules', ic: 'Lighting', c: '#ef7d00' }, { id: 'livraison', n: 'Livraison', ic: 'Pizza', c: '#e0602d' }, { id: 'banque', n: 'Banque', ic: 'Credit_Card', c: '#1f3a8a' },
   { id: 'meteo', n: 'Météo', ic: 'Cloud', c: '#3a9ad9' }, { id: 'missions', n: 'Missions', ic: 'ic/target', c: '#d81b60' }, { id: 'parking', n: 'Parking', ic: 'ic/ticket', c: '#1e88e5' },
-  { id: 'logement', n: 'Logement', ic: 'ic/key', c: '#00897b' }, { id: 'publics', n: 'Services publics', ic: 'ic/shield', c: '#5e35b1' }, { id: 'fournisseurs', n: 'Fournisseurs', ic: 'Box', c: '#b26a00' }, { id: 'internet', n: 'Internet', ic: 'Planet', c: '#2e7d32' },
+  { id: 'reveil', n: 'Réveil', ic: 'ic/clock', c: '#6a3fb5' }, { id: 'logement', n: 'Logement', ic: 'ic/key', c: '#00897b' }, { id: 'publics', n: 'Services publics', ic: 'ic/shield', c: '#5e35b1' }, { id: 'fournisseurs', n: 'Fournisseurs', ic: 'Box', c: '#b26a00' }, { id: 'internet', n: 'Internet', ic: 'Planet', c: '#2e7d32' },
 ];
 const $ = (id) => document.getElementById(id);
 function phoneNotify(app, text) {
   const hh = String(Math.floor(GT.min / 60)).padStart(2, '0') + ':' + String(Math.floor(GT.min % 60)).padStart(2, '0');
-  PH.notifs.unshift({ app, text, hh }); PH.notifs.length = Math.min(PH.notifs.length, 20);
-  const b = $('phBadge'); if (b) { b.textContent = PH.notifs.length; b.style.display = 'block'; }
-  if (PH.open && !PH.app && !uiBusy($('phone'))) phoneRender();
+  PH.notifs.unshift({ app, text, hh }); PH.notifs.length = Math.min(PH.notifs.length, 30); PH.unseen++;
+  const b = $('phBadge'); if (b) { b.textContent = PH.unseen; b.style.display = 'block'; }
+  if (PH.open) { PH.tick = { t: app + ' · ' + text, until: performance.now() + 3200 }; phoneStatus(); if (PH.shade) phoneShadeRender(); setTimeout(phoneStatus, 3300); } // phone open: a line in the status bar for 3 s, the apps stay visible
 }
+// ---- notifications in a pull-down shade (Dec 2026): pull down the status bar (or tap it) to see them, push up (or tap the bar) to close
+function phoneStatus() { const sb = $('phStatus'); if (!sb) return; const hh = String(Math.floor(GT.min / 60)).padStart(2, '0') + ':' + String(Math.floor(GT.min % 60)).padStart(2, '0'), tk = PH.tick && performance.now() < PH.tick.until ? PH.tick.t : null;
+  sb.innerHTML = ''; sb.classList.toggle('tick', !!tk); const mid = tk ? pel('span', 'phtk', tk) : pel('span', 'phm', '💵 ' + M.money + ' $');
+  const bell = pel('span', 'phbell' + (PH.unseen ? ' new' : ''), (PH.unseen ? '🔔 ' + PH.unseen : '🔔') + (PH.shade ? ' ▴' : ' ▾')); sb.append(pel('span', '', hh), mid, bell, pel('span', '', (PH.battery < 20 ? '🪫 ' : '🔋 ') + Math.round(PH.battery) + ' %'));
+  if (!sb._pull) { sb._pull = 1; let y0 = null; sb.onpointerdown = (e) => { y0 = e.clientY; }; sb.onpointermove = (e) => { if (y0 != null && e.clientY - y0 > 18) { y0 = null; phoneShade(true); } }; sb.onpointerup = () => { if (y0 != null) phoneShade(!PH.shade); y0 = null; }; } }
+function phoneShade(v) { PH.shade = v; if (v) { PH.unseen = 0; const b = $('phBadge'); if (b) b.style.display = 'none'; } phoneShadeRender(); phoneStatus(); }
+function phoneShadeRender() { const scr = $('phScreen'); if (!scr) return; let sh = $('phShade'); if (!sh) { sh = pel('div'); sh.id = 'phShade'; scr.append(sh); let y0 = null; sh.onpointerdown = (e) => { y0 = e.clientY; }; sh.onpointermove = (e) => { if (y0 != null && y0 - e.clientY > 30) { y0 = null; phoneShade(false); } }; sh.onpointerup = () => { y0 = null; }; }
+  sh.style.top = ($('phStatus') ? $('phStatus').offsetHeight : 20) + 'px'; sh.classList.toggle('on', PH.shade); sh.innerHTML = ''; if (!PH.shade) return;
+  const hd = pel('div', 'phsh'); hd.append(pel('b', '', 'Notifications')); if (PH.notifs.length) { const cl = pel('button', '', 'Tout effacer'); cl.onclick = (e) => { e.stopPropagation(); PH.notifs = []; phoneShadeRender(); phoneStatus(); }; hd.append(cl); } sh.append(hd);
+  if (!PH.notifs.length) sh.append(pel('p', 'phsn', 'Rien de nouveau'));
+  for (const n of PH.notifs) { const r = pel('div', 'phn'); r.append(pel('small', '', n.hh + ' · ' + n.app), pel('span', '', n.text)); sh.append(r); }
+  const up = pel('button', 'phup', '▴ Fermer'); up.onclick = () => phoneShade(false); sh.append(up); }
 function togglePhone(v = !PH.open) {
   PH.open = v; $('phone').classList.toggle('on', v); document.body.classList.toggle('phon', v);
-  if (v) { keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); $('phBadge').style.display = 'none'; phoneRender(); }
+  if (v) { keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); $('phBadge').style.display = 'none'; phoneRender(); } else if (PH.shade) phoneShade(false);
 }
 function phoneGo(app) { PH.stack.push(PH.app); PH.app = app; phoneRender(); }
 function phoneBack() { if (PH.app) { PH.app = PH.stack.pop() || null; phoneRender(); } else togglePhone(false); }
@@ -9781,7 +9820,8 @@ function taxiDests(c) { // main places of THIS city + home / office / factory wh
   const inC = (x, z) => cityAt(x, z) === c || (cityAt(x, z) && cityAt(x, z).name === c.name), r = [];
   if (L.home !== null && L.home !== undefined) { const h = doors[L.home], b = h.unit ? h.of : h; if (inC(b.x, b.z)) r.push(['🏠 Ma résidence principale', b.x + b.out[0] * 2, b.z + b.out[1] * 2]); }
   if (L.fin && L.fin.desk != null) { const d = doors.find(x => x.service === 'finance'); if (d && inC(d.x, d.z)) r.push(['💼 Mon bureau', d.x + d.out[0] * 2, d.z + d.out[1] * 2]); }
-  if (myCompany()) { const f = jobSpots.filter(s => s.kind === 'factory' && inC(s.pos.x, s.pos.z)).sort((a, b) => pdist(a.pos.x, a.pos.z) - pdist(b.pos.x, b.pos.z))[0]; if (f) r.push(['🏭 Mon usine', f.pos.x, f.pos.z]); }
+  try { if (myFactory()) { const f = facSpots()[L.fac.i]; if (f && inC(f.pos.x, f.pos.z)) r.push(['🏭 Mon usine', f.pos.x, f.pos.z]); } } catch (e) {} // the player's own factory (it was the nearest factory of the city, often a NPC one)
+  for (const [id, b] of Object.entries(L.biz || {})) { const d = doors[+id]; if (!d || !b || (d.service || d.type) !== 'bureaux' || !inC(d.x, d.z)) continue; r.push(['🏢 Bureau de mon entreprise', d.x + d.out[0] * 2, d.z + d.out[1] * 2]); }
   for (const [k, s] of Object.entries(SERVICES)) { const d = doors.filter(x => x.service === k && inC(x.x, x.z)).sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z))[0]; if (d) r.push([s.label, d.x + d.out[0] * 2, d.z + d.out[1] * 2]); }
   r.push(['🏙️ Centre de ' + c.name, c.x + P / 2 - 26, c.z + P / 2 - 26]);
   { const AP = WORLD.airports.find(a => a.c === c.name); if (AP) { const [x, z] = apW(AP, 0, 150); r.push(['✈️ Aéroport (parking devant le terminal)', x, z]); } }
@@ -9797,9 +9837,13 @@ function callTaxi(c) {
   TX = { c, obj, path, i: 1, stage: 'come', wait: player.pos.clone() }; L.gps = null; banner('🚕 Taxi en route vers toi', 1800); phoneNotify('🚕 Taxi', 'Un taxi de ' + c.name + ' arrive');
 }
 function taxiEnd() { if (!TX) return; if (TX.stage === 'ride') { player.onBus = null; player.ch.o.visible = true; } scene.remove(TX.obj); TX = null; }
+function taxiElsewhere(c) { const out = [], inC = (x, z) => cityAt(x, z) === c || (cityAt(x, z) && cityAt(x, z).name === c.name), nm = (x, z) => (cityAt(x, z) || {}).name || 'hors des villes'; // the player's places a taxi of this city cannot reach
+  try { if (myFactory()) { const f = facSpots()[L.fac.i]; if (f && !inC(f.pos.x, f.pos.z)) out.push('Mon usine (' + nm(f.pos.x, f.pos.z) + ')'); } } catch (e) {}
+  for (const [id, b] of Object.entries(L.biz || {})) { const d = doors[+id]; if (d && b && (d.service || d.type) === 'bureaux' && !inC(d.x, d.z)) out.push('Bureau de mon entreprise (' + nm(d.x, d.z) + ')'); }
+  return out; }
 function taxiBoard() { // in the taxi: choose one of the fixed destinations
-  const c = TX.c; openMenu('🚕 Taxi · ' + c.name, taxiDests(c).map(([n, x, z]) => { const route = taxiRoute(c, TX.obj.position, new THREE.Vector3(x, 0, z)), price = 2 + Math.round(routeLen(route) / 50);
-    return { t: n + ' — ' + price + ' $', fn: () => { if (!payMoney(price)) return; closeMenu(); TX.path = route; TX.i = 1; TX.stage = 'ride'; TX.dest = { x, z, n }; player.onBus = { obj: TX.obj, taxi: true }; player.ch.o.visible = false; banner('🚕 Direction : ' + n, 1600); }, keep: false }; }), 'Destinations de ' + c.name + ' uniquement : les taxis ne font pas de trajets entre les villes.');
+  const c = TX.c, far = taxiElsewhere(c); openMenu('🚕 Taxi · ' + c.name, taxiDests(c).map(([n, x, z]) => { const route = taxiRoute(c, TX.obj.position, new THREE.Vector3(x, 0, z)), price = 2 + Math.round(routeLen(route) / 50);
+    return { t: n + ' — ' + price + ' $', fn: () => { if (!payMoney(price)) return; closeMenu(); TX.path = route; TX.i = 1; TX.stage = 'ride'; TX.dest = { x, z, n }; player.onBus = { obj: TX.obj, taxi: true }; player.ch.o.visible = false; banner('🚕 Direction : ' + n, 1600); }, keep: false }; }).concat(far.length ? [{ sep: 'Dans une autre ville : ' + far.join(' · ') }] : []), 'Destinations de ' + c.name + ' uniquement : les taxis ne font pas de trajets entre les villes.');
 }
 function updateTaxi(dt) {
   if (!TX) return; const o = TX.obj;
@@ -9838,7 +9882,53 @@ function qBtn(c, t, fn, dis, pri) { const b = pel('button', 'qbtn' + (pri ? ' pr
 function qEmpty(s, ic, t, sub) { const e = pel('div', 'qempty'); e.append(QI(ic), pel('b', '', t)); if (sub) e.append(pel('p', '', sub)); s.append(e); return e; }
 function qBar(c, label, pct, tone) { const r = pel('div', 'qbar'); const top = pel('div', 'qbt'); top.append(pel('span', '', label), pel('b', '', Math.round(pct) + ' %')); const tr = pel('i'), f = pel('u'); f.style.width = Math.max(0, Math.min(100, pct)) + '%'; f.className = 't-' + (tone || (pct < 25 ? 'bad' : pct < 60 ? 'mid' : 'ok')); tr.append(f); r.append(top, tr); c.append(r); return r; }
 function qChips(c, list) { const w = pel('div', 'qchips'); for (const t of list) w.append(pel('span', '', t)); c.append(w); return w; }
+// ---- alarm clock and reminders (Dec 2026), « Réveil » app: at the time the phone rings (sound, panel Arrêter / Répéter 10 min, notification);
+// an alarm also wakes the player up when he sleeps. Alarms: a time of the day, once or every day. Reminders: a text and a moment (game time).
+const ALM = { ring: null, ctx: null, snd: null, stopT: null };
+const almList = () => L.alarms || (L.alarms = []);
+const almHM = (m) => String(Math.floor(((m % 1440) + 1440) % 1440 / 60)).padStart(2, '0') + ':' + String(Math.floor(((m % 60) + 60) % 60)).padStart(2, '0');
+const almIn = (t) => { const d = Math.max(0, Math.round(t - gameNow())); return d < 60 ? d + ' min' : Math.floor(d / 60) + ' h' + (d % 60 ? ' ' + String(d % 60).padStart(2, '0') : ''); };
+function almNextAt(m, from = gameNow()) { let t = Math.floor(from / 1440) * 1440 + m; if (t <= from + 0.01) t += 1440; return t; }
+function almAddAlarm(m, daily) { almList().push({ id: Date.now() + Math.random(), k: 'reveil', m, daily, on: true, at: almNextAt(m) }); }
+function almAddReminder(at, label) { almList().push({ id: Date.now() + Math.random(), k: 'rappel', at, label: (label || '').trim().slice(0, 60) || 'Rappel', on: true }); }
+function almUpcoming() { return almList().filter(a => a.on && a.at != null).sort((a, b) => a.at - b.at); }
+function almSound(on) { clearInterval(ALM.snd); ALM.snd = null; if (!on || L.almMute) return;
+  try { const C = ALM.ctx || (ALM.ctx = new (window.AudioContext || window.webkitAudioContext)()); if (C.state === 'suspended') C.resume();
+    const beep = () => { const t = C.currentTime; for (let k = 0; k < 4; k++) { const o = C.createOscillator(), g = C.createGain(), a = t + k * 0.17; o.type = 'square'; o.frequency.value = k % 2 ? 988 : 880; g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime(0.07, a + 0.01); g.gain.linearRampToValueAtTime(0, a + 0.12); o.connect(g).connect(C.destination); o.start(a); o.stop(a + 0.13); } };
+    beep(); ALM.snd = setInterval(beep, 1100); } catch (e) {} }
+function almRing(a) { const rem = a.k === 'rappel', title = rem ? '⏰ Rappel' : '⏰ Réveil', txt = rem ? a.label : 'Il est ' + almHM(a.m);
+  phoneNotify(title, rem ? a.label + ' (' + almHM(a.at) + ')' : 'Il est ' + almHM(a.m)); ALM.ring = { a, title, txt };
+  let el = $('almRing'); if (!el) { el = pel('div'); el.id = 'almRing'; document.body.append(el); }
+  el.innerHTML = ''; const t = pel('div', 'art'); t.append(pel('b', '', title), pel('span', '', txt)); const bs = pel('div', 'arb'), stop = pel('button', 'pri', 'Arrêter'), sn = pel('button', '', 'Répéter dans 10 min');
+  stop.onclick = () => almStop(); sn.onclick = () => { almAddReminder(gameNow() + 10, rem ? a.label : 'Réveil (répétition)'); almStop(); banner('⏰ Ça sonnera dans 10 min', 1400); }; bs.append(stop, sn); el.append(t, bs); el.classList.add('on');
+  almSound(true); clearTimeout(ALM.stopT); ALM.stopT = setTimeout(almStop, 45000); }
+function almStop() { almSound(false); clearTimeout(ALM.stopT); ALM.ring = null; const el = $('almRing'); if (el) el.classList.remove('on'); if (PH.open && PH.app === 'reveil') phoneRender(); }
+function alarmTick() { const L2 = L.alarms; if (!L2 || !L2.length) return; const now = gameNow(); let ch = false;
+  for (const a of L2.slice()) { if (!a.on || a.at == null || now < a.at) continue; ch = true;
+    if (now - a.at < 720) almRing(a); else phoneNotify('⏰ ' + (a.k === 'rappel' ? 'Rappel manqué' : 'Réveil manqué'), a.k === 'rappel' ? a.label : almHM(a.m)); // a jump of more than 12 h (old save): no ringing, just the notice
+    if (a.k === 'rappel') L2.splice(L2.indexOf(a), 1); else if (a.daily) a.at = almNextAt(a.m, now); else { a.on = false; a.at = null; } }
+  if (ch && PH.open && PH.app === 'reveil') phoneRender(); }
 const APP = {
+  reveil(s) { const now = gameNow(), up = almUpcoming(), nx = up[0];
+    qHero(s, { ic: 'clock', k: 'Il est', v: almHM(GT.min), sub: nx ? 'Prochaine sonnerie ' + almHM(nx.at) + ' (dans ' + almIn(nx.at) + ')' : 'Aucune sonnerie prévue' });
+    if (ALM.ring) { const k = qCard(s, 'Ça sonne', 'clock'); qText(k, ALM.ring.txt); qAct(k, { ic: 'close', t: 'Arrêter', pri: true, fn: almStop }); }
+    const inp = (type, val, ph) => { const i = pel('input', 'psearch'); i.type = type; if (val != null) i.value = val; if (ph) i.placeholder = ph; i.onkeydown = (e) => e.stopPropagation(); i.onkeyup = (e) => e.stopPropagation(); return i; };
+    const tm = (i) => { const [h, m] = (i.value || '').split(':').map(Number); return isFinite(h) && isFinite(m) ? h * 60 + m : null; };
+    { const k = qCard(s, 'Nouveau réveil', 'plus', 'il te réveille aussi quand tu dors'); const ti = inp('time', almHM(Math.ceil((GT.min + 60) / 15) * 15)); k.append(ti); PH.almDaily = PH.almDaily ?? true;
+      qAct(k, { ic: PH.almDaily ? 'check' : 'minus', t: PH.almDaily ? 'Tous les jours' : 'Une seule fois', sub: 'touche pour changer', fn: () => { PH.almDaily = !PH.almDaily; } });
+      qAct(k, { ic: 'clock', t: 'Ajouter le réveil', pri: true, fn: () => { const m = tm(ti); if (m == null) return banner('Choisis une heure', 1200); almAddAlarm(m, PH.almDaily); banner('⏰ Réveil ' + almHM(m) + (PH.almDaily ? ' tous les jours' : ''), 1400); } }); }
+    { const k = qCard(s, 'Nouveau rappel', 'chat', 'ça sonne au moment choisi'); const li = inp('text', PH.almLabel || '', 'Ex. : récolter les tomates'); li.oninput = () => { PH.almLabel = li.value; }; k.append(li);
+      const g = qGrid(k); for (const [n, d] of [['Dans 15 min', 15], ['Dans 30 min', 30], ['Dans 1 h', 60], ['Dans 3 h', 180]]) qBtn(g, n, () => { almAddReminder(gameNow() + d, li.value); PH.almLabel = ''; banner('⏰ Rappel à ' + almHM(gameNow() + d), 1400); });
+      const ti = inp('time', almHM(Math.ceil((GT.min + 120) / 15) * 15)); k.append(ti); qAct(k, { ic: 'calendar', t: 'Rappel à cette heure', fn: () => { const m = tm(ti); if (m == null) return banner('Choisis une heure', 1200); const at = almNextAt(m); almAddReminder(at, li.value); PH.almLabel = ''; banner('⏰ Rappel à ' + almHM(at), 1400); } }); }
+    const al = almList().filter(a => a.k === 'reveil'), rm = almList().filter(a => a.k === 'rappel').sort((a, b) => a.at - b.at);
+    { const k = qCard(s, 'Mes réveils', 'clock', al.length ? String(al.length) : ''); if (!al.length) qText(k, 'Aucun réveil', 'dim');
+      for (const a of al) { qAct(k, { ic: a.on ? 'check' : 'minus', t: almHM(a.m) + (a.daily ? ' · tous les jours' : ' · une fois'), sub: a.on ? 'Activé · sonne dans ' + almIn(a.at) + ' · touche pour couper' : 'Coupé · touche pour activer', fn: () => { a.on = !a.on; a.at = a.on ? almNextAt(a.m) : null; } });
+        qAct(k, { ic: 'trash', t: 'Supprimer ' + almHM(a.m), warn: true, fn: () => { L.alarms.splice(L.alarms.indexOf(a), 1); } }); } }
+    { const k = qCard(s, 'Mes rappels', 'chat', rm.length ? String(rm.length) : ''); if (!rm.length) qText(k, 'Aucun rappel', 'dim');
+      for (const a of rm) qAct(k, { ic: 'trash', t: almHM(a.at) + ' · ' + a.label, sub: 'dans ' + almIn(a.at) + ' · touche pour supprimer', fn: () => { L.alarms.splice(L.alarms.indexOf(a), 1); } }); }
+    { const k = qCard(s, 'Sonnerie', 'settings'); qAct(k, { ic: L.almMute ? 'minus' : 'check', t: L.almMute ? 'Son coupé' : 'Son activé', sub: 'touche pour changer', fn: () => { L.almMute = !L.almMute; } });
+      qAct(k, { ic: 'clock', t: 'Tester la sonnerie', fn: () => { almSound(true); setTimeout(() => { if (!ALM.ring) almSound(false); }, 2300); } }); }
+  },
   biens(s) { const P = myPlaces();
     if (!P.length) { qEmpty(s, 'house', 'Aucun bien pour l’instant', 'Achète un logement à l’accueil d’un immeuble, une usine à l’agence immobilière ou un véhicule à la concession.'); return; }
     qHero(s, { ic: 'crown', k: 'Patrimoine', v: P.length + ' bien' + (P.length > 1 ? 's' : ''), sub: 'Touche un bien pour lancer le GPS' });
@@ -9859,7 +9949,7 @@ const APP = {
     qHero(s, { ic: 'star', k: 'Taxis de ' + c.name, v: 'dès 2 $', sub: '+ 1 $ par 50 m de route' });
     if (TX) { const k = qCard(s, 'Ma course', 'clock'); qText(k, TX.stage === 'come' ? 'Ton taxi arrive…' : TX.stage === 'wait' ? 'Ton taxi t’attend : approche-toi et appuie sur E.' : 'Course en cours.'); if (TX.stage !== 'ride') qAct(k, { ic: 'close', t: 'Annuler le taxi', warn: true, fn: () => taxiEnd() }); return; }
     qAct(s, { ic: 'chat', t: 'Appeler un taxi ici', sub: 'Il vient te chercher sur la route', pri: true, fn: () => { if (inside || player.inCar) { banner(inside ? 'Sors du bâtiment d’abord' : 'Descends de voiture d’abord', 1400); return; } callTaxi(c); togglePhone(false); } });
-    const k = qCard(s, 'Destinations', 'pin', 'au choix dans le taxi'); qChips(k, taxiDests(c).map(([n]) => n));
+    const k = qCard(s, 'Destinations', 'pin', 'au choix dans le taxi'); qChips(k, taxiDests(c).map(([n]) => n)); { const far = taxiElsewhere(c); if (far.length) qText(k, 'Dans une autre ville (taxi de là-bas) : ' + far.join(' · '), 'dim'); }
   },
   urgences(s) { const hp = L.needs.sante ?? 100;
     const k = qCard(s, 'Ma santé', 'plus'); qBar(k, L.sick ? 'Santé · malade' : 'Santé', hp);
@@ -9974,8 +10064,7 @@ const APP = {
 function phoneRender() { keepScroll($('phBody'), PH.app || 'home', phoneRender0); }
 function phoneRender0() {
   const scr = $('phScreen'); if (!scr) return;
-  const sb = $('phStatus'); const hh = String(Math.floor(GT.min / 60)).padStart(2, '0') + ':' + String(Math.floor(GT.min % 60)).padStart(2, '0');
-  sb.innerHTML = ''; sb.append(pel('span', '', hh), pel('span', 'phm', '💵 ' + M.money + ' $'), pel('span', '', (PH.battery < 20 ? '🪫 ' : '🔋 ') + Math.round(PH.battery) + ' %'));
+  const hh = String(Math.floor(GT.min / 60)).padStart(2, '0') + ':' + String(Math.floor(GT.min % 60)).padStart(2, '0'); phoneStatus(); if (PH.shade) phoneShadeRender();
   const body = $('phBody'); body.innerHTML = ''; PH.mapCanvas = null; PH.gpsBox = null;
   if (!PH.app) {
     body.style.setProperty('--ac', '#1d2740'); { const W = wxState(), lab = { clair: '☀️ Ciel dégagé', nuageux: '☁️ Nuageux', pluie: '🌧️ Pluie' }[W.s] || ''; const hd = qHero(body, { k: 'Jour ' + GT.day, v: hh, sub: lab }); hd.classList.add('home'); }
@@ -9983,9 +10072,6 @@ function phoneRender0() {
     const grid = pel('div', 'pgrid'); body.append(grid);
     const fill = () => { grid.innerHTML = ''; for (const a of APPS.filter(a => a.n.toLowerCase().includes(PH.q.toLowerCase()))) { const b = pel('button', 'papp'); const im = pel('img'); im.src = 'ui/' + a.ic + '.png'; b.append(im, pel('span', '', a.n)); b.onclick = () => phoneGo(a.id); grid.append(b); } };
     q.oninput = () => { PH.q = q.value; fill(); }; q.onkeydown = (e) => e.stopPropagation(); fill();
-    const nt = qCard(body, 'Notifications', 'chat', PH.notifs.length ? String(PH.notifs.length) : '');
-    if (!PH.notifs.length) qText(nt, 'Rien de nouveau', 'dim');
-    for (const n of PH.notifs.slice(0, 2)) { const r = pel('div', 'qnot'); r.append(pel('small', '', n.hh + ' · ' + n.app), pel('span', '', n.text)); nt.append(r); }
   } else {
     const a = APPS.find(x => x.id === PH.app); body.style.setProperty('--ac', a.c || '#1d2740'); const h = pel('div', 'phead'); const im = pel('img'); im.src = 'ui/' + a.ic + '.png'; h.append(im, pel('b', '', a.n)); body.append(h);
     APP[PH.app](body);
@@ -10059,7 +10145,7 @@ function updatePhone(dt) {
   if (inside) PH.battery = Math.min(100, PH.battery + dt * 2);
   if (PH.order) { PH.order.t -= dt; if (PH.order.t <= 0) { chest[PH.order.id] = (chest[PH.order.id] || 0) + 1; phoneNotify('🛵 Livraison', ITEMS[PH.order.id].n + ' livré chez toi (coffre)'); PH.order = null; } }
   for (const [k, f] of [['parking', updatePaid], ['fourrière', () => updateImpound(dt)], ['barrières', () => updateGates(dt)], ['gps', updateGpsStrip], ['contrats', () => updateContracts(dt)], ['bourse', marketTick]]) try { f(); } catch (e) { frameErr(k, e); }
-  try { ecoTick(); } catch (e) { frameErr('économie', e); } updateTaxes(); updatePrison(); updateSirens(performance.now() / 1000); updateCallouts(dt, performance.now() / 1000);
+  try { ecoTick(); } catch (e) { frameErr('économie', e); } try { alarmTick(); } catch (e) { frameErr('réveil', e); } updateTaxes(); updatePrison(); updateSirens(performance.now() / 1000); updateCallouts(dt, performance.now() / 1000);
   if (M.active !== PH.lastMis) { PH.lastMis = M.active; if (M.active) gpsOpen(); }
   if (J.task !== PH.lastTask) { PH.lastTask = J.task; if (J.task) phoneNotify(JOBS[J.job] ? JOBS[J.job].icon + ' ' + JOBS[J.job].label : '💼 Métier', J.task.goal || 'Nouvelle tâche'); }
   phTick += dt; if (PH.open && phTick > (PH.app === 'carte' ? 0.1 : 0.5)) { phTick = 0; if (PH.app === 'carte') { drawPhoneMap(); drawPhoneGps(); } else { const sb = $('phStatus'); if (sb && sb.firstChild) { sb.firstChild.textContent = String(Math.floor(GT.min / 60)).padStart(2, '0') + ':' + String(Math.floor(GT.min % 60)).padStart(2, '0'); if (sb.children[1]) sb.children[1].textContent = '💵 ' + M.money + ' $'; } } }
@@ -10190,7 +10276,9 @@ function start() {
         const s = jobSpots.find(s => s.kind === 'farm'); player.pos.copy(s.pos); step(); jobAction();
         farmData().seeds.carotte = 1; const pl = plots[0]; player.pos.set(pl.x + 2.9, 0, pl.z); step(); jobAction(); jobAction(); pl.ready = 0; step(); step(); jobAction();
         window.MSTATE = { job: J.job, inv: J.inv, plots: plots.map(p => p.state) }; const look = Q.get('crops') ? Q.get('crops').split(',') : ['ble', 'tomate']; look.forEach((c, i) => { const q = plots[1 + i]; if (!q) return; q.state = 'mur'; q.crop = c; setPlot(q); }); plots[1 + look.length].state = 'pousse'; plots[1 + look.length].crop = 'carotte'; setPlot(plots[1 + look.length]);
-        if (Q.get('crops')) { FARM.lib = 1; window.PENDING = libEnsureAll(FARM_LIB).then(() => plots.forEach(q => q.state === 'mur' && setPlot(q))); }
+        if (Q.get('stages')) [['vide', null], ['seme', 'tomate'], ['pousse', 'tomate'], ['mur', 'tomate']].forEach(([st2, c], i) => { const q = plots[1 + i]; if (q) { q.state = st2; q.crop = c; q.ready = gameNow() + 1e6; setPlot(q); } });
+        if (Q.get('crops') || Q.get('stages')) { FARM.lib = 1; window.PENDING = libEnsureAll(FARM_LIB).then(() => { plots.forEach(q => setPlot(q)); FARM.lodT = 0; farmLod(); { const FTB = {}; let tri = 0, dc = 0, triAll = 0; for (const g of PLOTO.values()) g.traverse(o => { if (!o.isInstancedMesh) return; const t = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 * o.count; triAll += t; let v = true; for (let q = o; q; q = q.parent) if (!q.visible) v = false; if (v) { tri += t; dc++; const k = (o.parent && o.parent.userData.lod ? 'base' : o.parent && o.parent.parent && o.parent.parent.userData.lod && o.parent === o.parent.parent.userData.lod[1] ? 'far' : 'near') + ':' + o.geometry.index?.count; FTB[k] = (FTB[k] || 0) + t; } }); console.log('FARMTRI visible=' + Math.round(tri) + ' draws=' + dc + ' allNear+far=' + Math.round(triAll) + ' ' + Object.entries(FTB).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => k + '=' + Math.round(v)).join(' ')); }
+            console.log('FARMLIB ' + FARM_LIB.filter(n => !proto[n]).join(',') + ' plots=' + plots.length + ' ' + plots.map(q => q.state + ':' + q.crop).join(' ')); }); }
         cam.yaw = -0.6; cam.dist = 24; cam.pitch = 0.6; if (Q.get('far')) { cam.dist = +Q.get('far'); cam.pitch = +(Q.get('pitch') || 0.9); cam.yaw = +(Q.get('yaw') || -0.6); player.pos.set(plots[+(Q.get('at') || 5)].x, 0, plots[+(Q.get('at') || 5)].z); } if (Q.get('ghost')) { farmPlaceStart(plots[1]); player.heading = 0; player.pos.set(plots[+Q.get('ghost')].x, 0, plots[+Q.get('ghost')].z - 9); } if (Q.get('yard')) { const h = jobSpots.find(s => s.kind === 'farmoffice'); player.pos.set(h.pos.x + 10, 0, h.pos.z + 16); } for (let i = 0; i < 3; i++) step();
       } else if (auto === 'mgrstrat') { // NPC manager strategies (Dec 2026): presets, never below the minimum margin, product choice, orders made to measure, loss confirmation in the sales tab, old-save migration, Directeur tab
         game.on = true; window.PENDING = (async () => { const o = {}; try { const E = ecoState(); let co;
@@ -10255,6 +10343,17 @@ function start() {
         game.on = true; window.PENDING = (async () => { await loadVeh('Truck_030').catch(() => {}); const E = ecoState(); delete E.companies[playerId()]; L.fac = null; L.facMig = true; ECO.createCompany(E.companies, playerId(), 'Colis Test', 'livraison'); const co = myCompany(); initWarehouses(); const w0 = WH.list[0]; whState()[w0.d.id] = { mode: 'rent', size: w0.size, extra: 0, day: GT.day, store: ECO.newStore(ECO.WH_START_SLOTS) }; L.truck = 'own';
           const tr = companyTruck(); co.ship = []; const now = Math.floor(gameNow()); for (let k = 0; k < 80 && co.ship.length < 3; k++) { const x = dlvNew(co, now); if (x && x.from.wh) { x.state = 'acceptée'; co.ship.push(x); } }
           player.inCar = tr; tr.speed = 0; player.ch.o.visible = false; const z0 = w0.zones[0]; tr.obj.position.set(z0.pos.x, SW + 0.24, z0.pos.z); player.pos.copy(z0.pos); updateZones(); window.DLVUI = { open: !!DLV.ui, n: DLV.ui ? DLV.ui.items.length : 0, grid: DLV.ui && DLV.ui.G }; })();
+      } else if (auto === 'farm3') { // Valley Farm, the 3 crops of the farm pack (pumpkin, cabbage, sunflower): seeds, sow, water, ripen, harvest, depot, stand
+        game.on = true; window.PENDING = (async () => { const o = {}, vis = () => UI.open ? [...document.querySelectorAll('#menu button')] : [], rows = () => vis().map(b => b.textContent.trim()), click = (re) => { const b = vis().find(b => re.test(b.textContent)); if (b) b.click(); return !!b; };
+          try { M.money = 1000; const off = jobSpots.find(s => s.kind === 'farmoffice'), dsp = jobSpots.find(s => s.kind === 'depot' && s.dep === FARM.dep), stand = jobSpots.find(s => s.kind === 'farm');
+          player.pos.copy(off.pos); step(); jobAction(); click(/Devenir fermier/); o.job = J.job; click(/Acheter des graines/); o.seedRows = rows().filter(t => /Citrouilles|Choux|Tournesols/.test(t)).map(t => t.slice(0, 60));
+          for (const re of [/^🎃\s*Citrouilles/, /^🥬\s*Choux/, /^🌻\s*Tournesols/]) click(re); o.seeds = { ...farmData().seeds }; o.money1 = M.money; closeMenu();
+          await libEnsureAll(FARM_LIB); o.missing = FARM_LIB.filter(n => !proto[n]); o.plots = [];
+          for (const [k, c] of [[0, 'Citrouilles'], [1, 'Choux'], [2, 'Tournesols']]) { const pl = plots[k]; pl.state = 'vide'; pl.crop = null; setPlot(pl); player.pos.set(pl.x, 0, pl.z + 3); step(); jobAction(); click(new RegExp(c)); const a = pl.state + ':' + pl.crop; jobAction(); const b = pl.state; GT.min += 40; step(); const r = pl.state; const near = PLOTO.get(pl).userData.lod[0].children.length; jobAction(); o.plots.push([a, b, r, pl.state, near]); }
+          o.inv = { ...J.inv }; o.accept = ['citrouille', 'chou', 'tournesol'].map(c => ECO.depotAccepts('ferme', c)); o.names = ['citrouille', 'chou', 'tournesol'].map(c => ECO.itemName(c) + ' ' + ECO.RAW[c].p + ' / stand ' + PRICES[c]);
+          player.pos.copy(dsp.pos); step(); jobAction(); o.depotRows = rows().filter(t => /Citrouilles|Choux|Tournesols/.test(t)).map(t => t.slice(0, 50)); click(/Déposer 10 Citrouilles/); o.store = { ...depotStore(FARM.dep).items }; const m0 = M.money; click(/Vendre 10 Citrouilles/); o.market = M.money - m0; closeMenu();
+          player.pos.copy(stand.pos); step(); const m1 = M.money; jobAction(); o.stand = M.money - m1; o.invAfter = { ...J.inv };
+          } catch (e) { o.err = e.message + ' @ ' + String(e.stack).split('\n').slice(0, 2).join(' | '); } o.errs = (window.ERRS || []).slice(0, 3); const js = JSON.stringify(o); for (let i = 0; i < js.length; i += 250) console.log('MGR ' + String(i / 250).padStart(2, '0') + ' ' + js.slice(i, i + 250)); })();
       } else if (auto === 'farm2') { // Valley Farm: office (seeds), sow a chosen crop, water, ripen, harvest, move a parcel (free / taken spot), depot (deposit, market), stand, zones A/B, farmhouse, save
         game.on = true; window.PENDING = (async () => { const o = {}, vis = () => UI.open ? [...document.querySelectorAll('#menu button')] : [], rows = () => vis().map(b => b.textContent.trim()), click = (re) => { const b = vis().find(b => re.test(b.textContent)); if (b) b.click(); return !!b; };
           M.money = 1000; const off = jobSpots.find(s => s.kind === 'farmoffice'), hs = jobSpots.find(s => s.kind === 'farmhouse'), dsp = jobSpots.find(s => s.kind === 'depot' && s.dep === FARM.dep), stand = jobSpots.find(s => s.kind === 'farm'); o.spots = [!!off, !!hs, !!dsp, !!stand];
@@ -11034,8 +11133,35 @@ function start() {
       } else if (auto === 'phoneall') { // every phone app, one screenshot each (home first)
         game.on = true; M.money = 320; L.bank = 1500; if (Q.get('rich')) { try { setHome(doors.find(d => d.type === 'appart' && !d.unit), false); buyDealerCar(doors.find(d => d.service === 'concession'), ['Car_1_A', 'Citadine', 0, 0, 90]); const c = L.owned[L.owned.length - 1]; c.hp = 62; c.fuel = 35; L.fines = 40; L.taxes = 25; phoneNotify('🔧 Réparateur', 'Exemple de notification'); } catch (e) { console.log('RICHERR ' + e.message); } } togglePhone(true); let qi = 0; const ids = APPS.map(a => a.id).filter(id => !Q.get('only') || Q.get('only').split(',').includes(id));
         window.NEXT = () => { phoneHome(); try { phoneGo(ids[qi++]); } catch (e) { console.log('PHERR ' + ids[qi - 1] + ' ' + e.message); } if (qi >= ids.length) window.NEXT = null; setTimeout(() => { window.DONE = 1; }, 400); };
+      } else if (auto === 'phonealm') { // phone: notifications in a pull-down shade, alarm clock and reminders (ring, snooze, stop, wake-up), taxi to the player's factory and company office
+        game.on = true; window.PENDING = (async () => { const o = {}, q = (sel) => document.querySelector(sel), qa = (sel) => [...document.querySelectorAll(sel)], wait = (ms) => new Promise(r => setTimeout(r, ms)), tap = (el) => { el.dispatchEvent(new PointerEvent('pointerdown', { clientY: 10, bubbles: true })); el.dispatchEvent(new PointerEvent('pointerup', { clientY: 10, bubbles: true })); };
+          try { GT.day = 3; GT.min = 9 * 60; for (let i = 0; i < 6; i++) phoneNotify('🏭 Usine', 'Notification ' + i); togglePhone(true); await wait(100);
+          o.home = { qnot: qa('#phBody .qnot').length, apps: qa('.papp').length, bell: q('#phStatus .phbell').textContent, shade: !!(q('#phShade') && q('#phShade').classList.contains('on')) };
+          tap(q('#phStatus')); await wait(250); o.open = { on: q('#phShade').classList.contains('on'), rows: qa('#phShade .phn').length, unseen: PH.unseen, badge: q('#phBadge').style.display, bell: q('#phStatus .phbell').textContent };
+          phoneNotify('🚕 Taxi', 'Arrivé : Mairie'); o.whileOpen = { rows: qa('#phShade .phn').length, tick: (q('#phStatus .phtk') || {}).textContent };
+          [...q('#phShade').querySelectorAll('button')].find(b => /Tout effacer/.test(b.textContent)).click(); o.cleared = qa('#phShade .phn').length; q('#phShade .phup').click(); await wait(250); o.closed = !q('#phShade').classList.contains('on');
+          // alarm clock app
+          phoneGo('reveil'); await wait(50); o.appTitle = (q('#phBody .phead b') || {}).textContent; const ti = q('#phBody input[type=time]'); ti.value = almHM(GT.min + 30); [...qa('#phBody .qact')].find(b => /Ajouter le réveil/.test(b.textContent)).click();
+          const li = q('#phBody input[type=text]'); li.value = 'Récolter les tomates'; li.dispatchEvent(new Event('input')); [...qa('#phBody .qbtn')].find(b => /15 min/.test(b.textContent)).click();
+          o.list = L.alarms.map(a => a.k + ' ' + (a.k === 'rappel' ? a.label + ' ' + almHM(a.at) : almHM(a.m) + ' daily=' + a.daily));
+          GT.min += 16; step(); await wait(50); o.ring1 = { on: q('#almRing').classList.contains('on'), txt: q('#almRing').textContent.slice(0, 80), notif: PH.notifs[0].app + ' ' + PH.notifs[0].text, left: L.alarms.length, snd: !!ALM.snd };
+          [...q('#almRing').querySelectorAll('button')].find(b => /Répéter/.test(b.textContent)).click(); o.snooze = { ring: !!ALM.ring, list: L.alarms.map(a => a.k + ' ' + almHM(a.at)), snd: !!ALM.snd };
+          GT.min += 11; step(); await wait(50); o.ring2 = !!ALM.ring && ALM.ring.a.k; q('#almRing button.pri').click(); o.stopped = !ALM.ring && !q('#almRing').classList.contains('on');
+          GT.min += 20; step(); o.ring3 = { alarm: !!ALM.ring, k: ALM.ring && ALM.ring.a.k, daily: L.alarms.filter(a => a.k === 'reveil').map(a => a.on + ' next ' + almHM(a.at)) }; almStop();
+          // sleep stops at the alarm
+          L.alarms = []; almAddAlarm((GT.min + 180) % 1440, true); L.needs.sommeil = 10; const t0 = gameNow(); sleepNow(100); await wait(2200); step(); o.sleep = { slept: Math.round(gameNow() - t0), ring: !!ALM.ring, sommeil: L.needs.sommeil, banner: (q('#banner') || {}).textContent }; almStop();
+          saveGame(); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); o.saved = (sv.x2.alarms || []).map(a => a.k + ' ' + almHM(a.m));
+          // taxi: the player's own factory and company office
+          const c = cityGrids()[0], inC = (x, z) => cityAt(x, z) && cityAt(x, z).name === c.name, fi = facSpots().findIndex(f => inC(f.pos.x, f.pos.z)), od = doors.findIndex(d => (d.service || d.type) === 'bureaux' && inC(d.x, d.z));
+          const E = ecoState(); delete E.companies[playerId()]; ECO.createCompany(E.companies, playerId(), 'Test', 'scierie'); L.fac = { i: fi, mode: 'buy', day: GT.day }; (L.biz = L.biz || {})[od] = { mode: 'rent', day: GT.day };
+          const D = taxiDests(c), f = facSpots()[fi], mine = D.find(d => /Mon usine/.test(d[0])), off = D.find(d => /Bureau de mon entreprise/.test(d[0])); o.taxi = { fi, od, usine: mine && Math.hypot(mine[1] - f.pos.x, mine[2] - f.pos.z) < 0.01, bureau: !!off, names: D.map(d => d[0]).slice(0, 6) };
+          L.fac = { i: facSpots().findIndex(f => !inC(f.pos.x, f.pos.z)), mode: 'buy', day: GT.day }; o.elsewhere = taxiElsewhere(c);
+          if (Q.get('view') === 'shade') { togglePhone(true); phoneHome(); for (let i = 0; i < 5; i++) phoneNotify(['👔 Directeur', '🚕 Taxi', '⏰ Rappel', '🏭 Usine', '📍 GPS'][i], ['Bois vendus +120 $', 'Arrivé : Mairie', 'Récolter les tomates (11:15)', 'Production terminée : 10 planches', 'Itinéraire vers Mon usine'][i]); phoneShade(true); }
+          else if (Q.get('view') === 'ring') { togglePhone(true); phoneGo('reveil'); almAddAlarm((GT.min + 60) % 1440, true); almAddReminder(gameNow() + 45, 'Payer le loyer'); phoneRender(); almRing({ k: 'rappel', at: gameNow(), label: 'Récolter les tomates', on: true }); almSound(false); }
+          else if (Q.get('view') === 'app') { togglePhone(true); L.alarms = []; almAddAlarm(7 * 60, true); almAddAlarm((GT.min + 90) % 1440, false); almAddReminder(gameNow() + 45, 'Payer le loyer'); phoneGo('reveil'); }
+          } catch (e) { o.err = e.message + ' @ ' + String(e.stack).split('\n').slice(0, 2).join(' | '); } o.errs = (window.ERRS || []).slice(0, 3); const js = JSON.stringify(o); for (let i = 0; i < js.length; i += 250) console.log('MGR ' + String(i / 250).padStart(2, '0') + ' ' + js.slice(i, i + 250)); })();
       } else if (auto === 'phone') {
-        game.on = true; M.money = 120; togglePhone(true); const a = Q.get('app'); if (a) phoneGo(a); if (a === 'internet') { PH.web = 'banque'; phoneRender(); }
+        game.on = true; M.money = 120; if (Q.get('notifs')) for (let i = 0; i < +Q.get('notifs'); i++) phoneNotify(['👔 Directeur', '🚕 Taxi', '📍 GPS', '🏭 Usine'][i % 4], ['Bois vendus +120 $', 'Arrivé : Mairie', 'Itinéraire vers Mon usine', 'Production terminée : 10 planches'][i % 4]); togglePhone(true); const a = Q.get('app'); if (a) phoneGo(a); if (a === 'internet') { PH.web = 'banque'; phoneRender(); }
         window.MSTATE = { apps: document.querySelectorAll('.papp').length, rows: document.querySelectorAll('#phBody .pr').length };
       } else if (auto === 'seattest') {
         const ch = makeChar(Object.keys(skinned)[0]); ch.o.position.set(0, 0, 0); ch.o.rotation.y = 0; scene.add(ch.o); ch.o.updateMatrixWorld(true);

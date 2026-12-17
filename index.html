@@ -112,6 +112,16 @@
   #phScreen{position:absolute;left:13.8%;top:10.9%;width:72.4%;height:76.7%;background:linear-gradient(#bfe3ff,#e9f5ff);overflow:hidden;display:flex;flex-direction:column;border-radius:3px}
   #phStatus{display:flex;justify-content:space-between;padding:3px 7px;font-size:11px;background:#1d2740;color:#fff}
   #phBody{flex:1;overflow-y:auto;padding:6px;font-size:12px;color:#1d2740}
+  #phStatus{position:relative;z-index:6;cursor:pointer;touch-action:none;user-select:none;align-items:center;gap:4px}#phStatus .phbell{font-weight:700;opacity:.85}#phStatus .phbell.new{color:#ffd54f;opacity:1}#phStatus.tick .phtk{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;color:#ffd54f;font-weight:700}
+  #phShade{position:absolute;left:0;right:0;max-height:78%;overflow-y:auto;background:rgba(18,25,43,.97);color:#fff;z-index:5;padding:6px 7px 4px;border-radius:0 0 12px 12px;box-shadow:0 10px 24px rgba(0,0,0,.35);transform:translateY(-110%);transition:transform .2s ease;font-size:11.5px;touch-action:none}
+  #phShade.on{transform:none}#phShade .phsh{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}#phShade .phsh button{background:#2c3a5e;color:#fff;border:0;border-radius:8px;padding:2px 8px;font-size:11px;cursor:pointer}
+  #phShade .phn{background:rgba(255,255,255,.08);border-radius:9px;padding:5px 7px;margin:4px 0;display:flex;flex-direction:column;gap:1px}#phShade .phn small{opacity:.65;font-size:10px}#phShade .phsn{opacity:.6;margin:8px 0;text-align:center}
+  #phShade .phup{display:block;margin:6px auto 2px;background:none;border:0;color:#9fb3d9;font-size:11px;cursor:pointer}
+  #almRing{position:fixed;left:50%;top:70px;transform:translate(-50%,-160%);z-index:60;background:#1d2740;color:#fff;border-radius:16px;padding:10px 14px;box-shadow:0 10px 28px rgba(0,0,0,.4);display:flex;gap:12px;align-items:center;transition:transform .25s ease;max-width:92vw}
+  #almRing.on{transform:translate(-50%,0);animation:almShake 1.1s ease-in-out infinite}#almRing .art{display:flex;flex-direction:column}#almRing .art b{font-size:15px}#almRing .art span{font-size:13px;opacity:.85}
+  #almRing .arb{display:flex;gap:6px}#almRing button{border:0;border-radius:10px;padding:7px 10px;font-weight:800;cursor:pointer;background:#2c3a5e;color:#fff}#almRing button.pri{background:#ffd54f;color:#1d2740}
+  @keyframes almShake{0%,100%{margin-left:0}10%{margin-left:-3px}20%{margin-left:3px}30%{margin-left:-2px}40%{margin-left:2px}50%{margin-left:0}}
+
   #phNav{display:flex;justify-content:space-around;background:#1d2740}
   #phNav button{background:none;border:0;color:#fff;font-size:15px;padding:4px 10px;cursor:pointer}
   #phHomeBtn{position:absolute;left:39%;bottom:2.2%;width:22%;height:5.5%;background:transparent;border:0;cursor:pointer}
@@ -734,6 +744,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261217b" defer></script>
+<script src="city.js?v=20261217c" defer></script>
 </body>
 </html>

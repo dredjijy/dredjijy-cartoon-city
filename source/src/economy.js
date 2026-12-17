@@ -23,6 +23,9 @@ export const RAW = {
   ble: { n: 'Blé', p: 2, src: 'Valley Farm' },
   fruits: { n: 'Fruits', p: 3, src: 'Valley Farm' },
   lait: { n: 'Lait', p: 3, src: 'Valley Farm' },
+  citrouille: { n: 'Citrouilles', p: 2.5, src: 'Valley Farm' },
+  chou: { n: 'Choux', p: 2, src: 'Valley Farm' },
+  tournesol: { n: 'Tournesols', p: 2.2, src: 'Valley Farm' },
 };
 
 // ---- les 8 usines joueurs et leurs 7 produits exacts (GDD §17.1). Recette = { matière: quantité } pour 1 unité.
@@ -470,7 +473,7 @@ export const freeFor = (st, id) => { const cur = st.items[id] || 0, room = (st.s
 export function storeIn(st, id, q) { const n = Math.min(q, freeFor(st, id)); if (n > 0) st.items[id] = (st.items[id] || 0) + n; return n; }
 export function takeFrom(st, id, q) { const n = Math.min(q, st.items[id] || 0); if (n > 0) { st.items[id] -= n; if (!st.items[id]) delete st.items[id]; } return n; }
 // dépôts spécialisés : un dépôt forestier n'accepte que le bois, une carrière que les minerais/pierres (GDD §20.7.1)
-export const DEPOT_ACCEPT = { foret: ['bois'], carriere: ['pierre', 'sable', 'argile', 'fer', 'cuivre', 'argent', 'or'], ferme: ['tomate', 'carotte', 'pomme_de_terre', 'mais', 'ble', 'fruits', 'lait'] }; // Valley Farm depot: its crops
+export const DEPOT_ACCEPT = { foret: ['bois'], carriere: ['pierre', 'sable', 'argile', 'fer', 'cuivre', 'argent', 'or'], ferme: ['tomate', 'carotte', 'pomme_de_terre', 'mais', 'ble', 'fruits', 'lait', 'citrouille', 'chou', 'tournesol'] }; // Valley Farm depot: its crops
 export const depotAccepts = (kind, id) => !DEPOT_ACCEPT[kind] || DEPOT_ACCEPT[kind].includes(id);
 
 // zones de livraison : une zone par véhicule ; si tout est occupé, on attend qu'une zone se libère (GDD §20.5)
