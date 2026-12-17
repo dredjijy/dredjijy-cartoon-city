@@ -355,7 +355,7 @@ async function loadAll() {
 // ---------------------------------------------------------------- instancing
 const CHUNK = 400;
 const buckets = new Map(); // key -> {name, mats:[]}
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+const _bmT = new THREE.Matrix4(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const PUTLOG = [];
 const VARF = [[/^Tree_A_\d$/, /^Tree_[A-F]_\d_?$/], [/^Bush_1_A_\d$/, /^Bush_1_[ABC]_\d$/], [/^Bush_2_A_\d$/, /^Bush_2_[AB]_\d$/], [/^Flowers_\d_A$/, /^Flowers?_\d_[A-G]$/], [/^Grass_A_1$/, /^Grass_[A-E]_\d_?$/], [/^Pebles_1_A_1$/, /^Pebles_1_[A-E]_\d_?$/], [/^Rock_\d_A$/, /^Rock(Formation)?_\d(_A)?$/], [/^Plant_\d_A_1$/, /^Plant_\d_[ABC]_\d$/], [/^PlantPot_1_A$/, /^PlantPot_\d_[A-F]$/], [/^BushPot_1_A$/, /^BushPot_1_[A-E]$/],
   [/^Bench_4_A$/, /^Bench_4_[A-D]$/], [/^Bench_2_A$/, /^Bench_[23]_[AB]$/], [/^PostBox_\d_A$/, /^PostBox_\d_[A-F]$/], [/^Trashbin_1_A$/, /^Trashbin_1_[A-D]$/], [/^Kiosk_1_A$/, /^Kiosk_1_[A-E]$/], [/^FoodCart_1_A$/, /^FoodCart_1_[A-E]$/], [/^Parasol_1_A$/, /^Parasol_1_[A-F]$/], [/^Table_1_A$/, /^Table_1_[A-D]$/], [/^Chair_1_A$/, /^Chair_1_[A-G]$/], [/^Cone_1$/, /^Cone_[12]$/], [/^Barier_4_A$/, /^Barier_4_[A-E]$/], [/^StreetLamp_3_A$/, /^StreetLamp_3_[A-D]$/],
@@ -424,10 +424,43 @@ function put(name, x, y, z, rot = 0, sc = 1, sy) {
   if (y < 2.5 && /^Bench_\d_[A-E](_1)?$/.test(name)) { const s = benchSeat(name, x, z, rot || 0); benches.push({ x: s.x, z: s.z, rot: s.rot, y: s.y }); }
   return { key, idx: b.mats.length - 1 };
 }
+// C2: once the world is merged, the matrices of the placed objects go into one Float32 table per bucket (a Matrix4 per object weighed ~180 bytes).
+// b.mats is then a MatList: length, get(i) (a new Matrix4, or undefined past the end), set(i, m), push(m). bm* helpers read both forms.
+class MatList { constructor(arr) { this.n = arr.length; this.a = new Float32Array(Math.max(16, this.n * 16)); for (let i = 0; i < this.n; i++) this.a.set(arr[i].elements, i * 16); }
+  get length() { return this.n; } get(i, m) { if (!(i >= 0 && i < this.n)) return undefined; return (m || new THREE.Matrix4()).fromArray(this.a, i * 16); } set(i, m) { if (i >= 0 && i < this.n) this.a.set(m.elements, i * 16); }
+  push(m) { if ((this.n + 1) * 16 > this.a.length) { const b = new Float32Array(this.a.length * 2); b.set(this.a); this.a = b; } this.a.set(m.elements, this.n * 16); return ++this.n; } }
+MatList.prototype.isML = true;
+const bmGet = (b, i, m) => b.mats.isML ? b.mats.get(i, m) : (m && b.mats[i] ? m.copy(b.mats[i]) : b.mats[i]);
+const bmSet = (b, i, m) => { if (b.mats.isML) b.mats.set(i, m); else b.mats[i] = m; };
+const bmZero3 = (b, i) => { if (!b) return true; const ml = b.mats; if (ml.isML) { if (!(i >= 0 && i < ml.n)) return true; const o = i * 16, a = ml.a; return a[o] === 0 && a[o + 5] === 0 && a[o + 10] === 0; } const M = ml[i]; return !M || (M.elements[0] === 0 && M.elements[5] === 0 && M.elements[10] === 0); };
+function compactMats() { let n = 0; for (const b of buckets.values()) if (!b.mats.isML) { b.mats = new MatList(b.mats); n += b.mats.n; } return n; }
 const HIDDEN = new Set(); // hidden merged instances, re-applied when a streamed chunk is (re)built
-function zeroRange(me, vo, vc) { const p = me.geometry.attributes.position; for (let i = vo; i < vo + vc; i++) p.setXYZ(i, 0, -50, 0); p.needsUpdate = true; }
+function zeroRange(me, vo, vc) { const p = me.geometry.attributes.position;
+  if (!p.array) { p.array = new Float32Array(p.count * 3); p.clearUpdateRanges(); } /* GPU only (freed after upload): a temporary array of the same size, only the hidden range is sent, then it is freed again */
+  if (p.onUploadCallback === gpuFree) { p.addUpdateRange(vo * 3, vc * 3); GPUQ.add(me); } for (let i = vo; i < vo + vc; i++) p.setXYZ(i, 0, -50, 0); p.needsUpdate = true; }
+// ---- C1: the merged geometry of the streamed city and the terrain lives on the GPU only. Its arrays (a second copy in the page memory,
+// ~330 MB on PC) are freed once sent. A chunk built out of view is sent at once (empty draw, within a budget per frame) so its copy goes too.
+// A ray that meets such a mesh (editor: place on top of something) works on a temporary copy rebuilt from its items.
+const GPU_ONLY = !Q.get('keepgeo');
+function gpuFree() { this.array = null; }
+const GPUQ = new Set(), _gpuF = new THREE.Frustum(), _gpuM = new THREE.Matrix4(), _gpuS = new THREE.Sphere();
+function gpuOnly(me) { if (!GPU_ONLY) return me; const g = me.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingBox) g.computeBoundingBox();
+  for (const k in g.attributes) g.attributes[k].onUpload(gpuFree); if (g.index) g.index.onUpload(gpuFree); GPUQ.add(me); return me; }
+scene.onBeforeRender = (r, sc, cam) => { if (!GPUQ.size) return; let budget = MOBILE ? 1.5e6 : 4e6; _gpuF.setFromProjectionMatrix(_gpuM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+  for (const me of GPUQ) { const g = me.geometry; if (!g.attributes.position.array) { GPUQ.delete(me); continue; } if (!me.parent) continue;
+    if (me.visible && _gpuF.intersectsSphere(_gpuS.copy(g.boundingSphere).applyMatrix4(me.matrixWorld))) continue; // drawn this frame anyway: sent by the normal path
+    if (budget <= 0) continue; budget -= g.attributes.position.count; me._gpu = [me.visible, me.frustumCulled, g.drawRange.start, g.drawRange.count]; me.visible = true; me.frustumCulled = false; g.setDrawRange(0, 0); } };
+scene.onAfterRender = () => { for (const me of GPUQ) { const g = me.geometry; if (me._gpu) { const s = me._gpu; me._gpu = null; me.visible = s[0]; me.frustumCulled = s[1]; g.setDrawRange(s[2], s[3]); } if (!g.attributes.position.array) GPUQ.delete(me); } };
+function gpuRaycast(rc, out) { const g = this.geometry; if (g.attributes.position.array || !this._cpu) return THREE.Mesh.prototype.raycast.call(this, rc, out);
+  _gpuS.copy(g.boundingSphere).applyMatrix4(this.matrixWorld); if (!rc.ray.intersectsSphere(_gpuS)) return; const cg = this._cpu(rc); if (!cg) return; // CPU copy (never sent to the GPU)
+  const tmp = gpuRaycast.tmp || (gpuRaycast.tmp = new THREE.Mesh()); tmp.geometry = cg; tmp.material = this.material; tmp.matrixWorld.copy(this.matrixWorld); const n0 = out.length; THREE.Mesh.prototype.raycast.call(tmp, rc, out); for (let i = n0; i < out.length; i++) out[i].object = this; }
+if (Q.get('memdbg')) window.__gpuq = () => { let n = 0, v = 0, inv = 0, np = 0; for (const me of GPUQ) { n++; v += me.geometry.attributes.position.count; if (!me.visible) inv++; if (!me.parent) np++; } const seen = new Set(), C = {}; const ab = (a) => { if (!a || !a.buffer || seen.has(a.buffer)) return 0; seen.add(a.buffer); return a.buffer.byteLength; }, geo = (g) => { let b = 0; if (!g || !g.attributes) return 0; for (const k in g.attributes) { const x = g.attributes[k]; b += ab(x.isInterleavedBufferAttribute ? x.data.array : x.array); } if (g.index) b += ab(g.index.array); return b; }, add = (k, b) => { C[k] = (C[k] || 0) + b; };
+  for (const nm in proto) { const P = proto[nm]; if (P && P.parts) for (const q of P.parts) add('models', geo(q.geo || q.geometry)); } for (const L of LAZY) { add('slabs', ab(L.M) + ab(L.lg) + ab(L.vo)); if (L.me) add('lazyBuiltCpu', geo(L.me.geometry)); } for (const me of CHUNKS) add('staticChunks', geo(me.geometry)); for (const b of buckets.values()) if (b.mats.isML) add('matlists', ab(b.mats.a));
+  for (const t of TERRAIN.tiles) add('terrainCpu', geo(t.lo.geometry)); scene.traverse(o => { if (o.isInstancedMesh) add('instMatrices', ab(o.instanceMatrix.array) + ab(o.instanceColor && o.instanceColor.array)); if (o.geometry) add(o.isSkinnedMesh ? 'skinned' : 'otherSceneGeo', geo(o.geometry)); });
+  for (const d of doors) if (d.built && d.built.group) d.built.group.traverse(o => { if (o.geometry) add('interiors', geo(o.geometry)); }); for (const k in C) C[k] = Math.round(C[k] / 1e6); return { gpuq: { n, v, inv, np }, cpuMB: C, lazyBuilt: LAZY.filter(L => L.me).length }; };
+function gpuForget(me) { GPUQ.delete(me); }
 function hideInstance(h) {
-  HIDDEN.add(h.key + '#' + h.idx); { const b0 = buckets.get(h.key); if (b0 && b0.mats[h.idx] && !b0.merged) b0.mats[h.idx] = new THREE.Matrix4().makeScale(0, 0, 0); } /* not merged yet: the merge skips it */ { const z = LAZYHK[h.key + '#' + h.idx]; if (z) { if (z.L.me && z.it.vc) zeroRange(z.L.me, z.it.vo, z.it.vc); return; } } /* streamed chunk: hidden now if it is already built (it was left visible: the car taken by the player stayed drawn), else when it is built */
+  HIDDEN.add(h.key + '#' + h.idx); { const b0 = buckets.get(h.key); if (b0 && !b0.merged && bmGet(b0, h.idx)) bmSet(b0, h.idx, new THREE.Matrix4().makeScale(0, 0, 0)); } /* not merged yet: the merge skips it */ { const z = LAZYHK[h.key + '#' + h.idx]; if (z) { if (z.L.me) zeroRange(z.L.me, z.L.vo[z.k], slabVc(z.L, z.k)); return; } } /* streamed chunk: hidden now if it is already built (it was left visible: the car taken by the player stayed drawn), else when it is built */
   const r = MRANGE[h.key + '#' + h.idx]; if (r) { for (const [me, vo, vc] of r) { const p = me.geometry.attributes.position; for (let i = vo; i < vo + vc; i++) p.setXYZ(i, 0, -50, 0); p.needsUpdate = true; } return; }
   const b = buckets.get(h.key); if (!b || !b.meshes) return;
   _m.makeScale(0, 0, 0);
@@ -583,11 +616,19 @@ const LZ = { g: null, C: 128, maxR: 0, built: new Set(), seen: new Set() };
 // memory guard (phones): when the page memory gets close to the browser's limit, the streamed city keeps half as much around it and far characters are hidden sooner
 const MEMG = { low: false }; setInterval(() => { try { const m = performance.memory; if (!MOBILE || !m || !m.jsHeapSizeLimit) return; const r = m.usedJSHeapSize / m.jsHeapSizeLimit; if (!MEMG.low && r > 0.7) { MEMG.low = true; console.log('MEMGUARD low ' + Math.round(r * 100) + '%'); } else if (MEMG.low && r < 0.5) MEMG.low = false; } catch (e) {} }, 5000);
 function lzGrid() { if (LZ.g && LZ.n === LAZY.length) return LZ.g; const g = new Map(); let mr = 0; for (const L of LAZY) { const k = (Math.floor(L.sph.center.x / LZ.C) + 4096) * 8192 + Math.floor(L.sph.center.z / LZ.C) + 4096; let a = g.get(k); if (!a) g.set(k, a = []); a.push(L); if (L.sph.radius > mr) mr = L.sph.radius; if (L.me) LZ.built.add(L); } LZ.g = g; LZ.maxR = mr; LZ.n = LAZY.length; return g; }
-function lazyMesh(L, g, R, RS, d) { const me = new THREE.Mesh(g, L.mat); for (const it of L.items) if (it.hk && HIDDEN.has(it.hk)) zeroRange(me, it.vo, it.vc); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); me.visible = d < (L.small ? RS : R); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; LZ.built.add(L); }
-function lazyAsync(L) { const w = mergeWorker(); if (!w) return false; L.pending = true; let vo = 0; const n = L.items.length, GI = new Int32Array(n), MS = new Float32Array(n * 16);
+function lazyMesh(L, g, R, RS, d) { const me = new THREE.Mesh(g, L.mat); if (L.hk) for (const [k, h] of L.hk) if (HIDDEN.has(h)) zeroRange(me, L.vo[k], slabVc(L, k)); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); me.visible = d < (L.small ? RS : R); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; LZ.built.add(L);
+  me._cpu = (rc) => lazyCpu(L, rc); me.raycast = gpuRaycast; gpuOnly(me); }
+const _lzM = new THREE.Matrix4(), _lzS = new THREE.Sphere();
+function lazyCpu(L, rc) { // the parts of a streamed chunk that a ray meets, merged on the CPU (hidden parked cars left out): a few objects, not the whole chunk
+  const hid = new Set(); if (L.hk) for (const [k, h] of L.hk) if (HIDDEN.has(h)) hid.add(k); const rows = [];
+  for (let k = 0; k < L.ni; k++) { if (hid.has(k)) continue; const geo = L.G[k], S0 = geo.boundingSphere || (geo.computeBoundingSphere(), geo.boundingSphere); if (rc && !rc.ray.intersectsSphere(_lzS.copy(S0).applyMatrix4(_lzM.fromArray(L.M, k * 16)))) continue; rows.push(k); }
+  if (!rows.length) return null; const n = rows.length, G = rows.map(k => L.G[k]), M = new Float32Array(n * 16), vo = new Uint32Array(n); let v = 0; rows.forEach((k, j) => { M.set(L.M.subarray(k * 16, k * 16 + 16), j * 16); vo[j] = v; v += G[j].attributes.position.count; });
+  return mergeSlab({ ni: n, G, M, vo }); }
+function lazyFree(L) { scene.remove(L.me); gpuForget(L.me); L.me.geometry.dispose(); lazyMem -= L.n || 0; L.me = null; LZ.built.delete(L); }
+function lazyAsync(L) { const w = mergeWorker(); if (!w) return false; L.pending = true; const n = L.ni, GI = new Int32Array(n), MS = L.M.slice(0, n * 16);
   const loc = new Map(), geos = []; // the job carries the arrays of its few distinct models (copied by the message, freed by the worker once merged)
   const arr = (a, sz) => { if (!a) return null; if (!a.isInterleavedBufferAttribute && a.array instanceof Float32Array && a.itemSize === sz && !a.normalized) return a.array; const f = new Float32Array(a.count * sz); for (let i = 0; i < a.count; i++) { f[i * sz] = a.getX(i); if (sz > 1) f[i * sz + 1] = a.getY(i); if (sz > 2) f[i * sz + 2] = a.getZ(i); } return f; };
-  for (let k = 0; k < n; k++) { const it = L.items[k], c = it.geo.attributes.position.count; it.vo = vo; it.vc = c; vo += c; let id = loc.get(it.geo); if (id === undefined) { id = geos.length; loc.set(it.geo, id); const g = it.geo; geos.push({ P: arr(g.attributes.position, 3), N: arr(g.attributes.normal, 3), U: arr(g.attributes.uv, 2), I: g.index ? g.index.array : null }); } GI[k] = id; MS.set(it.m.elements, k * 16); }
+  for (let k = 0; k < n; k++) { const g = L.G[k]; let id = loc.get(g); if (id === undefined) { id = geos.length; loc.set(g, id); geos.push({ P: arr(g.attributes.position, 3), N: arr(g.attributes.normal, 3), U: arr(g.attributes.uv, 2), I: g.index ? g.index.array : null }); } GI[k] = id; }
   const job = ++MW.job; MW.busy++; MW.cb.set(job, (r) => { if (!r) { L.pending = false; return; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(r.P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(r.N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(r.U, 2)); g.setIndex(new THREE.BufferAttribute(r.I, 1));
     g.boundingBox = new THREE.Box3(new THREE.Vector3(r.box[0], r.box[1], r.box[2]), new THREE.Vector3(r.box[3], r.box[4], r.box[5])); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(r.sph[0], r.sph[1], r.sph[2]), r.sph[3]); MW.addQ.push([L, g]); });
   w.postMessage({ t: 'merge', job, g: GI, m: MS, geos }, [GI.buffer, MS.buffer]); return true; }
@@ -599,7 +640,7 @@ function updateLazy(cx, cz, R, RS) { // nearest first, and first of all what lie
   const G = lzGrid(), seen = LZ.seen; seen.clear();
   const one = (L) => { if (seen.has(L)) return; seen.add(L); const ex = L.sph.center.x - cx, ez = L.sph.center.z - cz, d0 = Math.sqrt(ex * ex + ez * ez) - L.sph.radius, fx = L.sph.center.x - ax, fz = L.sph.center.z - az, da = look > 5 ? Math.sqrt(fx * fx + fz * fz) - L.sph.radius : d0, d = Math.min(d0, da), lim = L.small ? RS : R;
     if (d < lim + 40) { if (!L.me && !L.pending) want.push([d0, d, L]); else if (L.me) L.me.visible = d0 < lim; }
-    else if (L.me && d0 > lim + keep && (lazyMem > budget * 0.5 || d0 > lim + keep * 3)) { scene.remove(L.me); L.me.geometry.dispose(); lazyMem -= L.n; L.me = null; LZ.built.delete(L); } else if (L.me) L.me.visible = false; };
+    else if (L.me && d0 > lim + keep && (lazyMem > budget * 0.5 || d0 > lim + keep * 3)) lazyFree(L); else if (L.me) L.me.visible = false; };
   // the chunks that can be wanted lie within (view + 40 m + the biggest chunk) of the player or of the look-ahead point: only those grid cells are read (the 8 000 chunks are not all looked at 4 times a second)
   const rq = Math.max(R, RS) + 40 + LZ.maxR, C = LZ.C;
   for (const [px, pz] of look > 5 ? [[cx, cz], [ax, az]] : [[cx, cz]]) { const i0 = Math.floor((px - rq) / C), i1 = Math.floor((px + rq) / C), j0 = Math.floor((pz - rq) / C), j1 = Math.floor((pz + rq) / C);
@@ -609,8 +650,32 @@ function updateLazy(cx, cz, R, RS) { // nearest first, and first of all what lie
   const live = WORLD_READY || window.LIVELOD;
   for (const [d0, , L] of want) {
     if (!live || (jump && d0 < near0) || !MW.ok) { // loading screen, or right next to the player after a jump: built here at once (no hole in the street)
-      if (live && !jump && built >= 3) break; if (jump && live && d0 >= near0 && built >= 3) break; lazyMesh(L, mergeStatic(L.items), R, RS, d0); built++; continue; }
-    if (MW.busy >= 3) break; if (!lazyAsync(L)) { lazyMesh(L, mergeStatic(L.items), R, RS, d0); built++; } } }
+      if (live && !jump && built >= 3) break; if (jump && live && d0 >= near0 && built >= 3) break; lazyMesh(L, mergeSlab(L), R, RS, d0); built++; continue; }
+    if (MW.busy >= 3) break; if (!lazyAsync(L)) { lazyMesh(L, mergeSlab(L), R, RS, d0); built++; } } }
+// C2: a merged chunk keeps its parts as typed tables: G (model geometry of each part), M (Float32 matrix rows of 16), lg (PUTLOG index), vo (first vertex in the merged mesh), hk (parked cars: row -> hidden key)
+function slabOf(g, s, e) { const ni = e - s, n = ni, G = g.G.slice(s, e), M = g.M.slice(s * 16, e * 16), lg = Int32Array.from(g.lg.slice(s, e)), vo = new Uint32Array(n); let v = 0, hk = null; for (let k = 0; k < n; k++) { vo[k] = v; v += G[k].attributes.position.count; }
+  if (g.hk) for (const [k, h] of g.hk) if (k >= s && k < e) (hk || (hk = new Map())).set(k - s, h); return { ni, G, M, lg, vo, nv: v, hk }; }
+function slabDrop(L, log) { // rows of an object taken out of a chunk (editor): the chunk is rebuilt without them
+  const keep = []; for (let k = 0; k < L.ni; k++) if (L.lg[k] !== log) keep.push(k); if (keep.length === L.ni) return false;
+  const n = keep.length, G = new Array(n), M = new Float32Array(n * 16), lg = new Int32Array(n), vo = new Uint32Array(n); let v = 0, hk = null;
+  keep.forEach((k, j) => { G[j] = L.G[k]; M.set(L.M.subarray(k * 16, k * 16 + 16), j * 16); lg[j] = L.lg[k]; vo[j] = v; v += G[j].attributes.position.count; const h = L.hk && L.hk.get(k); if (h) (hk || (hk = new Map())).set(j, h); });
+  if (L.hk) for (const h of L.hk.values()) delete LAZYHK[h]; if (hk) for (const [j, h] of hk) LAZYHK[h] = { L, k: j }; Object.assign(L, { ni: n, G, M, lg, vo, nv: v, hk }); return true; }
+const slabVc = (L, k) => L.G[k].attributes.position.count;
+function mergeSlab(L) { // a chunk's tables -> one indexed geometry (position, normal, uv), same layout as the worker's
+  const { ni: n, G, M, vo } = L; let nv = 0, ni = 0; for (let k = 0; k < n; k++) { const geo = G[k]; nv += geo.attributes.position.count; ni += geo.index ? geo.index.count : geo.attributes.position.count; }
+  const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let io = 0; const nm = new THREE.Matrix3(), v = new THREE.Vector3(), m = new THREE.Matrix4();
+  for (let k = 0; k < n; k++) { const geo = G[k], o = vo[k]; m.fromArray(M, k * 16); const p = geo.attributes.position, nn = geo.attributes.normal, u = geo.attributes.uv, c = p.count; nm.getNormalMatrix(m);
+    for (let i = 0; i < c; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m); P[(o + i) * 3] = v.x; P[(o + i) * 3 + 1] = v.y; P[(o + i) * 3 + 2] = v.z;
+      if (nn) { v.fromBufferAttribute(nn, i).applyMatrix3(nm).normalize(); N[(o + i) * 3] = v.x; N[(o + i) * 3 + 1] = v.y; N[(o + i) * 3 + 2] = v.z; } else N[(o + i) * 3 + 1] = 1;
+      if (u) { U[(o + i) * 2] = u.getX(i); U[(o + i) * 2 + 1] = u.getY(i); }
+    }
+    if (geo.index) { const ix = geo.index; for (let i = 0; i < ix.count; i++) I[io + i] = ix.getX(i) + o; io += ix.count; } else { for (let i = 0; i < c; i++) I[io + i] = o + i; io += c; }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setIndex(new THREE.BufferAttribute(I, 1));
+  g.computeBoundingSphere(); g.computeBoundingBox(); return g;
+}
 function mergeStatic(items) { // items: [{ geo, m }] -> one indexed geometry (position, normal, uv)
   let nv = 0, ni = 0; for (const it of items) { nv += it.geo.attributes.position.count; ni += it.geo.index ? it.geo.index.count : it.geo.attributes.position.count; }
   const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
@@ -638,21 +703,22 @@ function buildInstances() {
       tp.setFromMatrixPosition(bm); if (bm.elements[0] === 0 && bm.elements[5] === 0) continue; // hidden instance
       mw.multiplyMatrices(bm, part.mtx);
       const S = small ? 56 : MCH, gk = Math.floor((tp.x + HALF + 400) / S) + ',' + Math.floor((tp.z + HALF + 400) / S) + '|' + part.mat.uuid + '|' + (cast ? 1 : 0) + (small ? 's' : '');
-      let g = groups.get(gk); if (!g) groups.set(gk, g = { mat: part.mat, cast, small, items: [] }); g.items.push({ geo: part.geo, m: mw.clone(), hk: parked ? key + '#' + bi : null, log: b.logs ? b.logs[bi] : -1 });
+      let g = groups.get(gk); if (!g) groups.set(gk, g = { mat: part.mat, cast, small, n: 0, G: [], M: new Float32Array(256), lg: [], hk: null });
+      if (g.n * 16 === g.M.length) { const a = new Float32Array(g.M.length * 2); a.set(g.M); g.M = a; } g.M.set(mw.elements, g.n * 16); g.G.push(part.geo); g.lg.push((b.logs ? b.logs[bi] : -1) ?? -1); if (parked) (g.hk || (g.hk = new Map())).set(g.n, key + '#' + bi); g.n++; // C2: one row of a typed table per merged part (no Matrix4 / object per item)
     }
     b.merged = true; (window.MSTAT = window.MSTAT || {})[b.name] = (window.MSTAT[b.name] || 0) + b.mats.length * proto[b.name].parts.reduce((s, p) => s + p.geo.attributes.position.count, 0);
   }
   console.log('PROF inst-group ' + Math.round(performance.now()));
   if (window.MSTAT) { const top = Object.entries(window.MSTAT).sort((a, b) => b[1] - a[1]).slice(0, 40); let S = 0; for (const v of Object.values(window.MSTAT)) S += v; console.log('MSUM ' + (S / 1e6).toFixed(1)); for (let i = 0; i < top.length; i += 10) console.log('MTOP ' + top.slice(i, i + 10).map(([k, v]) => k + '=' + (v / 1e6).toFixed(2)).join(' ')); }
   for (const g of groups.values()) {
-    for (let s = 0; s < g.items.length;) { // keep each merged mesh under ~1M vertices
-      let nv = 0, e = s; while (e < g.items.length && nv < 1e6) { nv += g.items[e].geo.attributes.position.count; e++; }
-      const sl = g.items.slice(s, e); if (QUAL === 'bas') g.cast = false;
-      if (LAZY_ON) { const LE = { items: sl, mat: g.mat, cast: g.cast, small: g.small, sph: null, me: null }; for (const it of sl) if (it.hk) LAZYHK[it.hk] = { L: LE, it }; // streamed chunk: only its bounds now, the geometry when the camera comes near
-        const bb = new THREE.Box3(), v3 = new THREE.Vector3(); for (const it of sl) { const S0 = it.geo.boundingSphere || (it.geo.computeBoundingSphere(), it.geo.boundingSphere); v3.copy(S0.center).applyMatrix4(it.m); const r = S0.radius * it.m.getMaxScaleOnAxis(); bb.expandByPoint(v3.set(v3.x - r, v3.y - r, v3.z - r)); bb.expandByPoint(v3.set(v3.x + 2 * r, v3.y + 2 * r, v3.z + 2 * r)); } // bounds from each part's sphere (no box clone per instance)
+    for (let s = 0; s < g.n;) { // keep each merged mesh under ~1M vertices
+      let nv = 0, e = s; while (e < g.n && nv < 1e6) { nv += g.G[e].attributes.position.count; e++; }
+      const sl = slabOf(g, s, e); if (QUAL === 'bas') g.cast = false;
+      if (LAZY_ON) { const LE = Object.assign(sl, { mat: g.mat, cast: g.cast, small: g.small, sph: null, me: null }); if (sl.hk) for (const [k, h] of sl.hk) LAZYHK[h] = { L: LE, k }; // streamed chunk: only its bounds now, the geometry when the camera comes near
+        const bb = new THREE.Box3(), v3 = new THREE.Vector3(), tm = new THREE.Matrix4(); for (let k = 0; k < sl.ni; k++) { const geo = sl.G[k], S0 = geo.boundingSphere || (geo.computeBoundingSphere(), geo.boundingSphere); tm.fromArray(sl.M, k * 16); v3.copy(S0.center).applyMatrix4(tm); const r = S0.radius * tm.getMaxScaleOnAxis(); bb.expandByPoint(v3.set(v3.x - r, v3.y - r, v3.z - r)); bb.expandByPoint(v3.set(v3.x + 2 * r, v3.y + 2 * r, v3.z + 2 * r)); } // bounds from each part's sphere (no box clone per instance)
         LE.sph = bb.getBoundingSphere(new THREE.Sphere()); LAZY.push(LE); s = e; continue; }
-      const me = new THREE.Mesh(mergeStatic(sl), g.mat); if (g.small) { me.userData.small = 1; }
-      for (const it of sl) if (it.hk) (MRANGE[it.hk] || (MRANGE[it.hk] = [])).push([me, it.vo, it.vc]); { const lg = new Int32Array(sl.length * 3); sl.forEach((it, k) => { lg[k * 3] = it.log ?? -1; lg[k * 3 + 1] = it.vo; lg[k * 3 + 2] = it.vc; }); me.userData.lg = lg; } me.castShadow = g.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix();
+      const me = new THREE.Mesh(mergeSlab(sl), g.mat); if (g.small) { me.userData.small = 1; }
+      if (sl.hk) for (const [k, h] of sl.hk) (MRANGE[h] || (MRANGE[h] = [])).push([me, sl.vo[k], sl.G[k].attributes.position.count]); { const lg = new Int32Array(sl.ni * 3); for (let k = 0; k < sl.ni; k++) { lg[k * 3] = sl.lg[k]; lg[k * 3 + 1] = sl.vo[k]; lg[k * 3 + 2] = sl.G[k].attributes.position.count; } me.userData.lg = lg; } me.castShadow = g.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix();
       scene.add(me); CHUNKS.push(me); draws++; s = e;
     }
   }
@@ -1441,7 +1507,10 @@ function terrainColor(x, z, h, slope, c, out) {
   if (B.c > 0.3) out.lerp(c.coast, (B.c - 0.3) * 0.5);
   return smooth(0.35, 0.85, B.d + fbm(x / 45, z / 45) * 0.12); // sand texture weight
 }
-function terrainTile(x0, z0, size, cells) {
+function terrainTile(x0, z0, size, cells) { const me = new THREE.Mesh(terrainGeo(x0, z0, size, cells), terrainMat); me.receiveShadow = true; me.userData.terrain = 1; me.userData.dyn = 1; me.matrixAutoUpdate = false; me.updateMatrix();
+  me._cpu = () => { let g = TRC.get(me); if (g) TRC.delete(me); else g = terrainGeo(x0, z0, size, cells); TRC.set(me, g); if (TRC.size > 6) TRC.delete(TRC.keys().next().value); return g; }; me.raycast = gpuRaycast; return gpuOnly(me); } // GPU only (C1): rebuilt for a ray (the last few tiles kept)
+const TRC = new Map();
+function terrainGeo(x0, z0, size, cells) {
   const geo = new THREE.PlaneGeometry(size, size, cells, cells); geo.rotateX(-Math.PI / 2); geo.translate(x0 + size / 2, 0, z0 + size / 2);
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), sand = new Float32Array(pos.count), o = new THREE.Color(), d = size / cells;
   const C = terrainTile.C || (terrainTile.C = { g: new THREE.Color(0x79c64b), gd: new THREE.Color(0x5ea83c), gl: new THREE.Color(0x96d25c), dry: new THREE.Color(0xb9bf63), fd: new THREE.Color(0x4f9a36), pl: new THREE.Color(0x9fd665), coast: new THREE.Color(0xa8d27a), snow: new THREE.Color(0xf4f4f4) });
@@ -1451,8 +1520,7 @@ function terrainTile(x0, z0, size, cells) {
         [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach((d, k) => { if (LV[k] > lo) { hx += d[0]; hz += d[1]; } }); const hl = Math.hypot(hx, hz); if (hl > 0.1) { pos.setX(i, x + hx / hl * 2.7); pos.setZ(i, z + hz / hl * 2.7); } } }
     pos.setY(i, m > 0 ? m : h > 0.01 ? h - 0.02 : -0.08);
     const slope = (Math.abs(worldH(x + d, z) - h) + Math.abs(worldH(x, z + d) - h)) / d; sand[i] = terrainColor(x, z, m > 0 ? m : h, slope, C, o); col[i * 3] = o.r; col[i * 3 + 1] = o.g; col[i * 3 + 2] = o.b; }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('sandW', new THREE.BufferAttribute(sand, 1)); geo.computeVertexNormals();
-  const me = new THREE.Mesh(geo, terrainMat); me.receiveShadow = true; me.userData.terrain = 1; me.userData.dyn = 1; me.matrixAutoUpdate = false; me.updateMatrix(); return me;
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('sandW', new THREE.BufferAttribute(sand, 1)); geo.computeVertexNormals(); geo.computeBoundingSphere(); geo.computeBoundingBox(); return geo;
 }
 async function buildTerrainTiles() {
   const tx = texLoader.load(BASE + 'tex/sand_desert.png'); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace;
@@ -1921,13 +1989,13 @@ EDIT.idx = (key) => { if (key.startsWith('add:')) { const i = EDIT.addAt.get(key
 function editHideOriginal(i) { const rec = PUTREC[i], b = rec && buckets.get(rec.key); if (!b) return false;
   if (b.meshes) { _m.makeScale(0, 0, 0); for (const im of b.meshes) { im.setMatrixAt(rec.idx, _m); im.instanceMatrix.needsUpdate = true; } return true; }
   let done = false; const q = PUTLOG[i];
-  for (const L of LAZY) { const c = L.sph.center; if (Math.hypot(c.x - q[1], c.z - q[3]) > L.sph.radius + 2) continue; const n0 = L.items.length; L.items = L.items.filter(it => it.log !== i); if (L.items.length === n0) continue; done = true;
-    if (L.me) { scene.remove(L.me); L.me.geometry.dispose(); lazyMem -= L.n || 0; L.me = null; LZ.built.delete(L); } }
+  for (const L of LAZY) { const c = L.sph.center; if (Math.hypot(c.x - q[1], c.z - q[3]) > L.sph.radius + 2) continue; if (!slabDrop(L, i)) continue; done = true;
+    if (L.me) lazyFree(L); }
   for (const me of CHUNKS) { const lg = me.userData.lg; if (!lg) continue; for (let k = 0; k < lg.length; k += 3) if (lg[k] === i) { zeroRange(me, lg[k + 1], lg[k + 2]); done = true; } }
   return done; }
 function editObj(name, M) { const o = makeObject(name); o.matrixAutoUpdate = false; o.matrix.copy(M); o.matrixWorldNeedsUpdate = true; scene.add(o); return o; }
 function editDetach(key) { if (EDIT.live.has(key)) return EDIT.live.get(key); const i = EDIT.idx(key); if (i < 0) return null; const rec = PUTREC[i], b = buckets.get(rec.key), q = PUTLOG[i];
-  const M = b.mats[rec.idx].clone(), st = editState(key) || [q[1], q[2], q[3], q[4]], hidden = editHideOriginal(i); if (!hidden && !b.meshes) EDIT.noLive = true;
+  const M = bmGet(b, rec.idx).clone(), st = editState(key) || [q[1], q[2], q[3], q[4]], hidden = editHideOriginal(i); if (!hidden && !b.meshes) EDIT.noLive = true;
   const L0 = { key, i, name: q[0], sc: q[5], ref: { M, s: st.slice() }, st: st.slice(), del: !editState(key), o: editObj(q[0], M) }; if (L0.del) L0.o.visible = false; EDIT.live.set(key, L0); return L0; }
 function editApplyLive(L0) { if (L0.del) { L0.o.visible = false; return; } L0.o.visible = true; L0.o.matrix.copy(editMatrix(L0.ref.M, L0.ref.s, L0.st)); L0.o.matrixWorldNeedsUpdate = true; }
 function editMergeUndo(n0, key) { const U = EDIT.undo; if (U.length - n0 < 2 || U.slice(n0).some(u => u.key !== key)) return; const m = { key, before: U[n0].before, after: U[U.length - 1].after }; U.splice(n0, U.length - n0, m); }
@@ -1964,7 +2032,7 @@ function editHits(cx, cy) { const R = editRayAt(cx, cy), o = R.origin, d = R.dir
   else { const pk = EDIT_PARKED();
     for (const L0 of EDIT.live.values()) if (!L0.del) test(L0.name, L0.st, L0.sc || 1, L0.sc || 1, L0.key);
     for (let i = 0; i < PUTLOG.length; i++) { const q = PUTLOG[i]; if (!near(q[1], q[3], 30) || EDIT_NOSEL.test(q[0])) continue; const addId = EDIT.logAdd.get(i), key = addId ? 'add:' + addId : editKey(i); if (EDIT.live.has(key) || (!addId && pk.has(key))) continue;
-      const rec = PUTREC[i], b = rec && buckets.get(rec.key), M = b && b.mats[rec.idx]; if (!M || (M.elements[0] === 0 && M.elements[5] === 0 && M.elements[10] === 0)) continue;
+      const rec = PUTREC[i], b = rec && buckets.get(rec.key); if (bmZero3(b, rec && rec.idx)) continue;
       const st = editState(key, i); if (!st) continue; test(q[0], st, q[5], q[5] * (q[6] || 1), key, i); } }
   hits.sort((a, b) => a.t - b.t); for (const h of hits) if (h.i !== undefined && !h.key.startsWith('add:')) EDIT.keyIdx.set(h.key, h.i); hits.g = g; return hits; }
 // objects standing within r metres of a point, by category (for the list)
@@ -1995,7 +2063,7 @@ function editPick(x, z) { let best = null; const pk = EDIT_PARKED(), test = (nam
   if (EDIT.ctx) { for (const it of EDIT.ctx.items.values()) if (!it.del) test(it.name, it.st[0], it.st[2], it.st[3], it.sc, it.sc, it.key); return best && best.key; }
   for (let i = 0; i < PUTLOG.length; i++) { const q = PUTLOG[i]; if (Math.abs(q[1] - x) > 40 || Math.abs(q[3] - z) > 40) continue; if (EDIT_NOSEL.test(q[0])) continue;
     const addId = EDIT.logAdd.get(i), key = addId ? 'add:' + addId : editKey(i); if (EDIT.live.has(key)) continue; if (!addId && pk.has(key)) continue;
-    const rec = PUTREC[i], b = rec && buckets.get(rec.key), m = b && b.mats[rec.idx]; if (!m || (m.elements[0] === 0 && m.elements[5] === 0 && m.elements[10] === 0)) continue;
+    const rec = PUTREC[i], b = rec && buckets.get(rec.key); if (bmZero3(b, rec && rec.idx)) continue;
     const st = editState(key, i) || [q[1], q[2], q[3], q[4]]; test(q[0], st[0], st[2], st[3], q[5], q[5] * (q[6] || 1), key, i); }
   for (const L0 of EDIT.live.values()) if (!L0.del) test(L0.name, L0.st[0], L0.st[2], L0.st[3], L0.sc || 1, L0.sc || 1, L0.key);
   if (best && best.i !== undefined && !best.key.startsWith('add:')) EDIT.keyIdx.set(best.key, best.i); return best && best.key; }
@@ -2003,7 +2071,7 @@ function editBox(key) { if (EDIT.box) { scene.remove(EDIT.box); EDIT.box = null;
   const b = P.bb, g = new THREE.BoxGeometry(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z).translate((b.max.x + b.min.x) / 2, (b.max.y + b.min.y) / 2, (b.max.z + b.min.z) / 2);
   const ln = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0xffd600, depthTest: false })); ln.renderOrder = 999; ln.matrixAutoUpdate = false; scene.add(ln); EDIT.box = ln; editBoxFollow(); }
 function editBoxFollow() { const key = EDIT.sel; if (!EDIT.box || !key) return; const L0 = EDIT.live.get(key); let M;
-  if (key.startsWith('c:')) { const it = editCtxIt(key); if (!it) return; it.o.updateMatrixWorld(true); M = it.o.matrixWorld; } else if (L0) M = editMatrix(L0.ref.M, L0.ref.s, L0.st); else { const i = EDIT.idx(key), rec = PUTREC[i]; M = buckets.get(rec.key).mats[rec.idx]; } EDIT.box.matrix.copy(M); EDIT.box.matrixWorldNeedsUpdate = true; }
+  if (key.startsWith('c:')) { const it = editCtxIt(key); if (!it) return; it.o.updateMatrixWorld(true); M = it.o.matrixWorld; } else if (L0) M = editMatrix(L0.ref.M, L0.ref.s, L0.st); else { const i = EDIT.idx(key), rec = PUTREC[i]; M = bmGet(buckets.get(rec.key), rec.idx); } EDIT.box.matrix.copy(M); EDIT.box.matrixWorldNeedsUpdate = true; }
 function editSelect(key) { EDIT.stuck = false; EDIT.sel = key; editBox(key); editUiSel(); }
 const editSnap = (v) => EDIT.snap ? Math.round(v / EDIT.snap) * EDIT.snap : v;
 // road magnet: a road piece (road, motorway, track, parking lane, pavement tile, kerb) dragged or placed near a piece of the same family sticks to it, end to end
@@ -2213,8 +2281,9 @@ function editPointer() { const cv = renderer.domElement; let down = null, wacc =
 function editPlaceAt(g) { const P = EDIT.place; if (!P || !g) return; let x = editSnap(g.x), z = editSnap(g.z), y = g.h; const mg = editMagnet(P.name, g.x, g.z, P.rot, 1, null); P.stuck = !!mg; if (mg) { x = mg.x; z = mg.z; y = mg.y; }
   const M = new THREE.Matrix4().compose(new THREE.Vector3(x, y + (mg ? 0 : TOWN_GROUND(x, z) || 0), z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), P.rot), new THREE.Vector3(1, 1, 1)); P.o.matrix.copy(M); P.o.matrixWorldNeedsUpdate = true; P.o.visible = true; P.at = [x, M.elements[13], z]; P.g = g; }
 const TOWN_GROUND = (x, z) => 0; // while moving, the new object follows the terrain; it is put on the surface seen under the pointer (editSurfaceY)
+const _enb = new THREE.Box3(); function editNearBox(o, x, z, r) { if (o.isInstancedMesh || !o.geometry || !o.geometry.boundingBox) return true; _enb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); return x > _enb.min.x - r && x < _enb.max.x + r && z > _enb.min.z - r && z < _enb.max.z + r; } // a hit within r of (x, z) can only come from a mesh whose box comes that near
 function editSurfaceY(cx, cy, x, z) { try { const r = renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1), camera); ray.far = 3000;
-    const skip = new Set([...EDIT.live.values()].map(L0 => L0.o).concat(EDIT.place ? [EDIT.place.o] : [], EDIT.box ? [EDIT.box] : [])), cand = scene.children.filter(o => o.visible && (o.isMesh || o.isInstancedMesh) && !skip.has(o));
+    const skip = new Set([...EDIT.live.values()].map(L0 => L0.o).concat(EDIT.place ? [EDIT.place.o] : [], EDIT.box ? [EDIT.box] : [])), cand = scene.children.filter(o => o.visible && (o.isMesh || o.isInstancedMesh) && !skip.has(o) && editNearBox(o, x, z, 3));
     if (EDIT.ctx) { const root = EDIT.ctx.parent, sel = EDIT.sel && editCtxIt(EDIT.sel); const hs = ray.intersectObject(root, true).filter(h => { let o = h.object; while (o && o !== root) { if ((sel && o === sel.o) || (EDIT.place && o === EDIT.place.o)) return false; o = o.parent; } return h.object.visible && Math.hypot(h.point.x - x, h.point.z - z) < 1.5; }); return hs.length ? hs[0].point.y : null; }
     const hit = ray.intersectObjects(cand, false).find(h => Math.hypot(h.point.x - x, h.point.z - z) < 3); return hit ? hit.point.y : null; } catch (e) { return null; } }
 // ---- files
@@ -2394,6 +2463,12 @@ function buildValleyFarm() { // GDD §12: 12 plots, personal farm, house, office
   const off = smallHouses()[0]; if (off) { putC(off, x0 + 50, z1 - 52, 0, faceRot(off, 0)); groundSign('🏢 Bureau', '#455a64', x0 + 50, z1 - 40, 0, 0.09); }
   { const DH = ['Building_3_2_A', 'Building_3_2_C', 'Building_3_2_E'].find(n => proto[n]); if (DH) { const r = faceRot(DH, 0), f = footprint(DH, r), hw = (f.maxx - f.minx) / 2 * DEPOT_S, hd = (f.maxz - f.minz) / 2 * DEPOT_S; putC(DH, x1 - 30, z1 - 48, 0, r, DEPOT_S); extraCols.push([x1 - 30 - hw, z1 - 48 - hd, x1 - 30 + hw, z1 - 48 + hd]); } } groundSign('📦 Dépôt / entrepôt de la ferme', '#5d4037', x1 - 30, z1 - 28, 0, 0.09);
   [[0x1e88e5, 'Zone A (arrivées)'], [0xfb8c00, 'Zone B (départs)']].forEach(([c, lab], i) => { const zx = x1 - 50 + i * 12, zz = z1 - 22; flat(9, 12, zx, 0.09, zz, new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, transparent: true, opacity: 0.6 })); groundSign(lab, i ? '#e65100' : '#1565c0', zx, zz + 8, 0, 0.1); });
+  { // the farmhouse, the office and the depot work: a marker at each door (E), the depot is a real depot (stock, vehicle, market, pickups), zones A/B load and unload
+    const front = (n, sc = 1) => { const f = footprint(n, faceRot(n, 0)); return (f.maxz - f.minz) / 2 * sc; }, spot = (kind, x, z, col, label, extra) => { const pos = new THREE.Vector3(x, 0, z), mk = makeMarker(col, 5); mk.position.copy(pos); jobSpots.push(Object.assign({ kind, def: { label }, pos, mk }, extra || {})); return pos; };
+    spot('farmhouse', x0 + 24, z1 - 52 + front(house) + 1.6, 0x8d6e63, '🏠 Maison de la ferme'); if (off) spot('farmoffice', x0 + 50, z1 - 52 + front(off) + 1.6, 0x455a64, '🏢 Bureau de la ferme');
+    const DH = ['Building_3_2_A', 'Building_3_2_C', 'Building_3_2_E'].find(n => proto[n]); FARM.dep = { kind: 'ferme', name: F.n || 'Valley Farm', pos: null };
+    FARM.dep.pos = spot('depot', x1 - 30, z1 - 48 + (DH ? front(DH, DEPOT_S) : 8) + 2, 0x6d4c41, '📦 Dépôt de la ferme', { dep: FARM.dep });
+    F.zones = [{ k: 'A', x: x1 - 50, z: z1 - 22, hw: 4.5, hd: 6 }, { k: 'B', x: x1 - 38, z: z1 - 22, hw: 4.5, hd: 6 }]; }
   paveRect(xc, z1 - 12, 36, 16, 0.085); for (let i = 0; i <= 7; i++) if (i !== 3 && i !== 4) for (const zz of [z1 - 16.5, z1 - 7.5]) flat(0.12, 5, xc - 17.5 + i * 5, 0.09, zz, paintMat);
   // farm stand (job + selling vegetables) in front of the office
   const mpos = new THREE.Vector3(x0 + 70, 0, z1 - 30); if (proto.MarketSign_1_A) put('MarketSign_1_A', mpos.x, 0, mpos.z - 2.5, 0);
@@ -2406,7 +2481,7 @@ function buildValleyFarm() { // GDD §12: 12 plots, personal farm, house, office
   flat(6, z1 - z0 - 80, xc, 0.08, z0 + (z1 - z0 - 80) / 2 + 6, dirt);
   // 3. CROPS (north-west): the 12 player plots in a 4 x 3 grid with walkways, then a wheat field and ripe fields
   flat(60, 62, x0 + 37, 0.078, z0 + 37, field);
-  for (let k = 0; k < 12; k++) { const pl = { x: x0 + 15 + (k % 4) * 14, z: z0 + 16 + Math.floor(k / 4) * 21, state: 'vide', t: 0, objs: [] }; plots.push(pl); setPlot(pl); }
+  for (let k = 0; k < 12; k++) { const pl = { x: x0 + 15 + (k % 4) * 14, z: z0 + 16 + Math.floor(k / 4) * 21, r: 0, state: 'vide', crop: null, ready: 0 }; plots.push(pl); setPlot(pl); } // default layout; the farmer moves them from the office (saved in L.farm)
   const WH = ex(['N_Wheat_1']), FL2 = ex(['N_Field_1_2_A', 'N_Field_1_2_B', 'N_Field_2_2_A', 'N_Field_2_2_C']);
   for (let k = 0; k < 8; k++) { const fx = x0 + 78 + (k % 2) * 9, fz = z0 + 14 + Math.floor(k / 2) * 15; if (FL2.length) put(FL2[k % FL2.length], fx, 0.02, fz, 0); if (WH.length) for (let q = 0; q < 14; q++) put(WH[0], fx + rr(-2.2, 2.2), 0.05, fz + rr(-6, 6), rr(0, 6), rr(1.1, 1.5)); }
   // 4. PASTURE (north-east), fenced: sheep, hay bales, water trough barrel
@@ -2531,7 +2606,8 @@ function depotMenu(dp) {
   const S = depotStore(dp), acc = ECO.DEPOT_ACCEPT[dp.kind] || [], car = player.inCar, co = myCompany(), J0 = (L.cut || (L.cut = {}))[dp.name], tot = Object.values(S.items).reduce((a, b) => a + b, 0);
   const rows = [{ sep: '📦 Stock du dépôt : ' + (Object.entries(S.items).map(([r, q]) => q + ' ' + ECO.itemName(r)).join(', ') || 'vide') + ' · ' + ECO.usedSlots(S) + ' / ' + S.slots + ' emplacements (' + S.slots * ECO.PILE + ' unités)' }];
   const wk = dp.kind === 'foret' ? 'bûcheron' : 'carrier';
-  if (J0 && J0.done < J0.want) { const per = CUT_MIN[J0.res], left = (J0.want - J0.done) * per - (J0.acc || 0);
+  if (dp.kind === 'ferme') { if (tot) { rows.push({ sep: '💰 Vendre au marché (prix des matières premières)' }); for (const [r, q] of Object.entries(S.items)) { const pu = (ECO.RAW[r] && ECO.RAW[r].p) || 1; rows.push({ t: '💰 Vendre ' + q + ' ' + ECO.itemName(r) + ' — ' + (q * pu).toLocaleString('fr-FR') + ' $ (' + pu + ' $ / u.)', fn: () => { const n = ECO.takeFrom(S, r, q); if (n) pay(n * pu, 'Vente au marché :'); depotMenu(dp); }, keep: true }); } } }
+  else if (J0 && J0.done < J0.want) { const per = CUT_MIN[J0.res], left = (J0.want - J0.done) * per - (J0.acc || 0);
     rows.push({ sep: '👷 ' + J0.name + ', ' + wk + ' : ' + J0.done + ' / ' + J0.want + ' ' + ECO.itemName(J0.res) + (J0.full ? ' · ⛔ dépôt plein, il attend qu’on le vide' : ' · encore ' + fmtMin(Math.max(0, Math.round(left))) + ' (1 toutes les ' + per + ' min)') + ' · ' + CUT_DAY + ' $ / jour' },
       { t: '🚪 Renvoyer ' + J0.name + ' (ce qui est coupé reste au dépôt)', fn: () => { delete L.cut[dp.name]; cutterHide(dp); banner(J0.name + ' est parti', 1400); depotMenu(dp); }, keep: true }); }
   else { const R = depotRes(dp); rows.push({ sep: '👷 Engager un ' + wk + ' sur place — ' + CUT_HIRE.toLocaleString('fr-FR') + ' $ à l’embauche + ' + CUT_DAY + ' $ par jour de travail' });
@@ -3312,7 +3388,7 @@ async function main() {
   for (const s of UPSTAT.filter(s => s[1] > 0.3)) console.log('UPS ' + JSON.stringify(s));
   if (Q.get('near')) { const [nx, nz] = Q.get('near').split(',').map(Number); const seen = {}; for (const [n, x, y, z] of PUTLOG) { if (Math.hypot(x - nx, z - nz) < 30 && proto[n]) { const s = proto[n].bb.getSize(new THREE.Vector3()); if (s.y > 2 && !seen[n]) { seen[n] = 1; console.log('NEAR ' + n + ' ' + [x, y, z].map(v => v.toFixed(1)) + ' size ' + [s.x, s.y, s.z].map(v => v.toFixed(1))); } } } }
   clearDoorways(); console.log('DOORWAYS cleared ' + DOORWAY_CLEARED); try { console.log('KITS greenery cleared ' + clearKits()); } catch (e) { console.log('KITS clear err ' + e.message); } try { await editApplyAtLoad(); } catch (e) { console.log('EDITS err ' + e.message); } prof('doorways'); await tick(91, 'Assemblage des quartiers');
-  const draws = buildInstances(); prof('instances'); await tick(91.5, 'Circulation et habitants');
+  const draws = buildInstances(); prof('instances'); console.log('MATLIST ' + compactMats()); // C2: object matrices into typed tables (the merge was their last bulk reader) await tick(91.5, 'Circulation et habitants');
   buildColliders(); initSignals(); initDoorMarks(); prof('colliders');
   initSmoke(); initFlyers();
   spawnCars(+(Q.get('cars') || 320));
@@ -3463,6 +3539,7 @@ function initPlayer() {
 addEventListener('keydown', (e) => {
   if (!game.on || UI.open) return;
   keys.add(e.code);
+  if (FARM.place && farmPlaceKey(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); return; } // E: place · R: turn · X / Échap: cancel
   if (e.code === 'KeyE') { if (!player.inCar && !player.onBus && !inside && interiorPrompt() && interiorAction()) return; { const oc = nearOwnCarOnFoot(); if (oc && !player.onBus) { vehiclePanel(oc); return; } } if (!player.onBus && lifeAction()) return; if (!player.onBus && !inside && jobAction()) return; if (!player.inCar && !player.onBus && interiorAction()) return; if (player.inCar || !busAction()) toggleCar(); }
   if (e.code === 'KeyC') setFreeCam(!game.freeCam);
   if (e.code === 'KeyM') document.getElementById('minimap').classList.toggle('hidden');
@@ -3703,7 +3780,7 @@ function updateHud(dt) {
   const car = player.inCar;
   { const sp = car ? Math.round(Math.abs(car.speed) * 3.6) + ' km/h' : ''; if (hud.speed.textContent !== sp) { hud.speed.textContent = sp; hud.speed.style.display = car ? 'block' : 'none'; } }
   updateHud.pt = (updateHud.pt || 0) - dt; if (updateHud.pt <= 0) { updateHud.pt = 0.1; // the prompt is worked out 10 times a second
-  let msg = (!inside && !player.inCar && interiorPrompt()) || (nearOwnCarOnFoot() ? 'E : mon véhicule (infos, coffre, monter)' : '') || lifePrompt() || jobPrompt() || interiorPrompt() || busPrompt();
+  let msg = farmPlacePrompt() || (!inside && !player.inCar && interiorPrompt()) || (nearOwnCarOnFoot() ? 'E : mon véhicule (infos, coffre, monter)' : '') || lifePrompt() || jobPrompt() || interiorPrompt() || busPrompt();
   if (msg) {}
   else if (car) msg = Math.abs(car.speed) > 4 ? '' : 'E : descendre';
   else if (nearestCar()) msg = 'E : monter dans le véhicule';
@@ -4234,7 +4311,7 @@ async function loadLateChars() {
 function buildLateInstances() { let n = 0;
   for (const b of buckets.values()) { if (b.merged || b.meshes || !b.mats.length || !proto[b.name]) continue;
     for (const part of proto[b.name].parts) { const im = new THREE.InstancedMesh(part.geo, instMat(part.mat), b.mats.length); (b.meshes || (b.meshes = [])).push(im);
-      for (let i = 0; i < b.mats.length; i++) { _m.multiplyMatrices(b.mats[i], part.mtx); im.setMatrixAt(i, _m); } im.castShadow = QUAL !== 'bas'; im.receiveShadow = true; im.computeBoundingSphere(); freezeObj(im); scene.add(im); n++; } }
+      for (let i = 0; i < b.mats.length; i++) { _m.multiplyMatrices(bmGet(b, i, _bmT), part.mtx); im.setMatrixAt(i, _m); } im.castShadow = QUAL !== 'bas'; im.receiveShadow = true; im.computeBoundingSphere(); freezeObj(im); scene.add(im); n++; } }
   return n; }
 let AP_STATE = 'wait';
 async function loadLateAirport() { if (AP_STATE !== 'wait') return; AP_STATE = 'loading';
@@ -4251,8 +4328,8 @@ async function preloadAll() { const st = (p, t) => { try { loadProgress(p, t); }
   st(92.5, 'Préparation des intérieurs'); try { const g = new THREE.Group(), seen = new Set(); for (const [n, P] of Object.entries(proto)) { if (!/^(I_|X2_|F_|FB_|K_)/.test(n) || !P.parts) continue; for (const pt of P.parts) { if (seen.has(pt.mat)) continue; seen.add(pt.mat); const m = new THREE.Mesh(pt.geo, pt.mat); m.frustumCulled = false; g.add(m); } } g.position.set(6000, -50, 600); scene.add(g); await (renderer.compileAsync ? renderer.compileAsync(g, camera, scene) : Promise.resolve(renderer.compile(g, camera))); scene.remove(g); } catch (e) {} // every interior material compiled now: no freeze at the first door
   st(93, 'Chargement des personnages'); await loadLateChars().catch(() => {});
   st(95, 'Chargement des aéroports'); await loadLateAirport().catch(() => {});
-  st(96.5, 'Préparation du streaming'); if (LAZY_ON && mergeWorker()) { let t0 = performance.now(), nv = 0; const seen = new Set(); for (const L of LAZY) for (const it of L.items) { if (seen.has(it.geo)) continue; seen.add(it.geo); mwGeoId(it.geo); nv += it.geo.attributes.position.count; if (performance.now() - t0 > 25) { await new Promise(r => setTimeout(r, 0)); t0 = performance.now(); } } console.log('MWGEO ' + seen.size + ' geos ' + (nv / 1e6).toFixed(2) + 'M verts'); }
-  st(97, 'Préparation de la ville'); { const p = player.pos; let n = 0; for (const L of LAZY) { if (L.me) continue; const d = Math.hypot(L.sph.center.x - p.x, L.sph.center.z - p.z) - L.sph.radius; if (d > (MOBILE ? 60 : (QS.view || 400) + 40)) continue; /* phones: only what is around the spawn (memory) */ const g = mergeStatic(L.items); const me = new THREE.Mesh(g, L.mat); for (const it of L.items) if (it.hk && HIDDEN.has(it.hk)) zeroRange(me, it.vo, it.vc); if (L.small) me.userData.small = 1; me.castShadow = L.cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix(); scene.add(me); L.me = me; L.n = g.attributes.position.count; lazyMem += L.n; LZ.built.add(L); if (++n % 12 === 0) await new Promise(r => setTimeout(r, 0)); } lazyAt = [p.x, p.z]; }
+  st(96.5, 'Préparation du streaming'); if (LAZY_ON) mergeWorker(); // each merge job carries its own models: no copy of every model is sent to the worker beforehand (it was never read)
+  st(97, 'Préparation de la ville'); { const p = player.pos; let n = 0; for (const L of LAZY) { if (L.me) continue; const d = Math.hypot(L.sph.center.x - p.x, L.sph.center.z - p.z) - L.sph.radius; if (d > (MOBILE ? 60 : (QS.view || 400) + 40)) continue; /* phones: only what is around the spawn (memory) */ lazyMesh(L, mergeSlab(L), 1, 1, 0); if (++n % 12 === 0) await new Promise(r => setTimeout(r, 0)); } lazyAt = [p.x, p.z]; }
   st(99, 'Préparation des effets'); try { await warmShaders(); } catch (e) { console.log('WARM error ' + (e && e.message)); } }
 // every shader the game can need compiled before playing: three.js only compiles what is visible, so the hidden scenery (cells out of view, far cars,
 // characters beyond the animation range, streamed chunks) and the materials of every model not placed yet are shown for the compile only, then put back
@@ -4370,13 +4447,119 @@ function makeFireTruck() {
 
 // ---- farm & quarry outside the grid
 const plots = [], nodes = [], sheep = [];
-function setPlot(pl) {
-  for (const o of pl.objs) scene.remove(o); pl.objs = [];
-  const add = (n, x, z, r = 0, y = 0) => { if (!proto[n]) return; const o = makeObject(n); o.position.set(x, y, z); o.rotation.y = r; scene.add(o); pl.objs.push(o); };
-  if (pl.state === 'mur') add('N_Field_1_2_A', pl.x, pl.z);
-  else add('N_Field_1_1_A', pl.x, pl.z);
-  if (pl.state === 'seme' || pl.state === 'pousse') for (let k = 0; k < 10; k++) add(pl.state === 'pousse' ? 'N_Lettuce_A' : 'N_Carrot_A', pl.x + rr(-1.8, 1.8), pl.z + rr(-5.5, 5.5), rr(0, 6), 0.25);
+// ---- VALLEY FARM (GDD §12): 12 parcels the farmer places himself (office → move), seeds bought at the office and sown on the parcel of his choice,
+// the crops of the economy (tomate, carotte, pomme de terre, maïs, blé, fruits), a working depot with its two delivery zones, a farmhouse.
+// Provisional values: seed price ($ per packet = one parcel), growth in game minutes (watering can: half), 10 units per harvest, farm-stand price per unit.
+const FARM_CROPS = {
+  tomate: { seed: 5, grow: 18, price: 8, ic: '🍅' }, carotte: { seed: 5, grow: 14, price: 8, ic: '🥕' }, pomme_de_terre: { seed: 5, grow: 16, price: 8, ic: '🥔' },
+  mais: { seed: 6, grow: 20, price: 9, ic: '🌽' }, ble: { seed: 4, grow: 12, price: 7, ic: '🌾' }, fruits: { seed: 8, grow: 24, price: 11, ic: '🍓', lab: 'Fraises' },
+};
+for (const [k, c] of Object.entries(FARM_CROPS)) PRICES[k] = c.price; // sold at the farm stand (not at the ore counters)
+const FARM_YIELD = 10, FARM_LIB = ['G_Tomato', 'G_Potato', 'G_Corn', 'G_Strawberry'], FARM = { place: null, ghost: null, block: null, lib: 0, zoneIn: null, dep: null };
+const PLOT_HW = 2.7, PLOT_HD = 6.75; // half size of a parcel (N_Field_1_1_A, 5.25 x 13.38 m)
+const cropName = (c) => (FARM_CROPS[c] && FARM_CROPS[c].lab) || ECO.itemName(c);
+const farmSec = (min) => { const s = Math.max(0, Math.round(min * DAY_SEC / 1440)); return s < 90 ? s + ' s' : Math.round(s / 60) + ' min'; }; // game minutes shown as real time
+function farmData() { // the farm in the save (L.farm): seed packets and the 12 parcels (position, turn, state, crop, ripe time)
+  const F = L.farm || (L.farm = { v: 1, seeds: {} }); if (!F.seeds) F.seeds = {};
+  if (F.parcels !== plots) { if (Array.isArray(F.parcels)) F.parcels.forEach((q, i) => { const pl = plots[i]; if (!pl || !q) return; for (const k of ['x', 'z', 'r', 'state', 'crop', 'ready']) if (q[k] !== undefined) pl[k] = q[k];
+      if (!['vide', 'seme', 'pousse', 'mur'].includes(pl.state)) pl.state = 'vide'; if (pl.state !== 'vide' && !FARM_CROPS[pl.crop]) pl.crop = 'carotte'; if (pl.state === 'vide') pl.crop = null; });
+    F.parcels = plots; FARM.block = null; plots.forEach(setPlot); }
+  return F; }
+function plotRect(pl, m = 0) { const hw = pl.r ? PLOT_HD : PLOT_HW, hd = pl.r ? PLOT_HW : PLOT_HD; return [pl.x - hw - m, pl.z - hd - m, pl.x + hw + m, pl.z + hd + m]; }
+function plotAt(x, z) { for (const pl of plots) { const R = plotRect(pl, 0.5); if (x > R[0] && x < R[2] && z > R[1] && z < R[3]) return pl; } return null; }
+function plotState(pl) { const c = pl.crop ? FARM_CROPS[pl.crop].ic + ' ' + cropName(pl.crop) : ''; return pl.state === 'vide' ? 'vide' : pl.state === 'seme' ? c + ' semé, à arroser' : pl.state === 'pousse' ? c + ' en pousse (encore ' + farmSec(pl.ready - gameNow()) + ')' : c + ' prêt à récolter'; }
+const PLOTO = new Map(), _fm = new THREE.Matrix4(), _fq = new THREE.Quaternion(), _fs = new THREE.Vector3(), _fv = new THREE.Vector3(), _fup = new THREE.Vector3(0, 1, 0);
+function farmInst(g, n, pts, sc) { // one InstancedMesh per part of a model for all its points: a few draw calls per parcel
+  const P = proto[n]; if (!P || !P.parts || !pts.length) return;
+  for (const part of P.parts) { const im = new THREE.InstancedMesh(part.geo, instMat(part.mat), pts.length);
+    pts.forEach((p, i) => { const k = sc * (p[3] || 1); _fq.setFromAxisAngle(_fup, p[2]); _fm.compose(_fv.set(p[0], p[4] || 0, p[1]), _fq, _fs.set(k, k, k)).multiply(part.mtx); im.setMatrixAt(i, _fm); });
+    im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); g.add(im); } }
+function setPlot(pl) { // the parcel's look: plowed soil, shoots, young plants, then the ripe crop (its plants, its produce, its crate)
+  const old = PLOTO.get(pl); if (old) { scene.remove(old); old.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); }
+  const g = new THREE.Group(), th = pl.r ? Math.PI / 2 : 0, c = Math.cos(th), sn = Math.sin(th), W = (lx, lz) => [pl.x + lx * c + lz * sn, pl.z - lx * sn + lz * c];
+  let seed = (Math.round(pl.x * 7 + pl.z * 13) ^ (pl.crop || '').length * 977) >>> 0 || 1; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; // own random (never the world's)
+  const one = (n, lx, lz, sc = 1, y = 0, r = 0) => { const [x, z] = W(lx, lz); farmInst(g, n, [[x, z, r + th, 1, y]], sc); };
+  const rows = (nx, nz, jit) => { const pts = []; for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const [x, z] = W(-1.7 + 3.4 * (nx > 1 ? i / (nx - 1) : 0.5) + (rnd() - 0.5) * jit, -5.7 + 11.4 * (nz > 1 ? j / (nz - 1) : 0.5) + (rnd() - 0.5) * jit); pts.push([x, z, rnd() * 6.28, 0.85 + rnd() * 0.3]); } return pts; };
+  const on = (pts, y) => pts.map(p => [p[0] + (rnd() - 0.5) * 0.25, p[1] + (rnd() - 0.5) * 0.25, rnd() * 6.28, 0.9 + rnd() * 0.2, y]);
+  const C = pl.crop, st = pl.state;
+  if (st === 'mur' && (C === 'ble' || C === 'mais')) one(C === 'ble' ? 'N_Field_1_2_A' : 'N_Field_1_2_B', 0, 0); else one('N_Field_1_1_A', 0, 0);
+  if (st === 'seme') farmInst(g, 'N_Carrot_A', rows(3, 6, 0.5).map(p => (p[4] = 0.25, p)), 1);
+  else if (st === 'pousse') farmInst(g, 'N_Lettuce_A', rows(3, 7, 0.4).map(p => (p[4] = 0.22, p)), 0.6);
+  else if (st === 'mur') {
+    if (C === 'carotte') { farmInst(g, 'N_Carrot_A', rows(3, 10, 0.3).map(p => (p[4] = 0.2, p)), 2.2); one('CR_crate_carrots', 0.9, PLOT_HD + 0.7, 1.6); one('CR_crate_carrots', -0.9, PLOT_HD + 0.7, 1.6, 0, 0.3); }
+    else if (C === 'tomate') { const P = rows(3, 8, 0.3).map(p => (p[4] = 0.2, p)); farmInst(g, 'N_Lettuce_A', P, 1.3); farmInst(g, 'G_Tomato', on(P, 0.62), 4.5); one('CR_crate_tomatoes', 0, PLOT_HD + 0.7, 1.6); }
+    else if (C === 'pomme_de_terre') { const P = rows(3, 8, 0.3).map(p => (p[4] = 0.2, p)); farmInst(g, 'N_Lettuce_A', P, 1.0); farmInst(g, 'G_Potato', on(P.filter((q, i) => i % 2 === 0), 0.3).map(q => (q[0] += 0.35, q)), 3.2); }
+    else if (C === 'fruits') { const P = rows(3, 9, 0.3).map(p => (p[4] = 0.2, p)); farmInst(g, 'N_Lettuce_A', P, 0.8); farmInst(g, 'G_Strawberry', on(P, 0.5), 9); one('K_Food_Crate_Small_Berries', 0, PLOT_HD + 0.7, 1.5); }
+    else if (C === 'mais') { for (const k of [-1, 0, 1]) one('G_Corn', k * 0.8, PLOT_HD + 0.6, 3, 0, k); }
+  }
+  scene.add(g); PLOTO.set(pl, g);
 }
+function farmBlocks() { // where a parcel cannot go: the yard, the track, the pasture and every object already placed in the farm (fences, trees, buildings, fields, crates…)
+  if (FARM.block) return FARM.block; const F = WORLD.farm, [x0, z0, x1, z1] = F.rect, xc = (x0 + x1) / 2, B = [[xc - 86, z1 - 74, xc + 86, z1 + 2, 'la cour de la ferme'], [xc - 5, z0, xc + 5, z1, 'le chemin de la ferme'], [xc + 10, z0, x1, z0 + 72, 'le pâturage']];
+  for (const q of PUTLOG) { if (q[1] < x0 - 2 || q[1] > x1 + 2 || q[3] < z0 - 2 || q[3] > z1 + 2 || !proto[q[0]] || /^(Grass|Flower)/.test(q[0])) continue; const f = sFoot(q[0], q[1], q[3], q[4] || 0, q[5] || 1); B.push([f[0], f[1], f[2], f[3], /^Fence/.test(q[0]) ? 'la clôture' : /^(Tree|Bush)/.test(q[0]) ? 'la haie' : 'un objet de la ferme']); }
+  return (FARM.block = B); }
+function farmFree(x, z, r, self) { // '' when the parcel fits there, else what is in the way
+  const F = WORLD.farm; if (!F) return 'hors de la ferme'; const [x0, z0, x1, z1] = F.rect, R = plotRect({ x, z, r }); if (R[0] < x0 + 4 || R[2] > x1 - 4 || R[1] < z0 + 4 || R[3] > z1 - 4) return 'hors de la ferme';
+  const hit = (b, m) => R[0] < b[2] + m && R[2] > b[0] - m && R[1] < b[3] + m && R[3] > b[1] - m;
+  for (const pl of plots) if (pl !== self && hit(plotRect(pl), 1)) return 'une autre parcelle';
+  for (const b of farmBlocks()) if (hit(b, 0.3)) return b[4]; return ''; }
+function farmGhost() { if (FARM.ghost) return FARM.ghost; const g = new THREE.Group(), pg = new THREE.PlaneGeometry(PLOT_HW * 2, PLOT_HD * 2);
+  const m = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ color: 0x43a047, transparent: true, opacity: 0.45, depthWrite: false })); m.rotation.x = -Math.PI / 2; g.add(m);
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(pg), new THREE.LineBasicMaterial({ color: 0xffffff })); e.rotation.x = -Math.PI / 2; e.position.y = 0.03; g.add(e); return (FARM.ghost = g); }
+function farmPlaceStart(pl) { closeMenu(); FARM.place = { pl, r: pl.r || 0, x: pl.x, z: pl.z, why: '' }; scene.add(farmGhost()); farmPlaceTick(); banner('📐 Parcelle ' + (plots.indexOf(pl) + 1) + ' : marche jusqu’à l’endroit voulu, le cadre te suit · E : poser · R / ↻ : tourner · Échap / ✋ : annuler', 4500); }
+function farmPlaceEnd() { FARM.place = null; if (FARM.ghost) scene.remove(FARM.ghost); }
+function farmPlaceTick() { const P = FARM.place; if (!P) return; if (player.inCar || inside || player.onBus) { farmPlaceEnd(); return; }
+  const h = player.heading; P.x = Math.round((player.pos.x + Math.sin(h) * 9) * 2) / 2; P.z = Math.round((player.pos.z + Math.cos(h) * 9) * 2) / 2; P.why = farmFree(P.x, P.z, P.r, P.pl);
+  const g = FARM.ghost; g.position.set(P.x, 0.45, P.z); g.rotation.y = P.r ? Math.PI / 2 : 0; g.children[0].material.color.setHex(P.why ? 0xe53935 : 0x43a047); }
+function farmPlaceKey(code) { const P = FARM.place; if (!P) return false;
+  if (code === 'KeyR') { P.r = P.r ? 0 : 1; farmPlaceTick(); return true; }
+  if (code === 'KeyX' || code === 'Escape') { farmPlaceEnd(); banner('Déplacement annulé', 1000); return true; }
+  if (code === 'KeyE') { farmPlaceTick(); if (P.why) { banner('⛔ Impossible ici : ' + P.why, 1500); return true; } const pl = P.pl; pl.x = P.x; pl.z = P.z; pl.r = P.r; farmPlaceEnd(); setPlot(pl); banner('📐 Parcelle ' + (plots.indexOf(pl) + 1) + ' posée ici', 1500); return true; }
+  return false; }
+const farmPlacePrompt = () => { if (!FARM.place) return ''; const t = document.body.classList.contains('touch'), k = t ? ' · ↻ : tourner · ✋ : annuler' : ' · R : tourner · Échap : annuler'; return FARM.place.why ? '⛔ ' + FARM.place.why + k : 'E : poser la parcelle ici' + k; };
+function farmPlotAction(pl) { const F = farmData(), i = plots.indexOf(pl) + 1;
+  if (pl.state === 'vide') { const have = Object.entries(F.seeds).filter(([c, n]) => n > 0 && FARM_CROPS[c]); if (!have.length) { banner('🌱 Pas de graines : achète-les au bureau de la ferme', 2000); return; }
+    const sow = (c) => { if (!(F.seeds[c] > 0) || pl.state !== 'vide') return; F.seeds[c]--; if (!F.seeds[c]) delete F.seeds[c]; pl.state = 'seme'; pl.crop = c; setPlot(pl); banner(FARM_CROPS[c].ic + ' ' + cropName(c) + ' : semé · arrose-le (E)', 1600); updateMissionHud(); updateJobHud(); };
+    if (have.length === 1) sow(have[0][0]); else openMenu('🌱 Semer sur la parcelle ' + i, have.map(([c, n]) => ({ t: FARM_CROPS[c].ic + ' ' + cropName(c) + ' — ' + n + ' sachet' + (n > 1 ? 's' : ''), fn: () => { closeMenu(); sow(c); } })), 'Choisis ce que tu plantes sur cette parcelle.');
+    return; }
+  if (pl.state === 'seme') { pl.state = 'pousse'; pl.ready = gameNow() + FARM_CROPS[pl.crop].grow * (L.inv.arrosoir ? 0.5 : 1); banner('💧 Arrosé · ça pousse (' + farmSec(pl.ready - gameNow()) + ')', 1500); }
+  else if (pl.state === 'pousse') { banner('⏳ ' + cropName(pl.crop) + ' : encore ' + farmSec(pl.ready - gameNow()), 1200); return; }
+  else if (pl.state === 'mur') { if (invCount() + FARM_YIELD > INV_MAX) { banner('Sac plein ! Range au dépôt ou vends au stand', 1600); return; } J.inv[pl.crop] = (J.inv[pl.crop] || 0) + FARM_YIELD; banner(FARM_CROPS[pl.crop].ic + ' Récolte +' + FARM_YIELD + ' ' + cropName(pl.crop), 1500); pl.state = 'vide'; pl.crop = null; }
+  setPlot(pl); updateMissionHud(); updateJobHud(); }
+const farmPlotPrompt = (pl) => pl.state === 'vide' ? (Object.values(farmData().seeds).some(n => n > 0) ? 'E : semer (choisir la culture)' : 'Parcelle vide · achète des graines au bureau de la ferme') : pl.state === 'seme' ? 'E : arroser' : pl.state === 'pousse' ? cropName(pl.crop) + ' : ça pousse… encore ' + farmSec(pl.ready - gameNow()) : 'E : récolter (' + cropName(pl.crop) + ')';
+function farmBecome() { clearTask(); J.job = 'fermier'; J.cooldown = 1; updateJobHud(); banner(JOBS.fermier.icon + ' Tu es maintenant ' + JOBS.fermier.label, 1800); }
+function farmOfficeMenu() { const F = farmData(), fe = J.job === 'fermier', st = depotStore(FARM.dep);
+  const rows = []; if (!fe) rows.push({ sep: 'Le bureau gère les parcelles du fermier de Valley Farm' }, { t: '🧑‍🌾 Devenir fermier', fn: () => { farmBecome(); farmOfficeMenu(); }, keep: true });
+  rows.push({ sep: '🌱 Graines : ' + (Object.entries(F.seeds).filter(([c, n]) => n > 0 && FARM_CROPS[c]).map(([c, n]) => FARM_CROPS[c].ic + ' ' + n + ' ' + cropName(c)).join(' · ') || 'aucune') },
+    { t: '🛒 Acheter des graines', fn: () => farmSeedMenu(), keep: true },
+    { sep: '📐 Parcelles : ' + plots.filter(p => p.state === 'mur').length + ' prêtes · ' + plots.filter(p => p.state === 'pousse' || p.state === 'seme').length + ' en culture · ' + plots.filter(p => p.state === 'vide').length + ' vides' },
+    { t: '📐 Placer mes parcelles (choisir où elles sont)', dis: !fe, fn: () => farmParcelMenu(), keep: true },
+    { sep: '📦 Dépôt : ' + (Object.entries(st.items).map(([r, q]) => q + ' ' + ECO.itemName(r)).join(', ') || 'vide') + ' · vends ou expédie depuis le dépôt' });
+  openMenu('🏢 Bureau · Valley Farm', rows, 'Sur une parcelle vide, E pour semer la culture de ton choix, puis arrose, récolte. Range la récolte au dépôt ou vends-la au stand.'); }
+function farmSeedMenu() { const F = farmData(), rows = [{ sep: '1 sachet sème une parcelle · récolte : ' + FARM_YIELD + ' unités · prix au stand de la ferme par unité' }];
+  for (const [c, d] of Object.entries(FARM_CROPS)) { const n = F.seeds[c] || 0;
+    rows.push({ t: d.ic + ' ' + cropName(c) + ' (' + n + ') — 1 sachet ' + d.seed + ' $ · pousse en ' + farmSec(d.grow) + ' · ' + d.price + ' $ / unité', fn: () => farmBuySeeds(c, 1), keep: true }, { t: '      ' + d.ic + ' 5 sachets — ' + d.seed * 5 + ' $', fn: () => farmBuySeeds(c, 5), keep: true }); }
+  rows.push({ t: '⬅️ Retour au bureau', fn: () => farmOfficeMenu(), keep: true }); openMenu('🛒 Graines · Valley Farm', rows, 'L’arrosoir (épicerie) fait pousser deux fois plus vite.'); }
+function farmBuySeeds(c, n) { const d = FARM_CROPS[c]; if (!payMoney(d.seed * n)) return; const F = farmData(); F.seeds[c] = (F.seeds[c] || 0) + n; banner(d.ic + ' +' + n + ' sachet' + (n > 1 ? 's' : '') + ' de ' + cropName(c).toLowerCase() + ' (−' + d.seed * n + ' $)', 1400); farmSeedMenu(); }
+function farmParcelMenu() { const rows = plots.map((pl, i) => ({ t: '📐 Parcelle ' + (i + 1) + ' · ' + plotState(pl), fn: () => farmPlaceStart(pl) }));
+  rows.push({ t: '⬅️ Retour au bureau', fn: () => farmOfficeMenu(), keep: true }); openMenu('📐 Mes parcelles', rows, 'Choisis une parcelle : un cadre te suit, vert si l’endroit est libre. Marche jusqu’à l’endroit voulu dans la ferme et appuie sur E (la culture suit la parcelle).'); }
+function farmHouseMenu() { if (J.job !== 'fermier') { openMenu('🏠 Maison de la ferme', [{ t: '🧑‍🌾 Devenir fermier pour l’habiter', fn: () => { farmBecome(); farmHouseMenu(); }, keep: true }], 'La maison du fermier de Valley Farm.'); return; }
+  openMenu('🏠 Maison de la ferme', [
+    { t: '😴 Dormir 8 h (les cultures continuent de pousser)', fn: () => { closeMenu(); sleepNow(100); } },
+    { t: '🚿 Se laver', fn: () => { L.needs.hygiene = 100; closeMenu(); banner('🚿 Tout propre !', 1400); } },
+    { t: '🍽️ Manger, boire (inventaire)', fn: () => { closeMenu(); openInventory(); } }], 'La maison du fermier : repos et toilette, sans contrat d’eau ni d’électricité.'); }
+function farmZoneTick() { // delivery zones of the depot: stop a vehicle on A (arrivées) = unload into the depot, on B (départs) = load from the depot
+  const F = WORLD.farm, car = player.inCar; if (!F || !F.zones || !FARM.dep) return; let zin = null;
+  if (car && car.obj && Math.abs(car.speed || 0) <= 0.6) for (const zn of F.zones) if (Math.abs(car.obj.position.x - zn.x) < zn.hw && Math.abs(car.obj.position.z - zn.z) < zn.hd) zin = zn;
+  if (!zin) { FARM.zoneIn = null; return; } if (FARM.zoneIn === zin) return; FARM.zoneIn = zin;
+  const S = depotStore(FARM.dep), C = cargoOf(car), acc = ECO.DEPOT_ACCEPT.ferme || [];
+  if (zin.k === 'A') { let n = 0; for (const B of [C, J.inv]) for (const r of acc) if (B[r]) { const k = ECO.storeIn(S, r, B[r]); B[r] -= k; n += k; if (!B[r]) delete B[r]; } banner(n ? '📦 Zone A : ' + n + ' unités déchargées au dépôt' : 'Zone A (arrivées) : rien à décharger pour le dépôt', 2000); updateJobHud(); }
+  else { const cap = cargoCap(car); let used = cargoN(car), n = 0; for (const [r, q] of Object.entries(S.items)) { const k = Math.min(q, cap - used); if (k <= 0) break; ECO.takeFrom(S, r, k); C[r] = (C[r] || 0) + k; used += k; n += k; }
+    banner(n ? '🚚 Zone B : ' + n + ' unités chargées depuis le dépôt' : Object.keys(S.items).length ? 'Zone B : véhicule plein' : 'Zone B (départs) : le dépôt est vide', 2200); } }
+const farmZonePrompt = () => { const F = WORLD.farm, car = player.inCar; if (!F || !F.zones || !car || !car.obj) return ''; for (const zn of F.zones) if (Math.abs(car.obj.position.x - zn.x) < zn.hw && Math.abs(car.obj.position.z - zn.z) < zn.hd) return zn.k === 'A' ? 'Zone A (arrivées) : arrête-toi, déchargement automatique au dépôt' : 'Zone B (départs) : arrête-toi, chargement automatique depuis le dépôt'; return ''; };
+function farmTick() { if (!plots.length) return; farmData(); const now = gameNow(); for (const pl of plots) if (pl.state === 'pousse' && now >= pl.ready) { pl.state = 'mur'; setPlot(pl); }
+  farmPlaceTick(); farmZoneTick();
+  if (!FARM.lib && WORLD.farm && Math.hypot(player.pos.x - (WORLD.farm.rect[0] + WORLD.farm.rect[2]) / 2, player.pos.z - (WORLD.farm.rect[1] + WORLD.farm.rect[3]) / 2) < 600) { FARM.lib = 1; libEnsureAll(FARM_LIB).then(() => { FARM.lib = 2; plots.forEach(pl => { if (pl.state === 'mur') setPlot(pl); }); }).catch(() => {}); } } // produce models from the library, only once the player comes near
 function buildQuarry() {
   const zc = -HALF - 62, xc = 30;
   flat(170, 90, xc, 0.02, zc, new THREE.MeshStandardMaterial({ color: 0xbcaaa4, roughness: 1 }));
@@ -4474,7 +4657,9 @@ function jobAction() {
     if (Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) > (car ? 6 : 2.6)) continue;
     if (s.kind === 'dealer') { if (car) return false; VCAT.length ? dealerUI2(s.door) : dealerUI(s.door); return true; }
     if (s.def.sell) { if (car && s.kind !== 'warehouse') { sellAll(); return true; } if (car) return false; openMenu(s.kind === 'warehouse' ? '📦 Comptoir général de stockage' : s.def.label || '🏭', [...(s.kind === 'factory' ? (myFactory() && facSpots()[L.fac.i] === s ? [{ t: '🏭 Gestion de mon usine', fn: () => { closeMenu(); openFactory(); }, keep: false }] : (s.big ? [{ sep: '🏭 Usine générale de ' + s.owner + ' · propriété privée, pas à vendre' }] : factoryRows(facSpots().indexOf(s)))) : []), ...(s.kind === 'warehouse' ? comptoirRows() : []), { t: '💰 Vendre mes ressources (' + invCount() + ')', fn: () => sellAll() }, { t: '🏭 Travailler 25 s (+40 $)', fn: () => { closeMenu(); work(25, 40, s.kind === 'factory' ? 'Travail à l’usine' : 'Manutention'); }, keep: false }]); return true; }
-    if (s.kind === 'farm' && J.job === 'fermier' && J.inv.legumes) { sellAll(['legumes']); return true; }
+    if (s.kind === 'farm' && J.job === 'fermier' && farmBag()) { sellAll(['legumes', ...Object.keys(FARM_CROPS)]); return true; }
+    if (s.kind === 'farmoffice') { if (car) return false; farmOfficeMenu(); return true; }
+    if (s.kind === 'farmhouse') { if (car) return false; farmHouseMenu(); return true; }
     if (s.kind === 'depot') { depotMenu(s.dep); return true; }
     if (s.kind === 'air') { if (!car) flightMenu(s.air); return !car; }
     if (s.kind === 'aircargo') { menu(() => airCargoMenu(s.ac)); return true; }
@@ -4505,14 +4690,7 @@ function jobAction() {
   }
   if (car) return false;
   // farm plots
-  if (J.job === 'fermier') for (const pl of plots) {
-    if (Math.abs(player.pos.x - pl.x) > 3.2 || Math.abs(player.pos.z - pl.z) > 7.5) continue;
-    if (pl.state === 'vide') { if (M.money < 5) { banner('Il faut 5 $ de graines', 1400); return true; } M.money -= 5; pl.state = 'seme'; banner('🌱 Semé (−5 $) · arrose-le (E)', 1600); }
-    else if (pl.state === 'seme') { pl.state = 'pousse'; pl.t = L.inv.arrosoir ? 17 : 35; banner('💧 Arrosé · ça pousse…', 1500); }
-    else if (pl.state === 'pousse') banner('⏳ Encore ' + Math.ceil(pl.t) + ' s', 1000);
-    else if (pl.state === 'mur') { if (invCount() + 10 > INV_MAX) { banner('Sac plein ! Va vendre', 1400); return true; } J.inv.legumes = (J.inv.legumes || 0) + 10; pl.state = 'vide'; banner('🥕 Récolte +10 légumes', 1500); }
-    setPlot(pl); updateMissionHud(); updateJobHud(); return true;
-  }
+  if (J.job === 'fermier') { const pl = plotAt(player.pos.x, player.pos.z); if (pl) { farmPlotAction(pl); return true; } }
   return false;
 }
 function buyCar(s) {
@@ -4525,7 +4703,7 @@ function buyCar(s) {
 }
 function sellAll(only) {
   let tot = 0;
-  for (const [k, v] of Object.entries(J.inv)) { if (only && !only.includes(k)) continue; if (k === 'legumes' && !only) continue; tot += v * (PRICES[k] || 1); delete J.inv[k]; }
+  for (const [k, v] of Object.entries(J.inv)) { if (only && !only.includes(k)) continue; if ((k === 'legumes' || FARM_CROPS[k]) && !only) continue; tot += v * (PRICES[k] || 1); delete J.inv[k]; }
   if (!tot) { banner(only ? 'Rien à vendre' : 'Rien à vendre ici (ressources)', 1400); return; }
   pay(tot, '💰 Vente'); updateJobHud();
 }
@@ -4550,7 +4728,7 @@ function updateJobs(dt) {
   updateVisitors(dt); if ((updateJobs.rt = (updateJobs.rt || 0) - dt) < 0) { updateJobs.rt = 2; fixRings(); }
   for (const s of jobSpots) s.mk.rotation.y += dt;
   for (const sh of sheep) { sh.t -= dt; if (sh.t < 0) { sh.a += rr(-1.5, 1.5); sh.t = rr(2, 5); } sh.o.position.x += Math.sin(sh.a) * dt * 0.5; sh.o.position.z += Math.cos(sh.a) * dt * 0.5; if (sh.box) { const [a0, b0, a1, b1] = sh.box, p = sh.o.position; if (p.x < a0 || p.x > a1 || p.z < b0 || p.z > b1) { p.x = Math.max(a0, Math.min(a1, p.x)); p.z = Math.max(b0, Math.min(b1, p.z)); sh.a += Math.PI; } } sh.o.rotation.y = sh.a; } // sheep stay in their pasture
-  for (const pl of plots) if (pl.state === 'pousse') { pl.t -= dt; if (pl.t <= 0) { pl.state = 'mur'; setPlot(pl); } }
+  farmTick(); // Valley Farm: crops ripen on game time, parcel being moved, delivery zones
   for (const n of nodes) if (!n.alive) { if (wevNodeBlocked(n)) continue; n.t -= dt; if (n.t <= 0) { n.alive = true; n.o.visible = true; } }
   // fire visuals
   const t = J.task;
@@ -4629,6 +4807,7 @@ function jobTarget() {
 function kitPrompt() { if (!player.inCar) return null; const q = kitBay(player.pos.x, player.pos.z); if (!q) return null; const nm = q.k.net === 'h' ? q.k.d.name : q.k.name;
   return q.kind === 'un' ? 'Zone de déchargement · ' + nm + ' · arrête-toi : déchargement automatique · E : menu du dépôt' : 'E : charger au dépôt · ' + nm; }
 function kitAction() { if (!player.inCar) return false; const q = kitBay(player.pos.x, player.pos.z); if (!q) return false; if (q.k.net === 'h') depotMenu(q.k.d); else menu(() => airCargoMenu(q.k.d)); return true; }
+const farmBag = () => ['legumes', ...Object.keys(FARM_CROPS)].reduce((a, k) => a + (J.inv[k] || 0), 0);
 function jobPrompt() {
   { const d = deliveryPrompt(); if (d) return d; }
   { const k = kitPrompt(); if (k) return k; }
@@ -4638,13 +4817,16 @@ function jobPrompt() {
     if (s.def.sell) return s.kind === 'factory' ? 'E : usine (gestion / vente)' : 'E : vendre tes ressources (' + invCount() + ')';
     if (s.def.garage) return player.inCar ? 'E : réparer / laver le véhicule' : 'E : acheter une voiture de sport (250 $)';
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') return 'E : charger les colis';
-    if (s.kind === 'farm' && J.job === 'fermier' && J.inv.legumes) return 'E : vendre ' + J.inv.legumes + ' légumes';
+    if (s.kind === 'farm' && J.job === 'fermier' && farmBag()) return 'E : vendre ta récolte (' + farmBag() + ')';
+    if (s.kind === 'farmoffice') return player.inCar ? 'Bureau de la ferme : descends du véhicule' : 'E : bureau de la ferme (graines, parcelles)';
+    if (s.kind === 'farmhouse') return player.inCar ? 'Maison de la ferme : descends du véhicule' : 'E : maison de la ferme';
     if (s.kind === 'aircargo') return s.ac.net === 'rail' ? 'E : gare de marchandises (charger / décharger)' : 'E : dépôt fret aérien (charger / décharger)';
     if (s.kind === 'air') return player.inCar ? 'Aérodrome : descends du véhicule' : 'E : prendre un vol';
     if (s.kind === 'depot') return player.inCar ? 'E : dépôt (' + s.dep.name + ') · charger le véhicule' : 'E : dépôt (' + s.dep.name + ')';
     const jb = s.def.job; if (jb && !player.inCar) return J.job === jb ? 'E : quitter le métier ' + JOBS[jb].label : 'E : devenir ' + JOBS[jb].label;
   }
-  if (J.job === 'fermier' && !player.inCar) for (const pl of plots) if (Math.abs(player.pos.x - pl.x) < 3.2 && Math.abs(player.pos.z - pl.z) < 7.5) return { vide: 'E : semer (5 $)', seme: 'E : arroser', pousse: 'Ça pousse… ' + Math.ceil(pl.t) + ' s', mur: 'E : récolter' }[pl.state];
+  if (J.job === 'fermier' && !player.inCar) { const pl = plotAt(player.pos.x, player.pos.z); if (pl) return farmPlotPrompt(pl); }
+  { const zp = farmZonePrompt(); if (zp) return zp; }
   if (J.job === 'recolteur' && J.nearNode) return harvesting ? 'Récolte… ' + Math.round(harvesting.p * 100) + ' %' : 'Maintiens E : récolter (' + J.nearNode.res + ')';
   if (J.task && J.task.type === 'deliver' && J.task.stage === 'go') for (const d of J.task.list) if (Math.hypot(d.x - player.pos.x, d.z - player.pos.z) < (player.inCar ? 9 : 3)) return 'E : livrer le colis';
   if (J.task && J.task.type === 'fire' && player.inCar && player.inCar.obj.userData.fire && Math.hypot(J.task.pos.x - player.pos.x, J.task.pos.z - player.pos.z) < 14) return 'Maintiens F : arroser (' + Math.max(0, Math.round(J.task.hp)) + ' %)';
@@ -4655,8 +4837,8 @@ function updateJobHud() {
   if (!J.job) { el.style.display = 'none'; return; }
   el.style.display = 'flex';
   const jb = JOBS[J.job], t = J.task, tgt = jobTarget();
-  const inv = Object.entries(J.inv).map(([k, v]) => v + ' ' + k).join(' · ');
-  let goal = t ? t.goal : { fermier: 'Sème, arrose et récolte les parcelles de Valley Farm', recolteur: 'Récolte pierre, bois et minerais en forêt ou à la carrière (suis le GPS), vends à l’entrepôt ou une usine', pompier: 'En attente d’une alerte…', ambulancier: 'En attente d’une urgence…', taxi: 'En attente d’un client…', livreur: 'Préparation de la tournée…' }[J.job];
+  const inv = Object.entries(J.inv).map(([k, v]) => v + ' ' + (FARM_CROPS[k] ? cropName(k).toLowerCase() : k)).join(' · ');
+  let goal = t ? t.goal : { fermier: 'Graines au bureau de la ferme, puis sème, arrose et récolte tes parcelles de Valley Farm', recolteur: 'Récolte pierre, bois et minerais en forêt ou à la carrière (suis le GPS), vends à l’entrepôt ou une usine', pompier: 'En attente d’une alerte…', ambulancier: 'En attente d’une urgence…', taxi: 'En attente d’un client…', livreur: 'Préparation de la tournée…' }[J.job];
   const dist = tgt ? Math.round(Math.hypot(tgt.x - player.pos.x, tgt.z - player.pos.z)) + ' m' : '';
   const html = [jb.icon + ' ' + jb.label + (t && t.limit ? ' · ' + Math.max(0, Math.ceil(t.limit - t.t)) + ' s' : ''), goal, (dist ? 'Objectif à ' + dist : '') + (inv ? (dist ? ' · ' : '') + 'Sac : ' + inv : '')];
   if (el._last !== html.join('|')) { el._last = html.join('|'); el.innerHTML = ''; html.forEach((h, i) => { const s = document.createElement(i ? 'span' : 'b'); s.textContent = h; el.append(s); }); }
@@ -5038,12 +5220,14 @@ function closeMenu() { UI.open = false; const m = document.getElementById('menu'
 function menu(fn) { const m = document.getElementById('menu'); m._refresh = fn; fn(); }
 addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && document.getElementById('inv')) { closeInv(); return; }
+  if (e.code === 'Escape' && FARM.place && !UI.open) return; // handled by the farm placement (cancel)
   if (e.code === 'Escape' && !UI.open && !L.placing && !L.deco && !PH.open && game.on) { togglePause(); return; }
   if (e.code === 'Escape') { const cp = document.getElementById('covPanel'); if (UI.open) closeMenu(); else if (cp && cp.style.display !== 'none') cp.style.display = 'none'; else if (L.placing) cancelPlace(); else if (L.deco) toggleDeco(false); }
   if (e.code === 'KeyB' && game.on && !UI.open && inside && !e.repeat) toggleDeco(!L.deco);
   if (!game.on || UI.open) return;
   if (e.code === 'KeyI') openInventory();
   if (e.code === 'KeyP') openPossessions();
+  if (FARM.place) return;
   if (e.code === 'KeyR' && L.placing) { L.placing.rot += e.shiftKey ? -Math.PI / 12 : Math.PI / 12; decoCheck(); }
   if (L.placing && (e.code === 'PageUp' || e.code === 'PageDown')) { L.placing.y = Math.max(0, Math.min(2.4, L.placing.y + (e.code === 'PageUp' ? 0.1 : -0.1))); decoCheck(); }
   if (e.code === 'KeyX') pickFurniture();
@@ -5224,7 +5408,7 @@ function swapBuilding(d, kind) {
   if (T) M = editTplModel(T, kind); else if (modelBase(P.nm) === DESIG[kind] || (DESIG_ALT[kind] || []).includes(modelBase(P.nm))) return true;
   let L = lotRoom(d, M); for (const b of (L.ok ? [] : DESIG_ALT[kind] || [])) { const M2 = proto[b + '_A'] ? b + '_A' : proto[b] ? b : null; if (!M2) continue; const L2 = lotRoom(d, M2); if (L2.ok) { M = M2; L = L2; break; } }
   if (!L.ok) return false; const { rt, f, w, dd } = L;
-  for (let i = P.r0; i < P.r1; i++) { const r = PUTREC[i]; if (r.key) buckets.get(r.key).mats[r.idx] = ZM; PUTLOG[r.log] = ['__gone', 0, 0, 0, 0, 1]; }
+  for (let i = P.r0; i < P.r1; i++) { const r = PUTREC[i]; if (r.key) bmSet(buckets.get(r.key), r.idx, ZM); PUTLOG[r.log] = ['__gone', 0, 0, 0, 0, 1]; }
   for (let i = P.c0; i < P.c1; i++) extraCols[i] = [0, 0, 0, 0];
   for (let i = P.s0; i < P.s1; i++) smokers[i].set(0, -999, 0); // smoke of removed roof chimneys
   const x0 = (P.x0 + P.x1) / 2 - w / 2, z0 = P.side === 'N' ? P.z0 : P.z1 - dd;
@@ -5898,7 +6082,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) { if (window.__WIPED) return; // the character has just been deleted: nothing is written back while the page reloads
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, farm: L.farm && { v: 1, seeds: L.farm.seeds, parcels: plots.map(p => ({ x: p.x, z: p.z, r: p.r, state: p.state, crop: p.crop, ready: p.ready })) }, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush(!!quiet === false);
 }
 // where the player is, saved every 15 s and when the tab is hidden: after a disconnection or a crash he comes back there (inside the same room when possible)
@@ -6710,7 +6894,7 @@ function initTouchUI() {
   setInterval(() => {
     const on = touch.id !== null; joy.style.display = on ? 'block' : 'none';
     if (on) { joy.style.left = touch.sx + 'px'; joy.style.top = touch.sy + 'px'; let dx = touch.x - touch.sx, dy = touch.y - touch.sy; const d = Math.hypot(dx, dy); if (d > 45) { dx *= 45 / d; dy *= 45 / d; } knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; }
-    document.getElementById('tR').style.display = document.getElementById('tX').style.display = L.placing ? 'block' : (inside && L.home === (inside.door && inside.door.id) ? 'block' : 'none'); { const td = document.getElementById('tDeco'); if (td) td.style.display = !L.deco && decoRoom() ? 'block' : 'none'; }
+    document.getElementById('tR').style.display = document.getElementById('tX').style.display = L.placing || FARM.place ? 'block' : (inside && L.home === (inside.door && inside.door.id) ? 'block' : 'none'); { const td = document.getElementById('tDeco'); if (td) td.style.display = !L.deco && decoRoom() ? 'block' : 'none'; }
     { const te = document.getElementById('tE'), tv = player.inCar ? '🚗' : 'E'; if (te.textContent !== tv) te.textContent = tv; /* written only when it changes (each write re-lays out the page) */ } { const de = document.getElementById('dExit'), pt = (document.getElementById('prompt') || {}).textContent || '', act = player.inCar && /^E : (?!descendre|sortir)/i.test(pt), lab = act ? (/pay|péage|parking/i.test(pt) ? 'Payer' : 'Action') : ''; // in a vehicle the same button does the action on screen (pay the toll / car park…) and says so
       if (de && de.dataset.lab !== lab) { de.dataset.lab = lab; de.innerHTML = act ? 'E<small>' + lab + '</small>' : '🚪<small>Sortir</small>'; de.classList.toggle('act', act); } } document.body.classList.toggle('driving', !!player.inCar && !player.onBus);
   }, 50);
@@ -7687,7 +7871,7 @@ function facRender0() {
     const L2 = (co.orders || []).filter(o => o.state === 'acceptée');
     h += '<p class="ux">Tout ce qui roule pour l’entreprise : livraisons envoyées aux clients (choisis ici qui livre : toi, ton chauffeur ou un transporteur), matières reçues des fournisseurs, transferts entre l’usine et l’entrepôt.</p>';
     h += '<div class="ua"><b>📤 Envoyées — livraisons aux clients</b>' + (L2.length ? L2.map(o => orderProg(co, o)).join('') : '<small>Aucune.</small>') + '<button data-tab="camions">Camions et chauffeurs</button></div>';
-    if ((co.pickups || []).length) h += '<div class="ua"><b>🚛 Enlèvements aux dépôts (forêt, carrière)</b>' + co.pickups.map(p => progRow((p.ext ? '🏢 Transporteur' : '👷 Ton chauffeur') + ' · ' + p.n + ' unités du dépôt ' + p.from + ' → ' + (p.dest === 'wh' ? 'entrepôt' : 'usine'), p.t0, p.due)).join('') + '</div>';
+    if ((co.pickups || []).length) h += '<div class="ua"><b>🚛 Enlèvements aux dépôts (forêt, carrière, ferme)</b>' + co.pickups.map(p => progRow((p.ext ? '🏢 Transporteur' : '👷 Ton chauffeur') + ' · ' + p.n + ' unités du dépôt ' + p.from + ' → ' + (p.dest === 'wh' ? 'entrepôt' : 'usine'), p.t0, p.due)).join('') + '</div>';
     h += '<div class="ua"><b>📥 Reçues — matières en route vers ton usine</b>' + ((co.inbound || []).length ? co.inbound.map(ib => progRow('🚚 ' + ib.n + ' × ' + ECO.itemName(ib.id) + ' — ' + ib.from + (ib.contract ? ' (contrat)' : ''), ib.t0, ib.due)).join('') : '<small>Aucune. Les commandes se passent dans l’onglet Fournisseurs.</small>') + '</div>';
     { const W = myWarehouse(); h += '<div class="ua"><b>🔁 Transferts usine ↔ entrepôt (par camion, ×' + FAC.sq + ')</b>';
       if (!W || !myFactory()) h += '<small>Il faut une usine et un entrepôt.</small>'; else { const t = transferTerms(co, W.id), all = { ...co.stockRaw, ...co.stockProd }, used = ECO.usedSlots(W.w.store);
@@ -9723,9 +9907,35 @@ function start() {
         else window.MSTATE = { ok, job: J.job, task: J.task && J.task.type, prompt: jobPrompt() };
       } else if (auto === 'farm') {
         const s = jobSpots.find(s => s.kind === 'farm'); player.pos.copy(s.pos); step(); jobAction();
-        const pl = plots[0]; player.pos.set(pl.x + 2.9, 0, pl.z); step(); jobAction(); jobAction(); pl.t = 0; step(); step(); jobAction();
-        window.MSTATE = { job: J.job, inv: J.inv, plots: plots.map(p => p.state) }; plots[1].state = 'mur'; setPlot(plots[1]); plots[2].state = 'pousse'; setPlot(plots[2]);
-        cam.yaw = -0.6; cam.dist = 24; cam.pitch = 0.6; for (let i = 0; i < 3; i++) step();
+        farmData().seeds.carotte = 1; const pl = plots[0]; player.pos.set(pl.x + 2.9, 0, pl.z); step(); jobAction(); jobAction(); pl.ready = 0; step(); step(); jobAction();
+        window.MSTATE = { job: J.job, inv: J.inv, plots: plots.map(p => p.state) }; const look = Q.get('crops') ? Q.get('crops').split(',') : ['ble', 'tomate']; look.forEach((c, i) => { const q = plots[1 + i]; if (!q) return; q.state = 'mur'; q.crop = c; setPlot(q); }); plots[1 + look.length].state = 'pousse'; plots[1 + look.length].crop = 'carotte'; setPlot(plots[1 + look.length]);
+        if (Q.get('crops')) { FARM.lib = 1; window.PENDING = libEnsureAll(FARM_LIB).then(() => plots.forEach(q => q.state === 'mur' && setPlot(q))); }
+        cam.yaw = -0.6; cam.dist = 24; cam.pitch = 0.6; if (Q.get('far')) { cam.dist = +Q.get('far'); cam.pitch = +(Q.get('pitch') || 0.9); cam.yaw = +(Q.get('yaw') || -0.6); player.pos.set(plots[+(Q.get('at') || 5)].x, 0, plots[+(Q.get('at') || 5)].z); } if (Q.get('ghost')) { farmPlaceStart(plots[1]); player.heading = 0; player.pos.set(plots[+Q.get('ghost')].x, 0, plots[+Q.get('ghost')].z - 9); } if (Q.get('yard')) { const h = jobSpots.find(s => s.kind === 'farmoffice'); player.pos.set(h.pos.x + 10, 0, h.pos.z + 16); } for (let i = 0; i < 3; i++) step();
+      } else if (auto === 'farm2') { // Valley Farm: office (seeds), sow a chosen crop, water, ripen, harvest, move a parcel (free / taken spot), depot (deposit, market), stand, zones A/B, farmhouse, save
+        game.on = true; window.PENDING = (async () => { const o = {}, vis = () => UI.open ? [...document.querySelectorAll('#menu button')] : [], rows = () => vis().map(b => b.textContent.trim()), click = (re) => { const b = vis().find(b => re.test(b.textContent)); if (b) b.click(); return !!b; };
+          M.money = 1000; const off = jobSpots.find(s => s.kind === 'farmoffice'), hs = jobSpots.find(s => s.kind === 'farmhouse'), dsp = jobSpots.find(s => s.kind === 'depot' && s.dep === FARM.dep), stand = jobSpots.find(s => s.kind === 'farm'); o.spots = [!!off, !!hs, !!dsp, !!stand];
+          player.pos.copy(off.pos); step(); o.officePrompt = jobPrompt(); jobAction(); o.officeRows = rows(); o.becomeOk = click(/Devenir fermier/); o.job = J.job;
+          click(/Acheter des graines/); o.seedRows = rows().slice(0, 4); click(/^🍅\s*Tomates/); click(/🍅\s*5 sachets/); click(/^🥕\s*Carottes/); o.seeds = { ...farmData().seeds }; o.money1 = M.money; closeMenu();
+          const pl = plots[0]; player.pos.set(pl.x, 0, pl.z + 3); step(); o.plotPrompt = jobPrompt(); jobAction(); o.sowRows = rows(); click(/Tomates/); o.afterSow = pl.state + ':' + pl.crop + ':' + farmData().seeds.tomate;
+          jobAction(); o.afterWater = pl.state; o.growPrompt = jobPrompt(); GT.min += 30; step(); o.ripe = pl.state; jobAction(); o.inv = { ...J.inv }; o.afterHarvest = pl.state;
+          // move parcel 2: onto parcel 3 (taken), outside, onto the pasture, then a free spot
+          const P1 = plots[1], from = [P1.x, P1.z]; farmPlaceStart(P1); player.heading = 0; const at = (x, z) => { player.pos.set(x, 0, z - 9); step(); return FARM.place ? FARM.place.why : 'no-place'; };
+          o.whyTaken = at(plots[2].x, plots[2].z); o.whyOut = at(WORLD.farm.rect[0] - 20, plots[2].z); const xc = (WORLD.farm.rect[0] + WORLD.farm.rect[2]) / 2; o.whyPasture = at(xc + 40, WORLD.farm.rect[1] + 30); o.prompt = farmPlacePrompt();
+          let free = null; for (let x = WORLD.farm.rect[0] + 8; x < xc - 6 && !free; x += 2) for (let z = WORLD.farm.rect[1] + 8; z < WORLD.farm.rect[3] - 80 && !free; z += 2) if (!farmFree(x, z, 1, P1)) free = [x, z];
+          o.free = free; farmPlaceKey('KeyR'); if (free) at(free[0], free[1]); o.whyFree = FARM.place && FARM.place.why; farmPlaceKey('KeyE'); o.moved = [from, [P1.x, P1.z, P1.r]]; o.placeEnded = !FARM.place;
+          // depot: deposit from the bag, market sale; stand: sell carrots
+          player.pos.copy(dsp.pos); step(); o.depotPrompt = jobPrompt(); jobAction(); o.depotRows = rows(); click(/Déposer 10 Tomates/); o.store = { ...depotStore(FARM.dep).items }; const m0 = M.money; click(/Vendre 10 Tomates/); o.market = M.money - m0; closeMenu();
+          J.inv.carotte = 10; player.pos.copy(stand.pos); step(); o.standPrompt = jobPrompt(); const m1 = M.money; jobAction(); o.stand = M.money - m1; o.invAfterStand = { ...J.inv };
+          // zones A/B with a vehicle
+          ECO.storeIn(depotStore(FARM.dep), 'ble', 30); const co = makeObject('Car_1_A'); scene.add(co); const car = { obj: co, speed: 0, name: 'Car_1_A' }; player.inCar = car; player.ch.o.visible = false; const ZB = WORLD.farm.zones[1], ZA = WORLD.farm.zones[0];
+          co.position.set(ZB.x, 0.24, ZB.z); step(); o.zoneBPrompt = jobPrompt(); o.cargoB = { ...cargoOf(car) }; o.storeAfterB = { ...depotStore(FARM.dep).items };
+          co.position.set(ZA.x, 0.24, ZA.z); step(); o.cargoA = { ...cargoOf(car) }; o.storeAfterA = { ...depotStore(FARM.dep).items }; player.inCar = null; player.ch.o.visible = true; scene.remove(co);
+          // farmhouse
+          player.pos.copy(hs.pos); step(); o.housePrompt = jobPrompt(); jobAction(); o.houseRows = rows(); L.needs.hygiene = 20; click(/Se laver/); o.hyg = L.needs.hygiene;
+          // save round trip: parcels, seeds and depot kept
+          saveGame(); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); o.saved = sv.x2 && sv.x2.farm && { seeds: sv.x2.farm.seeds, p1: sv.x2.farm.parcels[1], n: sv.x2.farm.parcels.length, depot: sv.x2.depots && sv.x2.depots[FARM.dep.name] && sv.x2.depots[FARM.dep.name].items };
+          const keep = [P1.x, P1.z]; L.farm = JSON.parse(JSON.stringify(sv.x2.farm)); P1.x = 0; P1.z = 0; step(); o.restored = [P1.x, P1.z, P1.r].join(',') === [keep[0], keep[1], 1].join(','); o.livesInPlots = L.farm.parcels === plots;
+          o.errs = (window.ERRS || []).slice(0, 3); { const js = JSON.stringify(o); for (let i = 0; i < js.length; i += 250) console.log('FARM2 ' + String(i / 250).padStart(2, '0') + ' ' + js.slice(i, i + 250)); } window.FARM2 = o; })();
       } else if (auto === 'taxi2') { // call a taxi, wait for it, board, ride to a destination, check that it stayed on the road lines of the city
         game.on = true; window.PENDING = (async () => { const o = {}; const c = cityAt(player.pos.x, player.pos.z); o.city = c && c.name; M.money = 200; callTaxi(c); let n = 0, off = 0;
           const onLine = (p) => { const L0 = c.x - c.h, Z0 = c.z - c.h, dx = Math.abs(((p.x - L0) % P + P) % P), dz = Math.abs(((p.z - Z0) % P + P) % P); const ex = Math.min(dx, P - dx), ez = Math.min(dz, P - dz); return (Math.abs(ex - LANE) < 0.6 || Math.abs(ez - LANE) < 0.6 || (ex < LANE + 0.6 && ez < LANE + 0.6)); }; // on a lane 2 m from the centre (or turning inside a crossing)
@@ -10009,8 +10219,12 @@ function start() {
           for (const c of parkedSpots) { const z = LAZYHK[c.h.key + '#' + c.h.idx]; if (z) { sp = c; break; } } if (!sp) sp = parkedSpots[0];
           player.pos.set(sp.x + 2, SW, sp.z); for (let i = 0; i < 5; i++) { updateLazy(sp.x, sp.z, 300, 300); step(); }
           const z = LAZYHK[sp.h.key + '#' + sp.h.idx]; o.inLazy = !!z; o.built = !!(z && z.L.me);
-          const ys = () => { if (!z || !z.L.me) return null; const p2 = z.L.me.geometry.attributes.position; let mn = 1e9; for (let i = z.it.vo; i < z.it.vo + z.it.vc; i++) mn = Math.min(mn, p2.getY(i)); return +mn.toFixed(2); };
-          o.minYBefore = ys(); player.pos.set(sp.x + 1.5, SW, sp.z); toggleCar(); o.inCar = !!player.inCar; o.minYAfter = ys(); console.log('GHOST ' + JSON.stringify(o)); })();
+          const ys = () => { if (!z || !z.L.me) return null; const p2 = z.L.me.geometry.attributes.position; if (!p2.array) return 'gpu'; let mn = 1e9; for (let i = z.L.vo[z.k]; i < z.L.vo[z.k] + slabVc(z.L, z.k); i++) mn = Math.min(mn, p2.getY(i)); return +mn.toFixed(2); };
+          o.minYBefore = ys(); if (z && z.L.me) { for (let k = 0; k < 3; k++) renderer.render(scene, camera); o.gpuOnlyBefore = ys(); }
+          player.pos.set(sp.x + 1.5, SW, sp.z); toggleCar(); o.inCar = !!player.inCar; o.minYAfter = ys();
+          if (z && z.L.me) { const p2 = z.L.me.geometry.attributes.position, tmp = p2.array, gl = renderer.getContext(), orig = gl.bufferSubData; let sent = null; gl.bufferSubData = function (t, off, data, so, len) { if (tmp && data === tmp) sent = { off, n: len, y: data[(so || 0) + 1], vo3: z.L.vo[z.k] * 3 }; return orig.apply(this, arguments); };
+            renderer.render(scene, camera); gl.bufferSubData = orig; o.sent = sent; o.freedAfter = !p2.array; }
+          console.log('GHOST ' + JSON.stringify(o)); })();
       } else if (auto === 'bigprops') { const cnt = {}; for (const p of PUTLOG) cnt[p[0]] = (cnt[p[0]] || 0) + 1; const out = []; for (const [n, P] of Object.entries(proto)) { if (!P.bb || !cnt[n]) continue; const s3 = P.bb.getSize(new THREE.Vector3()); if (s3.y > 4.5 && Math.max(s3.x, s3.z) > 6 && !/^(Building|Tree|KF_|D_|RW_|Bilboard)/.test(n)) out.push(n + ' ' + s3.x.toFixed(1) + 'x' + s3.y.toFixed(1) + 'x' + s3.z.toFixed(1) + ' n=' + cnt[n]); } console.log('BIGP ' + out.join(' | '));
       } else if (auto === 'adshot') { game.on = true; window.PENDING = (async () => { for (let k = 0; k < 50 && !ADS.boards.length; k++) await new Promise(r => setTimeout(r, 100)); if (!ADS.boards.length) { addAdSites(); placeAdBoards(); } if (!WALL_ADS.length) await placeWallAds();
           const cnt = {}; for (const g of ADS.boards) { const p = PUTLOG.concat(ADS.extra).find(q => q[1] === g.position.x && q[3] === g.position.z); const n = p ? p[0] : '?'; cnt[n] = (cnt[n] || 0) + 1; } console.log('ADST ' + JSON.stringify({ boards: cnt, walls: WALL_ADS.length, sets: [...ADS.sets.keys()], faces: Object.fromEntries(Object.entries(BOARD_FACE).map(([k, f]) => [k, f && [f.axis, +f.w.toFixed(2), +f.h.toFixed(2), +f.y.toFixed(2)]])) }));
@@ -10066,7 +10280,7 @@ function start() {
         for (const r of res) console.log('ICRAMP ' + r);
       } else if (auto === 'hprobe') { const rc = new THREE.Raycaster(); const probe = (x, z) => { rc.set(new THREE.Vector3(x, 20, z), new THREE.Vector3(0, -1, 0)); const h = rc.intersectObjects(scene.children, true).filter(i => i.object.visible && !i.object.isSprite)[0]; return h ? +h.point.y.toFixed(3) + ':' + (h.object.name || h.object.parent && h.object.parent.name || h.object.type).slice(0, 18) : 'none'; };
         const pts = JSON.parse(Q.get('p') || '[]'); for (const [x, z, lab] of pts) console.log('HP ' + lab + ' ' + probe(x, z) + ' worldH=' + worldH(x, z).toFixed(3) + ' groundY=' + groundY(x, z).toFixed(3));
-      } else if (auto === 'icshot') { const ic = ICS[+(Q.get('i') || 0)]; game.on = true; player.pos.set(ic.x + (+(Q.get('px') || 0)), RT, ic.z + (+(Q.get('pz') || 0))); for (let i = 0; i < 40; i++) step(); setFreeCam(true); const h = +(Q.get('h') || 230), d = +(Q.get('d') || 10), dx = +(Q.get('dx') || 0); camera.position.set(ic.x + dx, h, ic.z + d); controls.target.set(ic.x + (+(Q.get('tx') || 0)), +(Q.get('ty') || 0), ic.z + (+(Q.get('tz') || 0))); controls.update(); for (let i = 0; i < 6; i++) step(); console.log('ICSHOT ' + ic.n); { let n = 0, vis = 0; scene.traverse(o => { if (o.isMesh && o.material && o.material.map && o.material.map.image && /colormap/.test(o.material.map.image.src || o.material.map.name || '')) { n++; if (o.visible) vis++; } }); const kb = [...buckets.entries()].filter(([k]) => /^K_road|^K_bridge|^K_sign/.test(k)); console.log('KDBG meshes=' + n + ' vis=' + vis + ' buckets=' + kb.length + ' merged=' + kb.filter(([, b]) => b.merged).length + ' inst=' + kb.filter(([, b]) => b.inst).length + ' sample=' + kb.slice(0, 6).map(e => e[0] + ':' + e[1].mats.length + ':' + (e[1].mats[0] ? e[1].mats[0].elements.map(v => +v.toFixed(2)).join('/') : '')).join(' ; ')); }
+      } else if (auto === 'icshot') { const ic = ICS[+(Q.get('i') || 0)]; game.on = true; player.pos.set(ic.x + (+(Q.get('px') || 0)), RT, ic.z + (+(Q.get('pz') || 0))); for (let i = 0; i < 40; i++) step(); setFreeCam(true); const h = +(Q.get('h') || 230), d = +(Q.get('d') || 10), dx = +(Q.get('dx') || 0); camera.position.set(ic.x + dx, h, ic.z + d); controls.target.set(ic.x + (+(Q.get('tx') || 0)), +(Q.get('ty') || 0), ic.z + (+(Q.get('tz') || 0))); controls.update(); for (let i = 0; i < 6; i++) step(); console.log('ICSHOT ' + ic.n); { let n = 0, vis = 0; scene.traverse(o => { if (o.isMesh && o.material && o.material.map && o.material.map.image && /colormap/.test(o.material.map.image.src || o.material.map.name || '')) { n++; if (o.visible) vis++; } }); const kb = [...buckets.entries()].filter(([k]) => /^K_road|^K_bridge|^K_sign/.test(k)); console.log('KDBG meshes=' + n + ' vis=' + vis + ' buckets=' + kb.length + ' merged=' + kb.filter(([, b]) => b.merged).length + ' inst=' + kb.filter(([, b]) => b.inst).length + ' sample=' + kb.slice(0, 6).map(e => e[0] + ':' + e[1].mats.length + ':' + (bmGet(e[1], 0) ? bmGet(e[1], 0).elements.map(v => +v.toFixed(2)).join('/') : '')).join(' ; ')); }
       } else if (auto === 'kdbg') { for (const n of ['RoadMid_1_A', 'RoadBarier_2_A_1', 'K_road-straight-barrier-z', 'K_road-curve-barrier', 'K_road-bridge']) { const p = proto[n]; console.log('KD ' + n + ' parts=' + (p ? p.parts.length : 'none') + ' bb=' + (p ? [p.bb.min.x, p.bb.min.y, p.bb.min.z, p.bb.max.x, p.bb.max.y, p.bb.max.z].map(v => v.toFixed(1)).join(',') : '') + ' verts=' + (p ? p.parts.map(q => q.geo.attributes.position.count).join('/') : '')); }
       } else if (auto === 'gate') {
         const lot = gates.find(g => !g.lot.toll && !g.lot.priv).lot; const c = parkedPlayerCars.find(c => !c.obj.userData.fire) || parkedPlayerCars[0];
@@ -10312,7 +10526,7 @@ function start() {
           const say = (k, o) => { const t = JSON.stringify(o); for (let i = 0; i < t.length; i += 280) console.log('MD ' + k + ' ' + t.slice(i, i + 280)); };
           while (!READY_ALL) await sleep(200); await READY_ALL; await sleep(5000);
           const geoBytes = (g, seen) => { let b = 0; if (!g || !g.attributes) return 0; const add = (arr) => { if (!arr || !arr.buffer) return; const B = arr.buffer; if (seen.has(B)) return; seen.add(B); b += B.byteLength; }; for (const k in g.attributes) { const a = g.attributes[k]; add(a.isInterleavedBufferAttribute ? a.data.array : a.array); } if (g.index) add(g.index.array); for (const k in (g.morphAttributes || {})) for (const a of g.morphAttributes[k]) add(a.array); return b; };
-          const lazyGeos = new Set(); let lazyItems = 0; for (const L of LAZY) for (const it of L.items) { lazyItems++; lazyGeos.add(it.geo); }
+          const lazyGeos = new Set(); let lazyItems = 0; for (const L of LAZY) for (const g of L.G) { lazyItems++; lazyGeos.add(g); }
           const report = (tag) => { const seen = new Set(), C = {}; let s = 0;
             for (const n in proto) { const P = proto[n]; if (P && P.parts) for (const p of P.parts) s += geoBytes(p.geo || p.geometry, seen); } C.protoGeo = s;
             s = 0; for (const L of LAZY) if (L.me) s += geoBytes(L.me.geometry, seen); C.lazyBuilt = s;
@@ -10345,7 +10559,7 @@ function start() {
       } else if (auto === 'kfnorm') { const out = []; for (const n of Object.keys(proto).filter(n => /^KF_Hill_(Cliff|Top)_[A-I]/.test(n)).sort()) { const P = proto[n]; let sx = 0, sz = 0, ax = 0, az = 0, A = 0, cx = 0, cz = 0, cn = 0; const v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
           for (const pt of P.parts) { const g = pt.geo, pos = g.attributes.position, idx = g.index; const m = pt.mtx; const tri = idx ? idx.count / 3 : pos.count / 3; for (let t = 0; t < tri; t++) { const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2; a.fromBufferAttribute(pos, i0).applyMatrix4(m); b.fromBufferAttribute(pos, i1).applyMatrix4(m); c.fromBufferAttribute(pos, i2).applyMatrix4(m); e1.subVectors(b, a); e2.subVectors(c, a); v.crossVectors(e1, e2); const ar = v.length() / 2; if (ar < 1e-6) continue; v.normalize(); if (Math.abs(v.y) < 0.6) { ax += v.x * ar; az += v.z * ar; A += ar; cx += (a.x + b.x + c.x) / 3 * ar; cz += (a.z + b.z + c.z) / 3 * ar; } } }
           out.push(n.replace('KF_Hill_', '') + ' wallN(' + (ax / A).toFixed(2) + ',' + (az / A).toFixed(2) + ') wallC(' + (cx / A).toFixed(1) + ',' + (cz / A).toFixed(1) + ')'); } for (let i = 0; i < out.length; i += 3) console.log('KFN ' + out.slice(i, i + 3).join(' | '));
-      } else if (auto === 'heapinfo') { game.on = true; window.PENDING = (async () => { while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; await new Promise(r => setTimeout(r, 4000)); if (window.gc) window.gc(); const m = performance.memory; const TY = {}; let nObj = 0, imN = 0, imInst = 0, bones = 0; scene.traverse(o => { nObj++; const t = o.isInstancedMesh ? 'IM' : o.isBone ? 'Bone' : o.isSkinnedMesh ? 'Skin' : o.isMesh ? 'Mesh' : o.isGroup ? 'Group' : o.type; TY[t] = (TY[t] || 0) + 1; if (o.isInstancedMesh) { imN++; imInst += o.count; } }); let protoObj = 0; for (const k in proto) { const P = proto[k]; if (P && P.o && P.o.traverse) P.o.traverse(() => protoObj++); } { const C = {}; let z = 0, vis = 0, inst = 0; for (const b of buckets.values()) { if (b.inst) inst++; if (!b.merged && b.meshes) for (const m of b.meshes) { if (m.count === 0) z++; if (m.visible) vis++; const nm = b.name.replace(/_[A-Z0-9]+$/, ''); C[nm] = (C[nm] || 0) + 1; } } console.log('IMSTAT ' + JSON.stringify({ zero: z, vis, instBuckets: inst, top: Object.entries(C).sort((a, b) => b[1] - a[1]).slice(0, 25) })); const ks = [...buckets.keys()].slice(0, 8); console.log('BKEYS ' + JSON.stringify(ks)); } console.log('HEAPOBJ ' + JSON.stringify({ nObj, TY, imN, imInst, protoObj, protos: Object.keys(proto).length, buckets: buckets.size, chunks: CHUNKS.length })); console.log('HEAPINFO ' + JSON.stringify({ usedMB: Math.round(m.usedJSHeapSize / 1e6), totalMB: Math.round(m.totalJSHeapSize / 1e6), puts: PUTLOG.length, putrec: PUTREC.length, lazy: LAZY.length, lazyItems: LAZY.reduce((a, L) => a + (L.items ? L.items.length : 0), 0), cars: cars.length, peds: peds.length, rveh: typeof RVEH !== 'undefined' ? RVEH.length : -1 })); window.DONE = 1; })();
+      } else if (auto === 'heapinfo') { game.on = true; window.PENDING = (async () => { while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; await new Promise(r => setTimeout(r, 4000)); if (window.gc) window.gc(); const m = performance.memory; const TY = {}; let nObj = 0, imN = 0, imInst = 0, bones = 0; scene.traverse(o => { nObj++; const t = o.isInstancedMesh ? 'IM' : o.isBone ? 'Bone' : o.isSkinnedMesh ? 'Skin' : o.isMesh ? 'Mesh' : o.isGroup ? 'Group' : o.type; TY[t] = (TY[t] || 0) + 1; if (o.isInstancedMesh) { imN++; imInst += o.count; } }); let protoObj = 0; for (const k in proto) { const P = proto[k]; if (P && P.o && P.o.traverse) P.o.traverse(() => protoObj++); } { const C = {}; let z = 0, vis = 0, inst = 0; for (const b of buckets.values()) { if (b.inst) inst++; if (!b.merged && b.meshes) for (const m of b.meshes) { if (m.count === 0) z++; if (m.visible) vis++; const nm = b.name.replace(/_[A-Z0-9]+$/, ''); C[nm] = (C[nm] || 0) + 1; } } console.log('IMSTAT ' + JSON.stringify({ zero: z, vis, instBuckets: inst, top: Object.entries(C).sort((a, b) => b[1] - a[1]).slice(0, 25) })); const ks = [...buckets.keys()].slice(0, 8); console.log('BKEYS ' + JSON.stringify(ks)); } console.log('HEAPOBJ ' + JSON.stringify({ nObj, TY, imN, imInst, protoObj, protos: Object.keys(proto).length, buckets: buckets.size, chunks: CHUNKS.length })); console.log('HEAPINFO ' + JSON.stringify({ usedMB: Math.round(m.usedJSHeapSize / 1e6), totalMB: Math.round(m.totalJSHeapSize / 1e6), puts: PUTLOG.length, putrec: PUTREC.length, lazy: LAZY.length, lazyItems: LAZY.reduce((a, L) => a + (L.ni || 0), 0), cars: cars.length, peds: peds.length, rveh: typeof RVEH !== 'undefined' ? RVEH.length : -1 })); window.DONE = 1; })();
       } else if (auto === 'jank') { game.on = true; window.LIVELOD = 1; window.PENDING = (async () => { const say = (k, o) => { const t = JSON.stringify(o); for (let i = 0; i < t.length; i += 270) console.log('JK ' + k + ' ' + t.slice(i, i + 270)); };
           camera.far = QS.far; camera.updateProjectionMatrix(); if (scene.fog) { scene.fog.near = QS.fog[0]; scene.fog.far = QS.fog[1]; } renderer.shadowMap.enabled = QS.shadow > 0 && !MOBILE; sun.castShadow = renderer.shadowMap.enabled; useAO = QS.ao && !MOBILE;
           if (Q.get('preload')) { while (!READY_ALL) await new Promise(r => setTimeout(r, 200)); await READY_ALL; await new Promise(r => setTimeout(r, 4000)); console.log('JK preloaded'); } /* the real loading finished (and the delayed world-ready work) */
@@ -10747,7 +10961,7 @@ function start() {
       } else if (auto === 'roadat') { const R2 = WORLD_ROADS.filter(r => Q.get('k') === 'hw' ? r.hw : r.closed && r.w === 8)[0]; const p = R2.pts[+(Q.get('i') || 0) % R2.pts.length]; console.log('ROADAT ' + p); game.on = true; player.pos.set(p[0], 0, p[1]); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); camera.position.set(p[0] + 25, 35, p[1] + 25); controls.target.set(p[0], 0, p[1]); controls.update(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); }
       } else if (auto === 'roadshot') { const kind = Q.get('k') || 'hw'; let best = null, bt = 0; for (const R2 of WORLD_ROADS) { if (!!R2.hw !== (kind === 'hw') || (kind !== 'hw' && R2.w !== 8)) continue; const P2 = R2.pts; for (let j = 1; j + 1 < P2.length; j++) { const a1 = Math.atan2(P2[j][0] - P2[j - 1][0], P2[j][1] - P2[j - 1][1]), a2 = Math.atan2(P2[j + 1][0] - P2[j][0], P2[j + 1][1] - P2[j][1]); let d = Math.abs(a2 - a1); if (d > Math.PI) d = 2 * Math.PI - d; if (d > bt) { bt = d; best = P2[j]; } } } console.log('ROADSHOT ' + kind + ' turn=' + bt.toFixed(3) + ' at ' + best); game.on = true; player.pos.set(best[0], 0, best[1]); for (let i = 0; i < 6; i++) step(); setFreeCam(true); camera.position.set(best[0] + 18, 30, best[1] + 18); controls.target.set(best[0], 0, best[1]); controls.update(); for (let i = 0; i < 3; i++) step();
       } else if (auto === 'nearput') { const x0 = +Q.get('x'), z0 = +Q.get('z'), r = +(Q.get('r') || 30); const c = {}; for (const p of PUTLOG) if (Math.hypot(p[1] - x0, p[3] - z0) < r) { const k = p[0] + ' y' + (+p[2]).toFixed(2) + ' s' + JSON.stringify(p[5]); c[k] = (c[k] || 0) + 1; } console.log('NEAR ' + JSON.stringify(c).slice(0, 900)); console.log('GROUND ' + (TERRAIN.ready ? worldH(x0, z0).toFixed(2) : 'flat'));
-      } else if (auto === 'probe') { let x0 = +Q.get('x'), z0 = +Q.get('z'); { const qx = x0, qz = z0; let bd = 1e9; for (const p of PUTLOG) if (p[0] === 'Road_A_2') { const d = Math.hypot(p[1] - qx, p[3] - qz); if (d < bd) { bd = d; x0 = p[1]; z0 = p[3]; } } console.log('PROBEAT ' + x0.toFixed(1) + ',' + z0.toFixed(1)); } { const out = []; for (const [k, b] of buckets) if (b.name === 'Road_A_2') for (const m of b.mats) { const e = m.elements; if (Math.hypot(e[12] - x0, e[14] - z0) < 10) out.push(k + ' ' + Array.from(e).map(v => v.toFixed(2)).join(',')); } console.log('BMAT ' + out.length + ' ' + out.slice(0, 2).join(' | ')); const r = PUTREC.find((r, i) => PUTLOG[r.log] && PUTLOG[r.log][0] === 'Road_A_2' && Math.hypot(PUTLOG[r.log][1] - x0, PUTLOG[r.log][3] - z0) < 1); console.log('PREC ' + JSON.stringify(r)); } game.on = true; player.pos.set(x0, 0, z0); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } scene.updateMatrixWorld(true); { const L3 = LAZY.filter(L => L.items.some(it => Math.hypot(it.m.elements[12] - x0, it.m.elements[14] - z0) < 1))[0]; if (L3) console.log('PROBE3 sph ' + L3.sph.center.x.toFixed(0) + ',' + L3.sph.center.z.toFixed(0) + ' r' + L3.sph.radius.toFixed(0) + ' small=' + L3.small + ' QS.view=' + QS.view + ' detail=' + QS.detail + ' far=' + camera.far + ' inside=' + !!inside + ' freeCam=' + game.freeCam + ' ppos=' + player.pos.x.toFixed(0) + ',' + player.pos.z.toFixed(0)); } const rc = new THREE.Raycaster(new THREE.Vector3(x0, 50, z0), new THREE.Vector3(0, -1, 0)); const hits = rc.intersectObjects(scene.children, true).slice(0, 8).map(h => [h.object.name || h.object.type, (h.object.userData && h.object.userData.name) || '', h.point.y.toFixed(3), h.object.visible, h.instanceId]); console.log('PROBE ' + JSON.stringify(hits)); { let inB = 0, insts = 0; const v = new THREE.Vector3(x0, 0, z0); scene.traverse(o => { if (!o.isMesh) return; if (o.isInstancedMesh) { for (let i = 0; i < o.count; i++) { const m = new THREE.Matrix4(); o.getMatrixAt(i, m); const e = m.elements; if (Math.hypot(e[12] - x0, e[14] - z0) < 1) insts++; } return; } o.geometry.boundingBox || o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); if (b.containsPoint(v.set(x0, (b.min.y + b.max.y) / 2, z0))) inB++; }); const L2 = LAZY.filter(L => L.items.some(it => Math.hypot(it.m.elements[12] - x0, it.m.elements[14] - z0) < 1)); console.log('PROBE2 meshesCovering=' + inB + ' instAt=' + insts + ' lazyChunks=' + L2.length + ' built=' + L2.filter(L => L.me).length + ' visible=' + L2.filter(L => L.me && L.me.visible).length + ' inScene=' + L2.filter(L => L.me && L.me.parent).length); }
+      } else if (auto === 'probe') { let x0 = +Q.get('x'), z0 = +Q.get('z'); { const qx = x0, qz = z0; let bd = 1e9; for (const p of PUTLOG) if (p[0] === 'Road_A_2') { const d = Math.hypot(p[1] - qx, p[3] - qz); if (d < bd) { bd = d; x0 = p[1]; z0 = p[3]; } } console.log('PROBEAT ' + x0.toFixed(1) + ',' + z0.toFixed(1)); } { const out = []; for (const [k, b] of buckets) if (b.name === 'Road_A_2') for (let mi = 0; mi < b.mats.length; mi++) { const e = bmGet(b, mi).elements; if (Math.hypot(e[12] - x0, e[14] - z0) < 10) out.push(k + ' ' + Array.from(e).map(v => v.toFixed(2)).join(',')); } console.log('BMAT ' + out.length + ' ' + out.slice(0, 2).join(' | ')); const r = PUTREC.find((r, i) => PUTLOG[r.log] && PUTLOG[r.log][0] === 'Road_A_2' && Math.hypot(PUTLOG[r.log][1] - x0, PUTLOG[r.log][3] - z0) < 1); console.log('PREC ' + JSON.stringify(r)); } game.on = true; player.pos.set(x0, 0, z0); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } scene.updateMatrixWorld(true); { const L3 = LAZY.filter(L => L.items.some(it => Math.hypot(it.m.elements[12] - x0, it.m.elements[14] - z0) < 1))[0]; if (L3) console.log('PROBE3 sph ' + L3.sph.center.x.toFixed(0) + ',' + L3.sph.center.z.toFixed(0) + ' r' + L3.sph.radius.toFixed(0) + ' small=' + L3.small + ' QS.view=' + QS.view + ' detail=' + QS.detail + ' far=' + camera.far + ' inside=' + !!inside + ' freeCam=' + game.freeCam + ' ppos=' + player.pos.x.toFixed(0) + ',' + player.pos.z.toFixed(0)); } const rc = new THREE.Raycaster(new THREE.Vector3(x0, 50, z0), new THREE.Vector3(0, -1, 0)); const hits = rc.intersectObjects(scene.children, true).slice(0, 8).map(h => [h.object.name || h.object.type, (h.object.userData && h.object.userData.name) || '', h.point.y.toFixed(3), h.object.visible, h.instanceId]); console.log('PROBE ' + JSON.stringify(hits)); { let inB = 0, insts = 0; const v = new THREE.Vector3(x0, 0, z0); scene.traverse(o => { if (!o.isMesh) return; if (o.isInstancedMesh) { for (let i = 0; i < o.count; i++) { const m = new THREE.Matrix4(); o.getMatrixAt(i, m); const e = m.elements; if (Math.hypot(e[12] - x0, e[14] - z0) < 1) insts++; } return; } o.geometry.boundingBox || o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); if (b.containsPoint(v.set(x0, (b.min.y + b.max.y) / 2, z0))) inB++; }); const L2 = LAZY.filter(L => L.items.some(it => Math.hypot(it.m.elements[12] - x0, it.m.elements[14] - z0) < 1)); console.log('PROBE2 meshesCovering=' + inB + ' instAt=' + insts + ' lazyChunks=' + L2.length + ' built=' + L2.filter(L => L.me).length + ' visible=' + L2.filter(L => L.me && L.me.visible).length + ' inScene=' + L2.filter(L => L.me && L.me.parent).length); }
       } else if (auto === 'townh') { for (const T of TOWNS) { let mx = 0, at = null, cnt = 0, tot = 0; for (let x = T.x - T.h - 10; x <= T.x + T.h + 10; x += 2) for (let z = T.z - T.h - 10; z <= T.z + T.h + 10; z += 2) { const h = worldH(x, z); tot++; if (Math.abs(h) > 0.05) cnt++; if (Math.abs(h) > Math.abs(mx)) { mx = h; at = [x, z]; } } console.log('TOWNH ' + (T.key || T.name) + ' c=' + T.x + ',' + T.z + ' h=' + T.h + ' maxH=' + mx.toFixed(2) + ' at ' + at + ' nonflat=' + (100 * cnt / tot).toFixed(1) + '%'); } console.log('CITIES ' + JSON.stringify(WORLD.cities)); for (const [x, z] of [[-3174, -94], [-3000, 28], [-3100, 100], [-2900, -100]]) console.log('HPT ' + x + ',' + z + ' m=' + mountainH(x, z).toFixed(2) + ' L=' + levelAt(x, z) + ' f=' + flatF(x, z).toFixed(2) + ' w=' + worldH(x, z).toFixed(2) + ' d=' + desertW(x, z).toFixed(2));
       } else if (auto === 'lateair') { window.PENDING = (async () => { const before = Object.keys(proto).filter(n => n.startsWith('AP_')).length; await loadLateAirport(); const A = airfields[0]; console.log('LATEAIRTEST before=' + before + ' after=' + Object.keys(proto).filter(n => n.startsWith('AP_')).length + ' state=' + AP_STATE + ' planes=' + airfields.filter(a => a.plane).length + '/' + airfields.length); game.on = true; player.pos.set(A.pos.x, 0, A.pos.z); for (let i = 0; i < 6; i++) step(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } setFreeCam(true); camera.position.set(A.pos.x + 160, 170, A.pos.z + 160); controls.target.set(A.pos.x, 0, A.pos.z - 40); controls.update(); for (let i = 0; i < 10; i++) { cullT = 0; cullCity(1); } })();
       } else if (auto === 'thumbsheet') { window.PENDING = loadInteriorPack().then(() => { const ids = (Q.get('v') || '').split(',').filter(Boolean); const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#223;display:flex;flex-wrap:wrap;gap:6px;padding:10px;align-content:flex-start';
@@ -11088,7 +11302,7 @@ function start() {
           park(B, 6); o.newCarValid = ticketUntil(B) > gameNow(); GT.min += 25; updatePaid(); o.finesNewCarUnpaid = L.fines; o.tracked = L.parkedCars.length;
           GT.min += 40; updatePaid(); o.finesAfterAExpired = L.fines; console.log('TICKET ' + JSON.stringify(o)); })();
       } else if (auto === 'overlap') { // every street prop of the main city against every other one: real rotated footprints, hidden instances ignored
-        const hid = new Set(); for (const r of PUTREC) { const b = buckets.get(r.key); if (b && r.idx >= 0) { const mt = b.mats[r.idx]; if (!mt || (mt.elements[0] === 0 && mt.elements[5] === 0)) hid.add(r.log); } }
+        const hid = new Set(); for (const r of PUTREC) { const b = buckets.get(r.key); if (b && r.idx >= 0) { const mt = bmGet(b, r.idx); if (!mt || (mt.elements[0] === 0 && mt.elements[5] === 0)) hid.add(r.log); } }
         const PROP = /^(Tree_|Lights_|StreetLamp|Lamp_Court|Trashbin|BinB|BinG|Hydrant|Bench_|PlantPot|BushPot|FlowerPot|BusStop|Kiosk|FoodCart|PostBox|NewspaperH|Parkomat|BikePlace|Bilboard|SignHolder|RoadSign|Sign_|Cone_|Bollard|Fountain|Mailbox|Table|Umbrella|Bush_)/;
         const items = []; PUTLOG.forEach((p, i) => { const [n, x, y, z, rot, sc] = p; if (hid.has(i) || Math.abs(x) > HALF || Math.abs(z) > HALF || y > 3 || !PROP.test(n) || !proto[n]) return; const b = proto[n].bb, c = Math.cos(rot), s = Math.sin(rot), xs = [], zs = [];
           for (const [bx, bz] of [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.min.x, b.max.z], [b.max.x, b.max.z]]) { xs.push(x + (bx * c + bz * s) * sc); zs.push(z + (-bx * s + bz * c) * sc); }
