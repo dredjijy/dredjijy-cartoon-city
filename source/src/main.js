@@ -1351,38 +1351,39 @@ function blockMall(cx, cz, bi, bj) {
 
 // ---------------------------------------------------------------- ground & sky
 // ================================================================ WORLD MAP (phase 8 · step 1: terrain, water, mountains, main roads, tolls)
-// Square map ±1500 m. Main city in the centre; Ville Nord / Ouest (desert) / Est / Portuaire (sea, south) around it.
+// Square map, playable ±2400 m. Main city in the centre; Ville Nord / Ouest (desert) / Est / Portuaire (sea, south) around it.
 // Mountains close north, east and west; the sea is the natural limit to the south. Terrain = simple geometry (user approved), props from the packs.
-// 8 km x 8 km world (about 2 minutes of motorway between two cities): main city in the centre, the 4 towns 3 km away
-const WORLD = { R: 4300, play: 4000, seaZ: 3600, beachZ: 3450, desertX: -2000, ringR: 560,
-  cities: { nord: [28, -3000], ouest: [-3000, 28], est: [3000, 28], port: [28, 3200] }, townN: 6, // town grids are aligned on the motorway (x or z = lineX(8) = 28)
-  lakes: [['Lac Nord', -988, -1820, 208], ['Lac Ouest', -1700, 1092, 192], ['Lac Est', 1976, 1092, 208]],
+// 4.8 km x 4.8 km playable world (Dec 2026, half the former 8 km): main city in the centre, the 4 towns 1.5 km away (about 760 m of motorway each)
+const WORLD = { R: 2700, play: 2400, seaZ: 2000, beachZ: 1850, desertX: -1200, ringR: 560, // Dec 2026 « la map est très grande, on devrait la réduire » : the distances between the towns are halved (towns 1.5 km from the main city instead of 3); the towns, the zones and the airports keep their size
+  cities: { nord: [28, -1500], ouest: [-1500, 28], est: [1500, 28], port: [28, 1600] }, townN: 6, // town grids are aligned on the motorway (x or z = lineX(8) = 28)
+  lakes: [['Lac Nord', -494, -910, 125], ['Lac Ouest', -850, 546, 115], ['Lac Est', 988, 546, 125]],
   tolls: [],
   // GDD §12-14 / §21.3.1: zones between the cities. rect = [x0, z0, x1, z1]; road = access from a motorway exit (villages, farm) or a short drive from the outer road (quarries)
   villages: [
-    { n: 'Village des Pins', road: [[18, -2288], [-330, -2288]], station: true },
-    { n: 'Village du Lac', road: [[-1500, 18], [-1500, -340]], station: false },
-    { n: 'Village de la Plage', road: [[38, 2210], [400, 2210]], station: true },
-    { n: 'Village du Moulin', road: [[18, 1820], [-380, 1820]], station: false } ],
-  farm: { n: 'Valley Farm', rect: [1928, -1167, 2128, -1017], road: [[2028, 18], [2028, -1017]] },
-  forests: [{ n: 'Forêt du Nord-Ouest', rect: [-1713, -2905, -1407, -2685], depot: [-1560, -2665] }, { n: 'Forêt du Nord', rect: [1017, -2112, 1323, -1892], depot: [1170, -1872] },
-    { n: 'Forêt de l’Est', rect: [2397, 1340, 2703, 1560], depot: [2550, 1320] }, { n: 'Forêt du Sud', rect: [-1505, 2417, -1199, 2637], depot: [-1352, 2397] }],
+    { n: 'Village des Pins', road: [[18, -1144], [-330, -1144]], station: true },
+    { n: 'Village du Lac', road: [[-1050, 18], [-1050, -340]], station: false },
+    { n: 'Village de la Plage', road: [[38, 900], [400, 900]], station: true },
+    { n: 'Village du Moulin', road: [[18, 1050], [-380, 1050]], station: false } ],
+  farm: { n: 'Valley Farm', rect: [914, -621, 1114, -471], road: [[1014, 18], [1014, -471]] },
+  forests: [{ n: 'Forêt du Nord-Ouest', rect: [-1003, -810, -697, -590], depot: [-850, -570] }, { n: 'Forêt du Nord', rect: [432, -1111, 738, -891], depot: [585, -871] },
+    { n: 'Forêt de l’Est', rect: [897, 890, 1203, 1110], depot: [1050, 1130] }, { n: 'Forêt du Sud', rect: [-953, 1140, -647, 1360], depot: [-800, 1380] }], // depots on the south side of every forest (their yard opens south)
   // the same airport (user airport pack) for every city: runway centre rx, rz; a = layout angle (0: runway along X, terminal to the south);
-  // gate = point of the city road grid where its access road starts, via = access road to the entrance of the car park
+  // gate = point of the city road grid where its access road starts, via = access road to the entrance of the car park (each town airport moved with its town)
   airports: [
     { c: 'Ville Principale', rx: 480, rz: -620, a: 0, gate: [420, -364], via: [[480, -364], [480, -452]] },
-    { c: 'Ville Nord', rx: 500, rz: -2960, a: 0, gate: [196, -2832], via: [[196, -2724], [500, -2724], [500, -2736]] },
-    { c: 'Ville Ouest', rx: -2950, rz: -520, a: Math.PI / 2, gate: [-2832, -140], via: [[-2832, -176], [-2770, -176], [-2770, -520], [-2782, -520]] },
-    { c: 'Ville Est', rx: 2810, rz: 530, a: Math.PI / 2, gate: [3000, 196], via: [[3000, 530], [2978, 530]], road: [[2996, 530], [2978, 530]] },
-    { c: 'Ville Portuaire', rx: 430, rz: 2750, a: 0, gate: [196, 3032], via: [[196, 2930], [430, 2930], [430, 2918]] }],
-  quarries: [{ n: 'Carrière d’argile', res: ['argile', 'or'], rect: [-2680, 856, -2520, 1016], road: [[-2996, 936], [-2680, 936]], ground: 0xb07a52 },
-    { n: 'Carrière de sable', res: ['sable', 'cuivre', 'argent'], rect: [-2680, 1532, -2520, 1692], road: [[-2996, 1612], [-2680, 1612]], ground: 0xe3cc8f },
-    { n: 'Carrière de pierre', res: ['pierre', 'fer'], rect: [2680, -1692, 2820, -1532], road: [[3000, -1612], [2820, -1612]], ground: 0xbcaaa4 }],
-  outer: [[1976, -2990], [2990, 1976], [-2990, 2912], [-2990, -1976]] }; // corners of the outer road between neighbouring cities
+    { c: 'Ville Nord', rx: 500, rz: -1460, a: 0, gate: [196, -1332], via: [[196, -1224], [500, -1224], [500, -1236]] },
+    { c: 'Ville Ouest', rx: -1450, rz: -520, a: Math.PI / 2, gate: [-1332, -140], via: [[-1332, -176], [-1270, -176], [-1270, -520], [-1282, -520]] },
+    { c: 'Ville Est', rx: 1310, rz: 530, a: Math.PI / 2, gate: [1500, 196], via: [[1500, 530], [1478, 530]], road: [[1496, 530], [1478, 530]] },
+    { c: 'Ville Portuaire', rx: 430, rz: 1150, a: 0, gate: [196, 1432], via: [[196, 1330], [430, 1330], [430, 1318]] }],
+  quarries: [{ n: 'Carrière d’argile', res: ['argile', 'or'], rect: [-1380, 388, -1220, 548], road: [[-1496, 468], [-1380, 468]], ground: 0xb07a52 },
+    { n: 'Carrière de sable', res: ['sable', 'cuivre', 'argent'], rect: [-1380, 726, -1220, 886], road: [[-1496, 806], [-1380, 806]], ground: 0xe3cc8f },
+    { n: 'Carrière de pierre', res: ['pierre', 'fer'], rect: [1305, -886, 1445, -726], road: [[1500, -806], [1445, -806]], ground: 0xbcaaa4 }],
+  outer: [[988, -1490], [1490, 988], [-1490, 1456], [-1490, -988]] }; // corners of the outer road between neighbouring cities
 // every zone rectangle (villages: around the end of their road) for scenery, map and checks
 // ---- railway (user RailwayDepot pack, scale 2.5): freight loop along the outer edge of the map, past the industrial zones of the 4 towns
 const RWS = 2.5, RAIL = { pts: [], len: [], total: 0, train: [] };
-function railLoop() { const x0 = -3230, x1 = 3230, z0 = -3230, z1 = 3420, r = 140, P2 = [], arc = (cx, cz, a0) => { for (let k = 0; k <= 12; k++) { const a = a0 + k / 12 * Math.PI / 2; P2.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]); } };
+const railBox = () => { const C = WORLD.cities; return { x0: C.ouest[0] - 230, x1: C.est[0] + 230, z0: C.nord[1] - 230, z1: C.port[1] + 220 }; }; // the freight loop runs 230 m beyond the far side of the towns
+function railLoop() { const { x0, x1, z0, z1 } = railBox(), r = 140, P2 = [], arc = (cx, cz, a0) => { for (let k = 0; k <= 12; k++) { const a = a0 + k / 12 * Math.PI / 2; P2.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]); } };
   arc(x0 + r, z0 + r, Math.PI); arc(x1 - r, z0 + r, -Math.PI / 2); arc(x1 - r, z1 - r, 0); arc(x0 + r, z1 - r, Math.PI / 2); return P2; }
 function buildRailway() {
   const P2 = railLoop(), ballast = new THREE.MeshStandardMaterial({ color: 0x8b8178, roughness: 1 }); ribbon(P2, 7, ballast, 0.04, true); WORLD_ROADS.push({ pts: P2, closed: true, w: 9, rail: true });
@@ -1416,7 +1417,7 @@ function railStation(c, x, z, rot) { // freight station of an industrial zone: s
 
 }
 function buildRailStations() { const H = WORLD.townN * P / 2, C = WORLD.cities;
-  railStation('Ville Nord', C.nord[0] + 28, -3230, 0); railStation('Ville Ouest', -3230, C.ouest[1] + 28, Math.PI / 2); railStation('Ville Est', 3230, C.est[1] - 28, -Math.PI / 2); railStation('Ville Portuaire', C.port[0] + 28, 3420, Math.PI);
+  const RB = railBox(); railStation('Ville Nord', C.nord[0] + 28, RB.z0, 0); railStation('Ville Ouest', RB.x0, C.ouest[1] + 28, Math.PI / 2); railStation('Ville Est', RB.x1, C.est[1] - 28, -Math.PI / 2); railStation('Ville Portuaire', C.port[0] + 28, RB.z1, Math.PI);
   // the freight train: locomotive + 5 wagons (pack models), running round the loop
   const parts = ['RW_freight_train_01', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01'].filter(n => proto[n]);
   let off = 0; for (const n of parts) { const o = makeObject(n); o.scale.setScalar(RWS); scene.add(o); const len = (proto[n].bb.max.z - proto[n].bb.min.z) * RWS + 0.8; RAIL.train.push({ o, off: off + len / 2 }); off += len; }
@@ -1428,6 +1429,16 @@ const RWY = 135; // one pack runway piece once scaled
 const AP_TILES = 4; // runway = 4 pack pieces = 540 m
 const apW = (A, u, w) => [A.rx + u * Math.cos(A.a) + w * Math.sin(A.a), A.rz - u * Math.sin(A.a) + w * Math.cos(A.a)]; // airport layout (u along the runway, w toward the terminal) -> world
 const apRect = (A, u0, w0, u1, w1) => { const p = [apW(A, u0, w0), apW(A, u1, w1), apW(A, u0, w1), apW(A, u1, w0)]; return [Math.min(...p.map(q => q[0])), Math.min(...p.map(q => q[1])), Math.max(...p.map(q => q[0])), Math.max(...p.map(q => q[1]))]; };
+// ---- map v2 (Dec 2026, half-size map): positions saved on the former, twice larger map are carried over: in a town, a zone or a service area they move with it,
+// around the main city nothing moved, elsewhere they are brought in at half the distance
+const MAP_V = 2, OLDMAP = { towns: { nord: [28, -3000], ouest: [-3000, 28], est: [3000, 28], port: [28, 3200] }, airports: { nord: [500, -2960], ouest: [-2950, -520], est: [2810, 530], port: [430, 2750] },
+  zones: [[-330, -2288, -330, -1144, 230], [-1500, -340, -1050, -340, 230], [400, 2210, 400, 900, 230], [-380, 1820, -380, 1050, 230], [2028, -1092, 1014, -546, 160], // villages, farm: [old x, z, new x, z, radius]
+    [-1560, -2795, -850, -700, 220], [1170, -2002, 585, -1001, 220], [2550, 1450, 1050, 1000, 220], [-1352, 2527, -800, 1250, 220], [-2600, 936, -1300, 468, 140], [-2600, 1612, -1300, 806, 140], [2750, -1612, 1375, -806, 140], // forests, quarries
+    [28, -1500, 28, -750, 110], [28, 1200, 28, 760, 110], [-900, 28, -900, 28, 110], [1300, 28, 800, 28, 110]] }; // service areas
+function mapMig(x, z) { if (!isFinite(x) || !isFinite(z) || x > 5000) return [x, z]; // interiors are not on the map
+  for (const k of Object.keys(OLDMAP.towns)) { const [ox, oz] = OLDMAP.towns[k], [nx, nz] = WORLD.cities[k], [ax, az] = OLDMAP.airports[k]; if ((Math.abs(x - ox) < 260 && Math.abs(z - oz) < 260) || (Math.abs(x - ax) < 420 && Math.abs(z - az) < 420)) return [x - ox + nx, z - oz + nz]; }
+  for (const [ox, oz, nx, nz, r] of OLDMAP.zones) if (Math.hypot(x - ox, z - oz) < r) return [x - ox + nx, z - oz + nz];
+  if (Math.abs(x) < 700 && Math.abs(z) < 700) return [x, z]; return [x * 0.5, z * 0.5]; }
 function worldZones() { const W = WORLD, z = [];
   for (const v of W.villages) { const [a, b] = v.road.slice(-2), L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, px = -uz, pz = ux; // whole village plan (buildVillage): main street + back street 60 m aside + their houses
     const cs = []; for (const s2 of [-10, 205]) for (const o of [-45, 115]) cs.push([b[0] - ux * s2 + px * o, b[1] - uz * s2 + pz * o]);
@@ -1436,7 +1447,7 @@ function worldZones() { const W = WORLD, z = [];
   z.push({ k: 'farm', n: W.farm.n, rect: W.farm.rect }); for (const f of W.forests) z.push({ k: 'forest', n: f.n, rect: f.rect, f }); for (const q of W.quarries) z.push({ k: 'quarry', n: q.n, rect: q.rect, q });
   return z; }
 // ---- terrain: value noise, relief (hills / dunes) flattened around roads, towns and zones, desert blend
-const TERRAIN = { ready: false, cell: 12.5, n: 0, o: -4600, size: 9200, F: null, tiles: [], TS: 400 };
+const TERRAIN = { ready: false, cell: 12.5, n: 0, o: -3000, size: 6000, F: null, tiles: [], TS: 400 };
 function hash2(i, j) { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
 function vnoise(x, z) { const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
   const a = hash2(i, j), b = hash2(i + 1, j), c = hash2(i, j + 1), d = hash2(i + 1, j + 1); return (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1; }
@@ -1448,8 +1459,8 @@ const CAP_K = 0.3, RELIEF_K = 0.6, capH = (x, z) => { const T = TERRAIN; if (!T.
 const flatF = (x, z) => { const T = TERRAIN; if (!T.F) return 0; const gx = (x - T.o) / T.cell, gz = (z - T.o) / T.cell, i = Math.max(0, Math.min(T.n - 2, Math.floor(gx))), j = Math.max(0, Math.min(T.n - 2, Math.floor(gz))), fx = Math.max(0, Math.min(1, gx - i)), fz = Math.max(0, Math.min(1, gz - j)), F = T.F, n = T.n;
   return (F[j * n + i] * (1 - fx) + F[j * n + i + 1] * fx) * (1 - fz) + (F[(j + 1) * n + i] * (1 - fx) + F[(j + 1) * n + i + 1] * fx) * fz; };
 // biomes: desert (west), coast (south band), plains around the cities, forested hills everywhere else
-const coastW = (x, z) => smooth(WORLD.beachZ - 900 + fbm(x / 400, 9) * 200, WORLD.beachZ - 450, z);
-const plainW = (x, z) => { let m = smooth(HALF + 950, HALF + 500, Math.max(Math.abs(x), Math.abs(z))); for (const [cx, cz] of Object.values(WORLD.cities)) m = Math.max(m, smooth(1000, 520, Math.hypot(x - cx, z - cz) + fbm(x / 300, z / 300) * 150)); return m; };
+const coastW = (x, z) => smooth(WORLD.beachZ - 450 + fbm(x / 400, 9) * 100, WORLD.beachZ - 225, z);
+const plainW = (x, z) => { let m = smooth(HALF + 600, HALF + 300, Math.max(Math.abs(x), Math.abs(z))); for (const [cx, cz] of Object.values(WORLD.cities)) m = Math.max(m, smooth(700, 380, Math.hypot(x - cx, z - cz) + fbm(x / 300, z / 300) * 150)); return m; };
 const terrace = (b, step, sharp) => b; // no more terraces (Dec 2026, « enlève toutes les falaises »): the relief is made of gentle slopes only — was (i + smooth(1 - sharp, 1, q - i)) * step
 function biomeW(x, z) { const d = desertW(x, z), c = coastW(x, z) * (1 - d), p = plainW(x, z) * (1 - d) * (1 - c * 0.5); return { d, c, p, f: Math.max(0, 1 - d - c - p) }; }
 function quarryRim(x, z) { let h = 0; for (const q of WORLD.quarries) { const [a, b, c, d] = q.rect, e = Math.hypot(Math.max(a - x, 0, x - c), Math.max(b - z, 0, z - d)); if (e > 260) continue;
@@ -1463,7 +1474,7 @@ function reliefH0(x, z, B) {
   const cliffs = terrace(Math.max(0, fbm(x / 300 + 11, z / 300) + 0.45) * 30, 6, 0.15) * smooth(WORLD.beachZ - 20, WORLD.beachZ - 160, z); // coastal cliffs dropping to the beach
   return plain * B.p + forest * B.f + (dunes + mesa) * B.d + cliffs * B.c; }
 const treeD = (x, z) => fbm(x / 230 + 5, z / 230 - 3) + fbm(x / 70 - 2, z / 70 + 9) * 0.25 - (fbm(x / 55 + 70, z / 55) > 0.5 ? 0.6 : 0); // woods density (with clearings)
-function worldH(x, z) { if (x > 5200) return 0; /* interiors are built out there, on a flat floor */ const m = mountainH(x, z); if (m > 0) return m; const L = levelAt(x, z); const h0 = L >= 0 ? L * HILL.H : (() => { const f = flatF(x, z); return f > 0.001 ? Math.min(f * reliefH(x, z), capH(x, z)) : 0; })(); return h0 < RT ? Math.max(h0, embH(x, z)) : h0; }
+function worldH(x, z) { if (x > 5200) return 0; /* interiors are built out there, on a flat floor */ const m = mountainH(x, z); if (m > 0) return m; const h0 = 0; /* Dec 2026 « rendre tout le sol plat » : no relief at all in the playable area (the border mountains stay) */ return h0 < RT ? Math.max(h0, embH(x, z)) : h0; }
 // road embankment: the ground rises to just under the road surface along every road outside the towns and around the town edges (no road standing on the grass), then eases back over ~10 m
 const EMB = { g: null, n: 0 }; let EMB_ON = false;
 function embH(x, z) { const d = embD(x, z); const top = RT - 0.06; if (d <= 1.5) return top; if (d >= 11) return 0; const t = (d - 1.5) / 9.5; return top * (1 - t * t * (3 - 2 * t)); }
@@ -1496,13 +1507,7 @@ function buildFlatGrid(feats) { // feats: segments [ax,az,bx,bz,halfwidth] and b
   for (const [x0, z0, x1, z1] of feats.box) { const [i0, i1] = span(x0, x1), [j0, j1] = span(z0, z1);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = T.o + i * c, z = T.o + j * c, d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)); if (d < D[j * n + i]) D[j * n + i] = d; } }
   T.F = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const z = T.o + Math.floor(k / n) * c; T.F[k] = z > WORLD.beachZ - 15 ? 0 : smooth(10, 60, D[k]); }
-  T.CAP = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const z = T.o + Math.floor(k / n) * c; T.CAP[k] = Math.min(D[k] < 1e8 ? CAP_K * Math.max(0, D[k] - 30) : 1e9, CAP_K * Math.max(0, WORLD.beachZ - 15 - z)); }
-  const chamfer = (C, K) => { const a = K * c, b = K * c * Math.SQRT2;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; let v = C[k]; if (i > 0) v = Math.min(v, C[k - 1] + a); if (j > 0) { v = Math.min(v, C[k - n] + a); if (i > 0) v = Math.min(v, C[k - n - 1] + b); if (i < n - 1) v = Math.min(v, C[k - n + 1] + b); } C[k] = v; }
-    for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) { const k = j * n + i; let v = C[k]; if (i < n - 1) v = Math.min(v, C[k + 1] + a); if (j < n - 1) { v = Math.min(v, C[k + n] + a); if (i < n - 1) v = Math.min(v, C[k + n + 1] + b); if (i > 0) v = Math.min(v, C[k + n - 1] + b); } C[k] = v; } };
-  { const t0 = performance.now(); chamfer(T.CAP, CAP_K); // distances are only known up to 160 m from a feature: the chamfer passes carry the limit everywhere (the cone of slope CAP_K over the flat areas, no jump at 160 m)
-    const E = new Float32Array(n * n); for (let k = 0; k < n * n; k++) { const x = T.o + (k % n) * c, z = T.o + Math.floor(k / n) * c; E[k] = x > 5200 || T.CAP[k] < 0.01 ? T.CAP[k] : reliefH(x, z); } chamfer(E, RELIEF_K); // the relief itself never steeper than RELIEF_K: the tops of the steep hillsides are lowered
-    for (let k = 0; k < n * n; k++) if (E[k] < T.CAP[k]) T.CAP[k] = E[k]; console.log('CAPGRID ms=' + Math.round(performance.now() - t0)); }
+  T.CAP = null; // (flat ground since Dec 2026: no slope cap to compute)
   if (0) { const C = T.CAP, a = CAP_K * c, b = CAP_K * c * Math.SQRT2;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; let v = C[k]; if (i > 0) v = Math.min(v, C[k - 1] + a); if (j > 0) { v = Math.min(v, C[k - n] + a); if (i > 0) v = Math.min(v, C[k - n - 1] + b); if (i < n - 1) v = Math.min(v, C[k - n + 1] + b); } C[k] = v; }
     for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) { const k = j * n + i; let v = C[k]; if (i < n - 1) v = Math.min(v, C[k + 1] + a); if (j < n - 1) { v = Math.min(v, C[k + n] + a); if (i < n - 1) v = Math.min(v, C[k + n + 1] + b); if (i > 0) v = Math.min(v, C[k + n - 1] + b); } C[k] = v; } } // gentle slopes only (Dec 2026): the ground stays flat ~30 m around the roads and zones (as with the former plateaus: yards, aprons, verges), then may rise at most CAP_K m per m, so no steep bank anywhere
@@ -1910,11 +1915,15 @@ async function libEnsure(name) { if (proto[name]) return true; const E = (await 
 async function libEnsureAll(names, ms = 25000) { const need = [...new Set(names)].filter(n => n && !proto[n]); if (!need.length) return; await Promise.race([Promise.all(need.map(n => libEnsure(n))), new Promise(r => setTimeout(r, ms))]); }
 // the editor is for the map maker, not for every player: it appears on a device once the game has been opened with ?edition=1 (?edition=0 hides it again)
 const EDIT_ALLOWED = (() => { try { const v = Q.get('edition'); if (v === '1') localStorage.setItem('cc_edition', '1'); else if (v === '0') localStorage.removeItem('cc_edition'); return !!SHOT || localStorage.getItem('cc_edition') === '1'; } catch (e) { return !!SHOT; } })();
-const EDIT = { on: false, data: { v: 1, ops: {}, adds: [] }, shared: null, live: new Map(), addAt: new Map(), logAdd: new Map(), sel: null, undo: [], redo: [], snap: 0.5, rsnap: 15, magnet: true, grab: (() => { try { return localStorage.getItem('cc_edit_grab') === 'left' ? 'left' : 'mid'; } catch (e) { return 'mid'; } })(), place: null, ui: null, changed: 0, fetchP: null };
+const EDIT = { on: false, data: { v: 1, mapV: 2, ops: {}, adds: [] }, shared: null, live: new Map(), addAt: new Map(), logAdd: new Map(), sel: null, undo: [], redo: [], snap: 0.5, rsnap: 15, magnet: true, grab: (() => { try { return localStorage.getItem('cc_edit_grab') === 'left' ? 'left' : 'mid'; } catch (e) { return 'mid'; } })(), place: null, ui: null, changed: 0, fetchP: null };
 const EDIT_NOSEL = /^(Building_|GS_|X_)/; // buildings: not in this first version (doors, interiors and collisions must follow)
 const editKey = (i) => { const q = PUTLOG[i]; return q[0] + '@' + q[1].toFixed(2) + ',' + q[3].toFixed(2); };
+function editMapMig(d) { const ops = {}; for (const [k, op] of Object.entries(d.ops || {})) { const m = /^(.*)@(-?[0-9.]+),(-?[0-9.]+)$/.exec(k); if (!m) { ops[k] = op; continue; } const [nx, nz] = mapMig(+m[2], +m[3]); if (op && op.p) [op.p[0], op.p[2]] = mapMig(op.p[0], op.p[2]); ops[m[1] + '@' + nx.toFixed(2) + ',' + nz.toFixed(2)] = op; }
+  d.ops = ops; for (const a of d.adds || []) if (a && Array.isArray(a.p)) [a.p[0], a.p[2]] = mapMig(a.p[0], a.p[2]); d.mapV = MAP_V; return d; }
 function editLocal() { let d = null; try { d = JSON.parse(localStorage.getItem('cc_edits_v1') || 'null'); } catch (e) {} if (!d || !d.ops || !d.adds) d = { v: 1, ops: {}, adds: [] };
-  d.tpl = d.tpl || {}; d.tpl.ext = d.tpl.ext || {}; d.tpl.int = d.tpl.int || {}; return d; }
+  d.tpl = d.tpl || {}; d.tpl.ext = d.tpl.ext || {}; d.tpl.int = d.tpl.int || {};
+  if ((d.mapV || 1) < MAP_V) { const had = Object.keys(d.ops).length + d.adds.length; editMapMig(d); if (had) try { localStorage.setItem('cc_edits_v1', JSON.stringify(d)); } catch (e) {} } // map edits made on the former, larger map follow their town or zone
+  return d; }
 // building models: tpl.ext[kind] (outside of every building of that kind) and tpl.int[key] (inside of every room of that kind); false = back to the original
 function editTplSet(kind, key, v) { const D = EDIT.data; D.tpl = D.tpl || {}; D.tpl[kind] = D.tpl[kind] || {}; D.tpl[kind][key] = v; }
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -2342,7 +2351,7 @@ async function editExportAll() { banner('Préparation de la carte complète…',
   if (buf.length) parts.push((first ? '' : ',') + buf.join(',')); parts.push(']}'); let blob = new Blob(parts, { type: 'application/json' }), name = 'cartoon-city-carte-' + editStamp() + '.json';
   try { if (typeof CompressionStream !== 'undefined') { blob = await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(); name += '.gz'; } } catch (e) {}
   editDownload(name, blob); banner('🗺️ Carte complète exportée : ' + n.toLocaleString('fr-FR') + ' objets', 3000); }
-function editImport(f) { const r = new FileReader(); r.onload = () => { try { const D = JSON.parse(r.result); if (!D || !D.ops || !D.adds) throw new Error('format'); Object.assign(EDIT.data.ops, D.ops); for (const a of D.adds) { const k = EDIT.data.adds.findIndex(b => b.id === a.id); if (k >= 0) EDIT.data.adds[k] = a; else EDIT.data.adds.push(a); }
+function editImport(f) { const r = new FileReader(); r.onload = () => { try { const D = JSON.parse(r.result); if (!D || !D.ops || !D.adds) throw new Error('format'); if ((D.mapV || 1) < MAP_V) editMapMig(D); /* a file exported on the former, larger map */ Object.assign(EDIT.data.ops, D.ops); for (const a of D.adds) { const k = EDIT.data.adds.findIndex(b => b.id === a.id); if (k >= 0) EDIT.data.adds[k] = a; else EDIT.data.adds.push(a); }
       if (D.tpl) for (const kind of ['ext', 'int']) for (const [k, v] of Object.entries(D.tpl[kind] || {})) editTplSet(kind, k, v);
       editStore(); banner('📂 ' + (Object.keys(D.ops).length + D.adds.length) + ' modifications importées · rechargement…', 2000); try { saveGame(true); } catch (e) {} setTimeout(() => location.reload(), 1600); } catch (e) { banner('Fichier non reconnu : il faut un fichier « Mes modifications » exporté du jeu', 3000); } }; r.readAsText(f); }
 function editReset() { if (!confirm('Effacer toutes tes modifications sur cet appareil ? (pense à les exporter avant)')) return; EDIT.data = { v: 1, ops: {}, adds: [], tpl: { ext: {}, int: {} } }; editStore(); banner('Modifications effacées · rechargement…', 1600); try { saveGame(true); } catch (e) {} setTimeout(() => location.reload(), 1400); }
@@ -2707,7 +2716,7 @@ function buildWorld() {
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(S, 900), water); sea.rotation.x = -Math.PI / 2; sea.position.set(0, 0.02, W.seaZ + 450); scene.add(sea);
   for (const [, x, z, r] of W.lakes) { const l = new THREE.Mesh(new THREE.CircleGeometry(r, 48), water); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.16, z); l.scale.set(1, 0.75, 1); scene.add(l);
     const sh = new THREE.Mesh(new THREE.CircleGeometry(r + 6, 48), new THREE.MeshStandardMaterial({ color: 0xe9d9a8, roughness: 1 })); sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.1, z); sh.material.polygonOffset = true; sh.material.polygonOffsetFactor = -2; sh.material.polygonOffsetUnits = -2; sh.scale.set(1, 0.75, 1); scene.add(sh); }
-  W.river = curve([[-988, -1660], [-1250, -1000], [-1220, -200], [-1400, 520], [-1600, 900], [-1500, 1290], [-1456, 1820], [-858, 2548], [-442, W.seaZ + 40]], 10); ribbon(W.river, 16, water, 0.05);
+  W.river = curve([[-494, -830], [-640, -500], [-700, -100], [-740, 260], [-800, 450], [-750, 645], [-728, 910], [-560, 1150], [-429, 1274], [-221, W.seaZ + 40]], 10); ribbon(W.river, 16, water, 0.05);
   // main roads: ring around the central city with 4 exits (roundabouts) and 4 axes to the cities, outer road through the villages
   const R0 = W.ringR; // (no ring road any more: each city avenue runs straight into its motorway)
   const ax = lineX(8); // city avenue continuing outside
@@ -2716,7 +2725,7 @@ function buildWorld() {
   const C = W.cities, TH = W.townN * P / 2 + 4, EX = []; // rails open at the interchanges (see layHighway) // motorway exits = start of the village / farm roads
   // §14: one service area per motorway (rest area beside the carriageway, fuel dearer than in town); the guard rail opens in front of it
   // §14: one service area per motorway with a station on BOTH carriageways (Modular Roads parking pack + the city gas-station kit); layouts differ (station first or car park first, longer or shorter car park)
-  W.aires = [{ n: 'Aire du Nord', x: ax, z: -1500, ns: 1, flip: 1, np: 2 }, { n: 'Aire du Sud', x: ax, z: 1200, ns: 1, flip: -1, np: 3 }, { n: 'Aire de l’Ouest', x: -900, z: ax, ns: 0, flip: -1, np: 2 }, { n: 'Aire de l’Est', x: 1300, z: ax, ns: 0, flip: 1, np: 3 }];
+  W.aires = [{ n: 'Aire du Nord', x: ax, z: -750, ns: 1, flip: 1, np: 2 }, { n: 'Aire du Sud', x: ax, z: 760, ns: 1, flip: -1, np: 3 }, { n: 'Aire de l’Ouest', x: -900, z: ax, ns: 0, flip: -1, np: 2 }, { n: 'Aire de l’Est', x: 800, z: ax, ns: 0, flip: 1, np: 3 }];
   const TOLLS = [[ax, -R0 - 60, 0, -1], [ax, R0 + 60, 0, 1], [-R0 - 60, ax, -1, 0], [R0 + 60, ax, 1, 0]]; TOLL_AT = TOLLS.map(t => [t[0], t[1]]);
   highway([[ax, -R0 - 6], [ax, C.nord[1] + TH]], EX); highway([[ax, R0 + 6], [ax, C.port[1] - TH]], EX);
   highway([[-R0 - 6, ax], [C.ouest[0] + TH, ax]], EX); highway([[R0 + 6, ax], [C.est[0] - TH, ax]], EX);
@@ -2748,20 +2757,29 @@ function buildWorld() {
   }
   // outer road linking neighbouring cities (through the villages): few long straight sections, it only meets the cities
   // each leaves its city straight along the grid line, cuts the corner at 45° (Modular Roads 45° bends) and enters the next city straight: same corners as before (W.outer), no odd angle
-  road([[C.nord[0] + TH, C.nord[1]], [1976, C.nord[1]], [C.est[0], C.nord[1] + (C.est[0] - 1976)], [C.est[0], C.est[1] - TH]]);
-  road([[C.est[0], C.est[1] + TH], [C.est[0], 1976], [C.est[0] - (C.port[1] - 1976), C.port[1]], [C.port[0] + TH, C.port[1]]]);
-  road([[C.port[0] - TH, C.port[1]], [C.ouest[0] + (C.port[1] - 2912), C.port[1]], [C.ouest[0], 2912], [C.ouest[0], C.ouest[1] + TH]]);
-  road([[C.ouest[0], C.ouest[1] - TH], [C.ouest[0], -1976], [C.ouest[0] + (C.nord[1] * -1 - 1976), C.nord[1]], [C.nord[0] - TH, C.nord[1]]]);
+  const OC = W.outer[0][0], OC2 = W.outer[2][1]; // 45° corners of the outer road (988 / 1456 from the axes)
+  road([[C.nord[0] + TH, C.nord[1]], [OC, C.nord[1]], [C.est[0], C.nord[1] + (C.est[0] - OC)], [C.est[0], C.est[1] - TH]]);
+  road([[C.est[0], C.est[1] + TH], [C.est[0], OC], [C.est[0] - (C.port[1] - OC), C.port[1]], [C.port[0] + TH, C.port[1]]]);
+  road([[C.port[0] - TH, C.port[1]], [C.ouest[0] + (C.port[1] - OC2), C.port[1]], [C.ouest[0], OC2], [C.ouest[0], C.ouest[1] + TH]]);
+  road([[C.ouest[0], C.ouest[1] - TH], [C.ouest[0], -OC], [C.ouest[0] + (C.nord[1] * -1 - OC), C.nord[1]], [C.nord[0] - TH, C.nord[1]]]);
   // gravel tracks to the forest depots (logging trucks): from the front of the depot yard, straight to the nearest country road it can reach without crossing a motorway, a lake or the river
   { const segX = (a, b, c, d) => { const e = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = e[0] * q[1] - e[1] * q[0]; if (!den) return false; const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * e[1] - (c[1] - a[1]) * e[0]) / den; return t > 0 && t < 1 && u > 0 && u < 1; };
     const cross = (a, b, P2) => { for (let i = 0; i + 1 < P2.length; i++) if (segX(a, b, P2[i], P2[i + 1])) return true; return false; };
     const wet = (a, b) => { for (let k = 0; k <= 40; k++) { const x = a[0] + (b[0] - a[0]) * k / 40, z = a[1] + (b[1] - a[1]) * k / 40; if (W.lakes.some(([, lx, lz, lr]) => Math.hypot(x - lx, (z - lz) / 0.75) < lr + 12)) return true; } return cross(a, b, W.river); };
     W.tracks = [];
+    // Dec 2026 (smaller map, zones closer together): every point of every country road is a candidate end, reached straight from the yard or round the side of the forest;
+    // the shortest path that crosses no motorway, lake, river, town, airport, village, farm, quarry, other forest or service area wins
+    const ZR = worldZones().map(z => ({ n: z.n, r: [z.rect[0] - 8, z.rect[1] - 8, z.rect[2] + 8, z.rect[3] + 8] })).concat(cityGrids().map(c => ({ n: c.name, r: [c.x - c.h - 10, c.z - c.h - 10, c.x + c.h + 10, c.z + c.h + 10] })), (W.aires || []).map(A => ({ n: A.n, r: [A.x - 95, A.z - 95, A.x + 95, A.z + 95] })));
+    const inZ = (a, b, own) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(2, Math.ceil(L / 6)); for (let k = 0; k <= n; k++) { const px = a[0] + (b[0] - a[0]) * k / n, pz = a[1] + (b[1] - a[1]) * k / n; for (const z of ZR) if (z.n !== own && px > z.r[0] && px < z.r[2] && pz > z.r[1] && pz < z.r[3]) return true; } return false; };
+    const okPath = (P2, f) => { for (let k = 1; k < P2.length; k++) { const a = P2[k - 1], b = P2[k]; if (WORLD_ROADS.some(h => h.hw && cross(a, b, h.pts)) || wet(a, b)) return false; if (inZ(a, b, k <= 1 ? f.n : null)) return false; if (k >= 2 && b !== P2[P2.length - 1] && inZ(a, b, null)) return false; } const last = P2[P2.length - 2], q = P2[P2.length - 1]; return !inZ(last, q, null); };
+    W.tracks = [];
     for (const f of W.forests) { const [x, z] = f.depot, A0 = [x, z + 18], A1 = [x, z + 30]; let best = null;
-      for (const r of WORLD_ROADS) { if (r.hw || r.rail || r.ic || r.track || r.air) continue; /* a through road, not an airport drive */ const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts, pr = projOn(P2, A1[0], A1[1]), Q = [pr.x, pr.z];
-        if (WORLD_ROADS.some(h => h.hw && cross(A1, Q, h.pts)) || wet(A1, Q)) continue; if (!best || pr.d < best.d) best = { d: pr.d, Q, P2 }; }
-      if (best && best.Q[1] < A1[1] - 20) { const sx = x + (best.Q[0] >= x ? 26 : -26), pr2 = projOn(best.P2, sx, z - 60); best.path = [A0, A1, [sx, A1[1]], [pr2.x, pr2.z]]; } // the road lies behind the depot: out of the yard, along its side, then straight to the road
-      if (best) { const r = road(best.path || [A0, A1, best.Q], false, 'HW_GRAVEL'); r.track = true; r.icName = 'Piste · ' + f.n; W.tracks.push({ n: f.n, len: Math.round(best.d + 12), to: best.Q.map(Math.round) }); } } }
+      for (const r of WORLD_ROADS) { if (r.hw || r.rail || r.ic || r.track || r.air) continue; /* a through road, not an airport drive */ const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts;
+        for (let i = 0; i + 1 < P2.length; i++) { const [ax, az] = P2[i], [bx, bz] = P2[i + 1], sl = Math.hypot(bx - ax, bz - az), ns = Math.max(1, Math.ceil(sl / 15));
+          for (let k = 0; k <= ns; k++) { const Q = [ax + (bx - ax) * k / ns, az + (bz - az) * k / ns];
+            for (const sx of [null, f.rect[0] - 26, f.rect[2] + 26]) { const path = sx === null ? [A0, A1, Q] : [A0, A1, [sx, A1[1]], Q]; let d = 0; for (let m = 1; m < path.length; m++) d += Math.hypot(path[m][0] - path[m - 1][0], path[m][1] - path[m - 1][1]);
+              if (best && d >= best.d) continue; if (okPath(path, f)) best = { d, Q, path }; } } } }
+      if (best) { const r = road(best.path, false, 'HW_GRAVEL'); r.track = true; r.icName = 'Piste · ' + f.n; W.tracks.push({ n: f.n, len: Math.round(best.d), to: best.Q.map(Math.round) }); } else console.log('TRACK none for ' + f.n); } }
   // tolls just outside the ring on the 4 axes (barrier + kiosk from the city pack)
   // toll plazas: one booth + one lifting arm per lane (2 lanes each way), the two lanes of a direction split by a guard rail up to the arm
   for (const [x, z, dx, dz] of TOLLS) {
@@ -2829,7 +2847,7 @@ function buildWorld() {
     const [x, z] = jit(gx, gz, 11, 1), r = hash2(gx * 3 + 1, gz * 3 + 7); if (r > 0.75 && r < 0.985) continue; // most cells stay empty: quick exit
     const B = biomeW(x, z); if (B.d > 0.55) continue; const td = treeD(x, z);
     const pT = (B.f * (smooth(-0.25, 0.25, td) * 0.45) + B.p * (smooth(0.15, 0.5, td) * 0.35 + 0.02) + B.c * 0.05) * 0.1; // trees cut by ~90 %
-    if (r < pT) { if (!free(x, z)) continue; const north = smooth(-2000, -3000, z), L = (hash2(Math.floor(x / 220), Math.floor(z / 220)) < 0.3 + north * 0.5 + B.f * 0.15) && CONIF.length ? CONIF : (hash2(gx, gz) < 0.06 && BIG.length ? BIG : TREES);
+    if (r < pT) { if (!free(x, z)) continue; const north = smooth(-1000, -1500, z), L = (hash2(Math.floor(x / 220), Math.floor(z / 220)) < 0.3 + north * 0.5 + B.f * 0.15) && CONIF.length ? CONIF : (hash2(gx, gz) < 0.06 && BIG.length ? BIG : TREES);
       put._skip = thin(x, z, 0.2, B); put(pick(L), x, 0, z, rr(0, 6.28), (L === CONIF ? 1.35 : 1.15) + Math.max(0, td) * 1.2 + rr(-0.15, 0.4)); if (!put._skip) treeCol(x, z, 0.45); else thinned++; put._skip = false; cnt.tree++; continue; }
     if (r < pT + 0.007 * (B.f * 0.8 + B.c + B.p * 0.5)) { /* bushes and grass tufts cut by 90 % */ if (!free(x, z)) continue; put._skip = thin(x, z, 1, B); if (put._skip) thinned++; put(pick(hash2(gx, gz + 3) < 0.55 ? UNDER : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.8)); put._skip = false; cnt.under++; continue; }
     if (r < 0.06 && B.p > 0.4 && fbm(x / 90 + 11, z / 90 - 4) > 0.3) { /* flower patches: a few only */ if (!free(x, z)) continue; put._skip = thin(x, z, 1, B); if (put._skip) thinned++; put(pick(hash2(gx + 5, gz) < 0.65 ? FLOW : GRASS), x, 0, z, rr(0, 6.28), rr(1, 1.6)); put._skip = false; cnt.flow++; continue; }
@@ -2843,7 +2861,7 @@ function buildWorld() {
   if (DEEP.length) for (let gz = -W.play + 20; gz < W.beachZ - 30; gz += DEN) for (let gx = -W.play + 20; gx < W.play - 20; gx += DEN) {
     const [x, z] = jit(gx, gz, DEN - 1, 9), B = biomeW(x, z); if (B.f < 0.6) continue; const td = treeD(x, z); if (td < -0.3) continue;
     if (hash2(gx * 13 + 4, gz * 7 + 1) > (0.55 + smooth(-0.3, 0.1, td) * 0.4) * 0.07) continue; if (!free(x, z)) continue; /* deep woods: small groves only (~93 % fewer trees) */
-    const north = smooth(-2000, -3000, z), L = hash2(Math.floor(x / 160), Math.floor(z / 160)) < 0.35 + north * 0.5 && CONIF.length ? CONIF : DEEP;
+    const north = smooth(-1000, -1500, z), L = hash2(Math.floor(x / 160), Math.floor(z / 160)) < 0.35 + north * 0.5 && CONIF.length ? CONIF : DEEP;
     const nm = KFT.length && hash2(gx + 3, gz - 5) < 0.75 ? pick(KFT) : pick(L); put(nm, x, 0, z, rr(0, 6.28), /^KF_/.test(nm) ? 1.6 + rr(0, 0.6) : (L === CONIF ? 2.0 : 1.8) + rr(0, 0.8)); treeCol(x, z, /^KF_/.test(nm) ? 0.45 : 0.5); cnt.deep++; }
   prof('deepwoods');
   // plateau edges: one Hill_Top piece on the edge cell, Hill_Cliff pieces stacked down to the lower neighbour (Tall ones cover two levels)
@@ -6144,7 +6162,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) { if (window.__WIPED) return; // the character has just been deleted: nothing is written back while the page reloads
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, farm: L.farm && { v: 1, seeds: L.farm.seeds, parcels: plots.map(p => ({ x: p.x, z: p.z, r: p.r, state: p.state, crop: p.crop, ready: p.ready })) }, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets, alarms: L.alarms, almMute: L.almMute, vip: L.vip }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, farm: L.farm && { v: 1, seeds: L.farm.seeds, parcels: plots.map(p => ({ x: p.x, z: p.z, r: p.r, state: p.state, crop: p.crop, ready: p.ready })) }, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets, alarms: L.alarms, almMute: L.almMute, vip: L.vip, mapV: MAP_V }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush(!!quiet === false);
 }
 // where the player is, saved every 15 s and when the tab is hidden: after a disconnection or a crash he comes back there (inside the same room when possible)
@@ -6154,6 +6172,7 @@ function restorePlayerSpot() { let s; try { s = JSON.parse(localStorage.getItem(
   const out = (d) => player.pos.set(d.x + d.out[0] * 1.6, SW, d.z + d.out[1] * 1.6);
   if (P && P.hotel != null && doors[P.hotel] && L.hotel && L.hotel.until > gameNow()) { const d = doors[P.hotel]; out(d); return enterDoor(hotelRoomDoor(d)).then(() => banner('🏨 De retour dans ta chambre', 1600)); }
   if (P && P.door != null && doors[P.door]) { const d = doors[P.door], o = d.unit ? d.of : d; out(o); return enterDoor(d).then(() => banner('📍 De retour là où tu étais', 1600)); }
+  if (P && P.x != null && ((s.x2 && s.x2.mapV) || 1) < MAP_V) [P.x, P.z] = mapMig(P.x, P.z); // saved on the former, larger map
   if (P && P.x != null) { player.pos.set(P.x, SW, P.z); player.heading = P.h || 0; banner('📍 De retour là où tu étais', 1600); return Promise.resolve(); }
   const h = L.home != null && doors[L.home]; if (h) { out(h.unit ? h.of : h); return enterDoor(h).then(() => banner('🏠 De retour chez toi', 1600)); }
   return Promise.resolve(); }
@@ -6163,7 +6182,7 @@ function loadGame() {
     M.money = s.money; L.bank = s.bank; L.inv = s.inv || {}; Object.assign(L.needs, s.needs || {}); L.sick = !!s.sick; L.props = [];
     for (const q of s.props || []) { const b = doors[q.b]; if (!b) continue; const u = unitsOf(b)[q.k]; if (!u) continue; u.npc = false; u.furnished = q.furnished; L.props.push({ uid: u.id, own: q.own, mode: q.mode, furnished: q.furnished, due: q.due || RENT_PERIOD, tenant: q.tenant || 0, furn: q.furn || [], adopted: !!q.adopted, cov: q.cov || undefined, reserve: q.reserve || undefined }); }
     if (!s.props && s.home != null && doors[s.home]) { setHome(doors[s.home], !!s.homeRent); const p = L.props[0]; if (p) p.furn = s.furn || []; }
-    syncHome(); L.furn = []; L.fines = s.fines || 0; L.permis = !!s.permis; Object.assign(L, s.x2 || {}); restoreClock(s.gt); const savedCars = (s.x2 && s.x2.cars) || []; delete L.cars; (async () => { if (!VCAT.length) await loadVCat(); for (const q of savedCars) { const v = VCAT.find(v => v.n === q.n); if (v) { const c = await buyVeh(null, v, { x: q.x, z: q.z, r: q.r }); c.fuel = q.fuel; c.hp = q.hp; if (q.plate) c.plate = q.plate; if (q.tire != null) { c.tire = q.tire; c.tg = q.tg; c.mot = q.mot; c.km = q.km || 0; c.electric = q.mot === 'elec' || c.electric; } c.trunk = q.trunk || {}; } } })(); Object.assign(chest, s.chest || {}); J.job = s.job || null; J.inv = s.jinv || {};
+    syncHome(); L.furn = []; L.fines = s.fines || 0; L.permis = !!s.permis; Object.assign(L, s.x2 || {}); restoreClock(s.gt); const savedCars = (s.x2 && s.x2.cars) || []; if (((s.x2 && s.x2.mapV) || 1) < MAP_V) { for (const q of savedCars) [q.x, q.z] = mapMig(q.x, q.z); if (L.farm && Array.isArray(L.farm.parcels)) for (const q of L.farm.parcels) if (q && q.x != null) [q.x, q.z] = mapMig(q.x, q.z); L.mapV = MAP_V; } /* saved on the former, larger map */ delete L.cars; (async () => { if (!VCAT.length) await loadVCat(); for (const q of savedCars) { const v = VCAT.find(v => v.n === q.n); if (v) { const c = await buyVeh(null, v, { x: q.x, z: q.z, r: q.r }); c.fuel = q.fuel; c.hp = q.hp; if (q.plate) c.plate = q.plate; if (q.tire != null) { c.tire = q.tire; c.tg = q.tg; c.mot = q.mot; c.km = q.km || 0; c.electric = q.mot === 'elec' || c.electric; } c.trunk = q.trunk || {}; } } })(); Object.assign(chest, s.chest || {}); J.job = s.job || null; J.inv = s.jinv || {};
     if (L.props.some(p => p.furn.length)) loadInteriorPack();
     updateMissionHud();
   } catch (e) {}
@@ -10184,7 +10203,7 @@ function drawPhoneGps() {
   if (g) b.querySelector('b').textContent = g.label;
 }
 // whole-world map (phase 8 step 5): drawn once from the world data — biomes, sea, lakes, river, roads, the 5 cities, zones, airports, service areas
-const WMAP = { c: null, S: 1024, ext: 4300 };
+const WMAP = { c: null, S: 1024, ext: WORLD.R };
 function worldMapCanvas() {
   if (WMAP.c) return WMAP.c; const S = WMAP.S, E = WMAP.ext, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), k = S / (2 * E), P2 = (x, z) => [(x + E) * k, (z + E) * k];
   const GN = 257, gs = 2 * E / (GN - 1), HG = new Float32Array(GN * GN); for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const x = i * gs - E, z = j * gs - E; HG[j * GN + i] = mountainH(x, z) > 0 || z > WORLD.beachZ - 15 ? 0 : worldH(x, z); } // relief shading (the ground height, sampled every ~33 m)
@@ -11279,6 +11298,33 @@ function start() {
           L.pack = { k, rent: 1, months: 3, start: GT.day, due: GT.day + 30, paid: 1, missed: 0, arrears: 0, pen: 0, fac: A.fac, wh: A.wh, whSize: A.whSize, office: A.office, state: 'actif' }; packGrant(L.pack); const tr = companyTruck(); await loadVeh(coTruckModel(myCompany())); await new Promise(r => setTimeout(r, 1500));
           const p = tr.obj.position, b = new THREE.Box3().setFromObject(tr.obj), sz = b.getSize(new THREE.Vector3()); console.log('TRUCK ' + JSON.stringify({ model: tr.model, size: sz.toArray().map(v => +v.toFixed(2)), at: [Math.round(p.x), Math.round(p.z)], logo: !!tr.obj.userData.logo, pic: truckPic().length }));
           player.pos.set(p.x + 6, SW, p.z + 4); setFreeCam(true); camera.position.set(p.x + 12, 6, p.z + 13); controls.target.set(p.x, 1.5, p.z); controls.update(); })();
+      } else if (auto === 'layout') { // world layout check: zones overlapping, roads / river / railway crossing zones they do not serve
+        const W = WORLD, Z = [], R = (r, m = 0) => [r[0] - m, r[1] - m, r[2] + m, r[3] + m], hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+        for (const z of worldZones()) Z.push({ n: z.n, k: z.k, r: z.rect });
+        for (const c of cityGrids()) Z.push({ n: c.name, k: 'city', r: [c.x - c.h - 6, c.z - c.h - 6, c.x + c.h + 6, c.z + c.h + 6] });
+        for (const [n, x, z, r] of W.lakes) Z.push({ n, k: 'lake', r: [x - r, z - r * 0.75, x + r, z + r * 0.75] });
+        for (const A of W.aires || []) Z.push({ n: A.n, k: 'aire', r: A.ns ? [A.x - 90, A.z - 70, A.x + 90, A.z + 70] : [A.x - 70, A.z - 90, A.x + 70, A.z + 90] });
+        for (const [x, z] of TOLL_AT) Z.push({ n: 'Péage ' + Math.round(x) + ',' + Math.round(z), k: 'toll', r: [x - 30, z - 30, x + 30, z + 30] });
+        const out = { zones: Z.length, zz: [], road: [], river: [], rail: [], hwcross: [] };
+        for (let i = 0; i < Z.length; i++) for (let j = i + 1; j < Z.length; j++) { const a = Z[i], b = Z[j]; if (a.n === b.n) continue; if ((a.k === 'air' && b.k === 'city' && a.n.includes(b.n)) || (b.k === 'air' && a.k === 'city' && b.n.includes(a.n))) continue; if (hit(a.r, b.r)) out.zz.push(a.n + ' × ' + b.n); }
+        const segHitsRect = (ax, az, bx, bz, r) => { for (let k = 0; k <= 30; k++) { const x = ax + (bx - ax) * k / 30, z = az + (bz - az) * k / 30; if (x > r[0] && x < r[2] && z > r[1] && z < r[3]) return true; } return false; };
+        const ownedBy = (road, z) => (road.icName && (road.icName === z.n || road.icName === 'Piste · ' + z.n)) || (road.air && z.k === 'air') || (road.hw && (z.k === 'toll' || z.k === 'aire'));
+        for (const r of WORLD_ROADS) { const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts, kind = r.rail ? 'rail' : r.hw ? 'hw' : r.track ? 'track' : r.air ? 'air' : r.icName ? 'icroad' : 'road';
+          for (const z of Z) { if (z.k === 'city' || ownedBy(r, z)) continue; const rr = R(z.r, (r.w || 8) / 2 - 2); let bad = false; for (let k = 0; k + 1 < P2.length && !bad; k++) if (segHitsRect(P2[k][0], P2[k][1], P2[k + 1][0], P2[k + 1][1], rr)) bad = true;
+            if (bad && !(kind === 'road' && z.k === 'village')) (r.rail ? out.rail : out.road).push(kind + (r.icName ? '(' + r.icName + ')' : '') + ' → ' + z.n); } }
+        if (W.river) for (const z of Z) { if (z.k === 'lake') continue; let bad = false; for (let k = 0; k + 1 < W.river.length && !bad; k++) if (segHitsRect(W.river[k][0], W.river[k][1], W.river[k + 1][0], W.river[k + 1][1], R(z.r, 8))) bad = true; if (bad) out.river.push(z.n); }
+        const H = WORLD_ROADS.filter(r => r.hw); for (const r of WORLD_ROADS) { if (r.hw || r.rail) continue; for (const h of H) { const [a, b] = [h.pts[0], h.pts[h.pts.length - 1]]; for (let k = 0; k + 1 < r.pts.length; k++) { const p = r.pts[k], q = r.pts[k + 1], e = [b[0] - a[0], b[1] - a[1]], f = [q[0] - p[0], q[1] - p[1]], den = e[0] * f[1] - e[1] * f[0]; if (!den) continue; const t = ((p[0] - a[0]) * f[1] - (p[1] - a[1]) * f[0]) / den, u = ((p[0] - a[0]) * e[1] - (p[1] - a[1]) * e[0]) / den; if (t > 0.01 && t < 0.99 && u > 0.01 && u < 0.99) out.hwcross.push((r.icName || r.track ? 'track' : 'road') + ' × hw ' + Math.round(a[0] + e[0] * t) + ',' + Math.round(a[1] + e[1] * t)); } } }
+        out.hwLen = H.map(h => Math.round(polyLen(h.pts))); out.bridges = (window.BRIDGES_N || 0); out.zoneList = Z.map(z => z.k + ':' + z.n + ':' + z.r.map(Math.round).join(','));
+        for (let i = 0, js = JSON.stringify(out); i < js.length; i += 260) console.log('LAYOUT ' + String(i / 260).padStart(3, '0') + ' ' + js.slice(i, i + 260)); window.DONE = 1;
+      } else if (auto === 'doorsig') { let h = 0; const parts = []; for (const d of doors) { const t = [d.type, d.service || '', d.label || '', d.unit ? 'u' : '', d.of ? d.of.id : ''].join('|'); for (let i = 0; i < t.length; i++) h = (Math.imul(h, 31) + t.charCodeAt(i)) | 0; } const pick = (pred) => doors.filter(pred).slice(0, 6).map(d => d.id + ':' + (d.service || d.type));
+        console.log('DOORSIG ' + JSON.stringify({ n: doors.length, h, bur: pick(d => d.service === 'bureaux'), appart: pick(d => d.type === 'appart' && !d.unit).length, fac: facSpots().length, wh: (initWarehouses(), WH.list.map(w => w.d.id).join(',')), last: doors.slice(-5).map(d => d.id + ':' + (d.service || d.type)) })); window.DONE = 1;
+      } else if (auto === 'migtest') { game.on = true; window.PENDING = (async () => { const o = {}; try { if (!VCAT.length) await loadVCat(); saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); delete sv.x2.mapV; sv.ppos = { x: 68, z: -2970, h: 0 };
+            const vn = VCAT.find(v => v.cat === 'car').n; sv.x2.cars = [{ n: vn, x: 48, z: -2950, r: 0, fuel: 50, hp: 90, plate: 'MIG-1' }, { n: vn, x: 1500, z: -2000, r: 0, fuel: 50, hp: 90, plate: 'MIG-2' }, { n: vn, x: 100, z: 100, r: 0, fuel: 50, hp: 90, plate: 'MIG-3' }, { n: vn, x: 2040, z: -1080, r: 0, fuel: 50, hp: 90, plate: 'MIG-4' }];
+            localStorage.setItem('cartooncity_save', JSON.stringify(sv)); localStorage.setItem('cc_edits_v1', JSON.stringify({ v: 1, ops: { 'Tree_1@60.00,-2950.00': { n: 'Tree_1', del: 1 }, 'Bench@10.00,10.00': { n: 'Bench', p: [12, 0.4, 10, 0] } }, adds: [{ id: 'a1', n: 'Bench', p: [3010, 0.4, 40, 0, 1] }] }));
+            loadGame(); for (let i = 0; i < 300 && L.owned.filter(c => /^MIG/.test(c.plate || '')).length < 4; i++) await new Promise(r => setTimeout(r, 100)); o.owned = L.owned.map(c => (c.plate || '?') + ':' + (c.vmp || c.name)); o.vn = vn; try { const c = await Promise.race([buyVeh(null, VCAT.find(v => v.n === vn), { x: 1, z: 1, r: 0 }), new Promise(r => setTimeout(() => r('timeout'), 15000))]); o.direct = c === 'timeout' ? 'timeout' : L.owned.length; } catch (e) { o.directErr = String(e).slice(0, 200); }
+            o.cars = L.owned.filter(c => /^MIG/.test(c.plate || '')).map(c => c.plate + ':' + Math.round(c.obj.position.x) + ',' + Math.round(c.obj.position.z)); await restorePlayerSpot(); o.player = [Math.round(player.pos.x), Math.round(player.pos.z)]; o.mapV = L.mapV;
+            const d = editLocal(); o.edits = { ops: Object.keys(d.ops), adds: d.adds.map(a => a.p.slice(0, 3)), mapV: d.mapV }; saveGame(true); o.savedV = JSON.parse(localStorage.getItem('cartooncity_save')).x2.mapV;
+          } catch (e) { o.err = String(e && e.stack || e).slice(0, 300); } console.log('MIGTEST ' + JSON.stringify(o)); localStorage.removeItem('cc_edits_v1'); })();
       } else if (auto === 'roadassets') { const C = {}; for (const q of PUTLOG) { const n = q[0]; if (/^(Road|MR_|HW_|F_|RoadMid|RoadBarier|Bridge|Kerb|StreetTile|ParkRoad|ParkingRoad|Crossroad|KF_Hill|KF_Cliff|.*[Cc]liff)/.test(n)) C[n] = (C[n] || 0) + 1; }
         const js = JSON.stringify(Object.entries(C).sort((a, b) => b[1] - a[1])); for (let i = 0; i < js.length; i += 250) console.log('RA ' + String(i / 250).padStart(2, '0') + ' ' + js.slice(i, i + 250)); console.log('RAJ skew=' + JSKEW.n + ' ' + JSON.stringify(window.RJ)); window.DONE = 1;
       } else if (auto === 'phonealm') { // phone: notifications in a pull-down shade, alarm clock and reminders (ring, snooze, stop, wake-up), taxi to the player's factory and company office
