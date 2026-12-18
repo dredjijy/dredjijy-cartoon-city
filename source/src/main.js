@@ -3689,7 +3689,7 @@ function updatePlayerCar(dt) {
   const { f: f0, s } = axis(), f = touch.id === null ? f0 : (Math.abs(f0) < 0.15 ? 0 : f0); // touch stick: small vertical offsets neither accelerate nor brake
   const brake = keys.has('Space');
   const V = vehicleSpec(car), MAXF = V.vmax / 3.6, MAXR = -Math.min(7, MAXF * 0.35);
-  if (!car.len) { const q = o.rotation.y; o.rotation.y = 0; o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o); o.rotation.y = q; car.len = Math.max(2.5, Math.min(14, Math.max(b.max.x - b.min.x, b.max.z - b.min.z))); } // vehicle length → wheelbase, weight class
+  if (!car.len) { const q = o.rotation.y; o.rotation.y = 0; o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o); o.rotation.y = q; car.len = Math.max(2.5, Math.min(14, Math.max(b.max.x - b.min.x, b.max.z - b.min.z))); if (b.isEmpty()) car.len = 0; } // vehicle length (measured again once a model still loading has arrived) → wheelbase, weight class
   const heavy = car.len > 6, WB = Math.max(2.3, Math.min(8, car.len * 0.6));
   if (f > 0 && (car.fuel ?? 100) > 0 && (car.hp ?? 100) > 0) car.speed += (car.speed < 0 ? 22 : 9 * V.acc) * f * dt; // empty tank or wrecked engine: no power
   else if (f < 0) car.speed += (car.speed > 0 ? (heavy ? -13 : -24) : -7) * -f * dt;
@@ -5952,7 +5952,7 @@ function openChest() {
 // ---- E key (highest priority)
 function lifeAction() {
   if (UI.open) return true;
-  if (taxiPrompt()) { taxiBoard(); return true; }
+  if (taxiPrompt()) { if (TX.vip) vipBoard(); else taxiBoard(); return true; }
   if (L.placing) { confirmPlace(); return true; }
   if (L.sitting) { L.sitting = null; standPose(player.ch); closeMenu(); banner('Debout', 600); return true; }
   if (!inside && !player.inCar) { const h = nearestSpot('hospital'); if (h && Math.hypot(h.pos.x - player.pos.x, h.pos.z - player.pos.z) < 7) { const hd = hospitalDoor(); if (hd) { enterDoor(hd); return true; } } }
@@ -6144,7 +6144,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) { if (window.__WIPED) return; // the character has just been deleted: nothing is written back while the page reloads
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, farm: L.farm && { v: 1, seeds: L.farm.seeds, parcels: plots.map(p => ({ x: p.x, z: p.z, r: p.r, state: p.state, crop: p.crop, ready: p.ready })) }, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets, alarms: L.alarms, almMute: L.almMute }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, farm: L.farm && { v: 1, seeds: L.farm.seeds, parcels: plots.map(p => ({ x: p.x, z: p.z, r: p.r, state: p.state, crop: p.crop, ready: p.ready })) }, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets, alarms: L.alarms, almMute: L.almMute, vip: L.vip }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush(!!quiet === false);
 }
 // where the player is, saved every 15 s and when the tab is hidden: after a disconnection or a crash he comes back there (inside the same room when possible)
@@ -6671,7 +6671,7 @@ function busAction() { // E key while on foot near a stop, or on a bus
   return true;
 }
 function busPrompt() {
-  if (player.onBus && player.onBus.taxi) return FL ? '✈️ Vol vers ' + FL.to.c : '🚕 Course vers ' + (TX && TX.dest ? TX.dest.n : '…');
+  if (player.onBus && player.onBus.taxi) return FL ? '✈️ Vol vers ' + FL.to.c : (TX && TX.vip ? '🎩 Chauffeur VIP → ' : '🚕 Course vers ') + (TX && TX.dest ? TX.dest.n : '…');
   if (player.onBus) {
     const b = player.onBus, nx = nextStopOf(b);
     return BUS_LINES[b.line].name + (b.atStop ? ' · Arrêt ' + b.atStop.name + ' · E : descendre' : ' · Prochain arrêt : ' + (nx ? nx.name : '…'));
@@ -7054,7 +7054,7 @@ function addCounterRing(room) {
 }
 const weekly = (key) => { const d = L[key + 'Day'] ?? GT.day; if (GT.day - d >= 7) { L[key + 'Day'] = GT.day; return true; } if (L[key + 'Day'] == null) L[key + 'Day'] = GT.day; return false; };
 function updateContracts(dt) {
-  packTick(); loanTick();
+  packTick(); loanTick(); vipTick();
   if (L.fac && L.fac.mode === 'rent' && GT.day - (L.fac.day ?? GT.day) >= ECO.MONTH_DAYS) { L.fac.day = GT.day; const co = myCompany(), r = co ? FAC_RENT(ECO.FACTORY_PRICE[co.factory]) : 0; if (payBill(r)) phoneNotify('🏭 Usine', 'Loyer mensuel : −' + r + ' $'); else { L.fac = null; phoneNotify('🏭 Usine', 'Location résiliée (loyer impayé)'); } }
   for (const [id, b] of Object.entries(L.biz || {})) if (b.mode === 'office' && GT.day - (b.day ?? GT.day) >= ECO.MONTH_DAYS) { b.day = GT.day; if (payBill(OFFICE_RENT)) phoneNotify('🏢 Bureau', 'Loyer mensuel : −' + OFFICE_RENT + ' $'); else { delete L.biz[id]; phoneNotify('🏢 Bureau', 'Location résiliée (loyer impayé)'); } }
   for (const t of [...(L.trucksX || [])]) if (t.mode === 'rent' && GT.day - (t.day ?? GT.day) >= ECO.MONTH_DAYS) { t.day = GT.day; if (payBill(TRUCK_RENT)) phoneNotify('🚚 Camion supplémentaire', 'Location : −' + TRUCK_RENT + ' $'); else { L.trucksX.splice(L.trucksX.indexOf(t), 1); phoneNotify('🚚 Camion supplémentaire', 'Location résiliée (impayé)'); trimDrivers(); } }
@@ -7826,12 +7826,13 @@ async function placeWallAds() { if (WALL_ADS.length || !ADS.tex.length) return 0
     for (const sp of wallSpots(p[0])) { const [wx, wz] = tr(sp.x, sp.z), [nx, nz] = [sp.nx * c + sp.nz * s2, -sp.nx * s2 + sp.nz * c], fx = wx + nx * 9, fz = wz + nz * 9; if (placed.some(q => fx > q.x0 && fx < q.x1 && fz > q.z0 && fz < q.z1)) continue; // open ground in front (a street or a square, not the next building)
       const m = new THREE.Mesh(new THREE.PlaneGeometry(sp.W * sc, sp.H * sc), new THREE.MeshBasicMaterial({ map: adTex(2, n + 1), polygonOffset: true, polygonOffsetFactor: -4 })); m.position.set(wx, p[2] + (sp.y - 0) * sc, wz); m.rotation.y = Math.atan2(nx, nz); scene.add(m); WALL_ADS.push(m); seen.add(key); n++; break; } }
   adsRefresh(true); console.log('WALLADS ' + WALL_ADS.length + ' in ' + Math.round(performance.now() - t0) + ' ms'); return WALL_ADS.length; }
+const coTruckModel = (co) => isLogiCo(co) ? 'Truck_019' : 'Truck_030'; // the delivery company drives the pack's container semi (≈10 m): its load is what the packing mini-game fills
 function companyTruck() {
   if (L.truck === undefined && myCompany()) L.truck = 'own'; /* companies created before the Pack: they keep the truck they had */ if (!L.truck) return null;
-  if (coTruck && coTruck.obj.parent) return coTruck;
+  if (coTruck && coTruck.obj.parent) { const TM = coTruckModel(myCompany()); if (coTruck.model && coTruck.model !== TM) { const o = coTruck.obj; coTruck.model = TM; loadVeh(TM).then(() => { if (!proto['V_' + TM] || coTruck.model !== TM) return; for (const c of [...o.children]) o.remove(c); o.userData.logo = false; o.add(makeObject('V_' + TM)); const co = myCompany(); if (co) { if (!co.logo) co.logo = defaultLogo(co); applyLogo(co); truckLogo(o); } }); } return coTruck; } // the company changed type (factory <-> delivery): same truck slot, the matching model
   const W = isLogiCo(myCompany()) ? dlvWh() : null, f = W ? W.park : factoryPos(), o = new THREE.Group(); o.position.set(f.x + (W ? 0 : 4), SW + 0.24, f.z + (W ? 0 : 2)); scene.add(o);
-  loadVeh('Truck_030').then(() => { if (proto.V_Truck_030) { const t = makeObject('V_Truck_030'); o.add(t); const co = myCompany(); if (co) { if (!co.logo) co.logo = defaultLogo(co); applyLogo(co); truckLogo(o); } } }); // box truck of the vehicle pack
-  coTruck = { obj: o, speed: 0, fuel: 100, hp: 100, name: 'Camion de l’entreprise', company: true }; parkedPlayerCars.push(coTruck); return coTruck;
+  const TM = coTruckModel(myCompany()); loadVeh(TM).then(() => { if (proto['V_' + TM]) { const t = makeObject('V_' + TM); o.add(t); const co = myCompany(); if (co) { if (!co.logo) co.logo = defaultLogo(co); applyLogo(co); truckLogo(o); } } }); // truck of the vehicle pack (delivery company: the container semi, factories: the box truck)
+  coTruck = { obj: o, speed: 0, fuel: 100, hp: 100, name: 'Camion de l’entreprise', company: true, model: TM }; parkedPlayerCars.push(coTruck); return coTruck;
 }
 function delivMarker(p) { if (!delivMk) { delivMk = makeMarker(0x16a34a, 30); } delivMk.visible = !!p; if (p) delivMk.position.set(p.x, SW, p.z); }
 function selfOrder() { const co = myCompany(); return co && (co.orders || []).find(o => o.state === 'acceptée' && o.mode === 'self'); }
@@ -7944,12 +7945,12 @@ function orderProg(co, o) { const md = o.mode ? ECO.MODES[o.mode] : null, tr = o
     + (!o.mode ? '<div class="uq"><button data-mode="' + o.id + '|self">🙋 Moi-même avec le camion</button><button data-mode="' + o.id + '|npc" ' + (ECO.hasDriver(co) && !wevOn('greve') ? '' : 'disabled') + '>👷 Mon chauffeur PNJ' + (ECO.hasDriver(co) ? '' : ' (aucun)') + '</button><button data-mode="' + o.id + '|ext" ' + (wevOn('greve') ? 'disabled' : '') + '>🏢 Transporteur extérieur (−' + Math.round(ECO.EXT_FEE * 100) + ' %)</button></div>' : '') + '</div>'; }
 // picture of the company truck (the real model of the vehicle pack, rendered once off-screen)
 let TRUCK_PIC = null;
-function truckPic() { if (TRUCK_PIC) return TRUCK_PIC; if (!proto.V_Truck_030) { loadVeh('Truck_030').catch(() => {}); return 'ui/ic/trade.png'; }
-  try { const W = 256, H = 160, rt = new THREE.WebGLRenderTarget(W, H), sc = new THREE.Scene(), o = makeObject('V_Truck_030'); sc.add(o, new THREE.AmbientLight(0xffffff, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(5, 8, 6); sc.add(dl);
+function truckPic() { const TM = coTruckModel(myCompany()); TRUCK_PIC = TRUCK_PIC || {}; if (TRUCK_PIC[TM]) return TRUCK_PIC[TM]; if (!proto['V_' + TM]) { loadVeh(TM).catch(() => {}); return 'ui/ic/trade.png'; }
+  try { const W = 256, H = 160, rt = new THREE.WebGLRenderTarget(W, H), sc = new THREE.Scene(), o = makeObject('V_' + TM); sc.add(o, new THREE.AmbientLight(0xffffff, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(5, 8, 6); sc.add(dl);
     const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()).length(), cam2 = new THREE.PerspectiveCamera(30, W / H, 0.1, 200); cam2.position.set(c.x + sz * 0.95, c.y + sz * 0.45, c.z + sz * 1.15); cam2.lookAt(c);
     const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc, cam2); const px = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); renderer.setRenderTarget(prev); rt.dispose();
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), id = g.createImageData(W, H); for (let y = 0; y < H; y++) id.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); g.putImageData(id, 0, 0); TRUCK_PIC = cv.toDataURL(); } catch (e) { return 'ui/ic/trade.png'; }
-  return TRUCK_PIC; }
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), id = g.createImageData(W, H); for (let y = 0; y < H; y++) id.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); g.putImageData(id, 0, 0); TRUCK_PIC[TM] = cv.toDataURL(); } catch (e) { return 'ui/ic/trade.png'; }
+  return TRUCK_PIC[TM]; }
 function trucksTab(co) { const n = truckCount(), drv = ECO.driversOf(co, n), ords = (co.orders || []).filter(o => o.state === 'acceptée'), npcO = ords.filter(o => o.mode === 'npc'), tr = companyTruck(), allDrv = (co.employees || []).filter(e => e.role === 'chauffeur');
   let h = '<p class="ux">Ta flotte : ' + n + ' camion' + (n > 1 ? 's' : '') + ' · ' + allDrv.length + ' chauffeur' + (allDrv.length > 1 ? 's' : '') + ' (1 chauffeur par camion, attribué automatiquement au plus rapide). Une livraison « Moi-même » se fait avec le camion principal : tu le conduis toi-même.</p>';
   if (!n) h += '<div class="ua"><b>🚚 Aucun camion</b><small>Achat ou location à la concession, ou inclus dans le Pack Entrepreneur.</small><button data-gpsdeal="1">📍 GPS vers la concession</button></div>';
@@ -9775,7 +9776,7 @@ function hospitalMenu() {
 // ================================================================ PHONE (Smart Phone Asset by PogoNR + Free Icon Pack)
 const PH = { open: false, app: null, stack: [], notifs: [], battery: 100, q: '', shade: false, unseen: 0, tick: null };
 const APPS = [
-  { id: 'carte', n: 'Carte', ic: 'Location_Pin', c: '#e53950' }, { id: 'biens', n: 'Mes biens', ic: 'Blue_House', c: '#2f6fe4' }, { id: 'taxi', n: 'Taxi', ic: 'Star', c: '#f2a900' }, { id: 'urgences', n: 'Urgences', ic: 'Heart', c: '#e53935' },
+  { id: 'carte', n: 'Carte', ic: 'Location_Pin', c: '#e53950' }, { id: 'biens', n: 'Mes biens', ic: 'Blue_House', c: '#2f6fe4' }, { id: 'taxi', n: 'Taxi', ic: 'Star', c: '#f2a900' }, { id: 'vip', n: 'Chauffeur VIP', ic: 'ic/crown', c: '#1f1f24' }, { id: 'urgences', n: 'Urgences', ic: 'Heart', c: '#e53935' },
   { id: 'reparateur', n: 'Réparateur', ic: 'Hammer', c: '#7a5230' }, { id: 'vehicules', n: 'Mes véhicules', ic: 'Lighting', c: '#ef7d00' }, { id: 'livraison', n: 'Livraison', ic: 'Pizza', c: '#e0602d' }, { id: 'banque', n: 'Banque', ic: 'Credit_Card', c: '#1f3a8a' },
   { id: 'meteo', n: 'Météo', ic: 'Cloud', c: '#3a9ad9' }, { id: 'missions', n: 'Missions', ic: 'ic/target', c: '#d81b60' }, { id: 'parking', n: 'Parking', ic: 'ic/ticket', c: '#1e88e5' },
   { id: 'reveil', n: 'Réveil', ic: 'ic/clock', c: '#6a3fb5' }, { id: 'logement', n: 'Logement', ic: 'ic/key', c: '#00897b' }, { id: 'publics', n: 'Services publics', ic: 'ic/shield', c: '#5e35b1' }, { id: 'fournisseurs', n: 'Fournisseurs', ic: 'Box', c: '#b26a00' }, { id: 'internet', n: 'Internet', ic: 'Planet', c: '#2e7d32' },
@@ -9853,8 +9854,7 @@ function taxiDests(c) { // main places of THIS city + home / office / factory wh
   const inC = (x, z) => cityAt(x, z) === c || (cityAt(x, z) && cityAt(x, z).name === c.name), r = [];
   if (L.home !== null && L.home !== undefined) { const h = doors[L.home], b = h.unit ? h.of : h; if (inC(b.x, b.z)) r.push(['🏠 Ma résidence principale', b.x + b.out[0] * 2, b.z + b.out[1] * 2]); }
   if (L.fin && L.fin.desk != null) { const d = doors.find(x => x.service === 'finance'); if (d && inC(d.x, d.z)) r.push(['💼 Mon bureau', d.x + d.out[0] * 2, d.z + d.out[1] * 2]); }
-  try { if (myFactory()) { const f = facSpots()[L.fac.i]; if (f && inC(f.pos.x, f.pos.z)) r.push(['🏭 Mon usine', f.pos.x, f.pos.z]); } } catch (e) {} // the player's own factory (it was the nearest factory of the city, often a NPC one)
-  for (const [id, b] of Object.entries(L.biz || {})) { const d = doors[+id]; if (!d || !b || (d.service || d.type) !== 'bureaux' || !inC(d.x, d.z)) continue; r.push(['🏢 Bureau de mon entreprise', d.x + d.out[0] * 2, d.z + d.out[1] * 2]); }
+  for (const q of ownPlaces()) if (inC(q.x, q.z) && !r.some(e => Math.hypot(e[1] - q.x, e[2] - q.z) < 3)) r.push([q.n, q.x, q.z]); // the player's own places of this city: factory, warehouses, offices, shops, homes (owned, rented or Pack)
   for (const [k, s] of Object.entries(SERVICES)) { const d = doors.filter(x => x.service === k && inC(x.x, x.z)).sort((a, b) => pdist(a.x, a.z) - pdist(b.x, b.z))[0]; if (d) r.push([s.label, d.x + d.out[0] * 2, d.z + d.out[1] * 2]); }
   r.push(['🏙️ Centre de ' + c.name, c.x + P / 2 - 26, c.z + P / 2 - 26]);
   { const AP = WORLD.airports.find(a => a.c === c.name); if (AP) { const [x, z] = apW(AP, 0, 150); r.push(['✈️ Aéroport (parking devant le terminal)', x, z]); } }
@@ -9871,8 +9871,14 @@ function callTaxi(c) {
 }
 function taxiEnd() { if (!TX) return; if (TX.stage === 'ride') { player.onBus = null; player.ch.o.visible = true; } scene.remove(TX.obj); TX = null; }
 function taxiElsewhere(c) { const out = [], inC = (x, z) => cityAt(x, z) === c || (cityAt(x, z) && cityAt(x, z).name === c.name), nm = (x, z) => (cityAt(x, z) || {}).name || 'hors des villes'; // the player's places a taxi of this city cannot reach
-  try { if (myFactory()) { const f = facSpots()[L.fac.i]; if (f && !inC(f.pos.x, f.pos.z)) out.push('Mon usine (' + nm(f.pos.x, f.pos.z) + ')'); } } catch (e) {}
-  for (const [id, b] of Object.entries(L.biz || {})) { const d = doors[+id]; if (d && b && (d.service || d.type) === 'bureaux' && !inC(d.x, d.z)) out.push('Bureau de mon entreprise (' + nm(d.x, d.z) + ')'); }
+  for (const q of ownPlaces()) if (!inC(q.x, q.z)) out.push(q.n.replace(/^\S+ /, '') + ' (' + nm(q.x, q.z) + ')');
+  return out; }
+function ownPlaces() { // the player's places as destinations (a point on the pavement in front of the door, or the factory yard spot), labelled for the taxi / VIP lists
+  const out = [], seen = new Set(), add = (n, x, z) => { const k = Math.round(x) + ',' + Math.round(z); if (!isFinite(x) || !isFinite(z) || seen.has(k)) return; seen.add(k); out.push({ n, x, z }); }, front = (d) => [d.x + (d.out ? d.out[0] * 2 : 0), d.z + (d.out ? d.out[1] * 2 : 0)];
+  try { if (myFactory()) { const f = facSpots()[L.fac.i]; add('🏭 Mon usine', f.pos.x, f.pos.z); } } catch (e) {}
+  try { initWarehouses(); for (const [id, st] of Object.entries(L.wh || {})) { if (!st || !st.mode) continue; const w = WH.list.find(w => String(w.d.id) === String(id)); if (w) add('📦 Mon entrepôt' + (w.size === 'grand' ? ' (grand)' : ''), ...front(w.d)); } } catch (e) {}
+  for (const [id, b] of Object.entries(L.biz || {})) { const d = doors[+id]; if (!d || !b) continue; const k = d.service || d.type; add(k === 'bureaux' ? '🏢 Bureau de mon entreprise' : '🏪 Mon commerce · ' + ((SERVICES[k] && SERVICES[k].label) || k).replace(/^\S+ /, ''), ...front(d)); }
+  for (const p of L.props || []) { const d = doors[p.uid]; if (d) add('🏠 Mon logement' + (d.label ? ' ' + d.label : ''), ...front(d)); }
   return out; }
 function taxiBoard() { // in the taxi: choose one of the fixed destinations
   const c = TX.c, far = taxiElsewhere(c); openMenu('🚕 Taxi · ' + c.name, taxiDests(c).map(([n, x, z]) => { const route = taxiRoute(c, TX.obj.position, new THREE.Vector3(x, 0, z)), price = 2 + Math.round(routeLen(route) / 50);
@@ -9880,16 +9886,65 @@ function taxiBoard() { // in the taxi: choose one of the fixed destinations
 }
 function updateTaxi(dt) {
   if (!TX) return; const o = TX.obj;
-  if (TX.stage === 'come' || TX.stage === 'ride') {
+  if (TX.stage === 'come' || TX.stage === 'ride' || TX.stage === 'leave') {
     let step = TX_SPEED * dt;
     while (step > 0 && TX.i < TX.path.length) { const tg = TX.path[TX.i], d = o.position.distanceTo(tg); if (d <= step) { o.position.copy(tg); step -= d; TX.i++; } else { const v = tg.clone().sub(o.position).normalize(); o.position.addScaledVector(v, step); o.rotation.y = Math.atan2(v.x, v.z) + Math.PI; step = 0; } } // vehicle models face −Z, like the traffic
     if (TX.i >= TX.path.length) {
-      if (TX.stage === 'come') { TX.stage = 'wait'; banner('🚕 Ton taxi est arrivé : E pour monter', 2200); phoneNotify('🚕 Taxi', 'Ton taxi t’attend'); }
+      if (TX.stage === 'leave') { scene.remove(o); TX = null; return; }
+      if (TX.stage === 'come') { TX.stage = 'wait'; if (TX.vip) { banner('🎩 Ton chauffeur est là : E pour monter', 2200); phoneNotify('🎩 Chauffeur VIP', 'Ton chauffeur t’attend'); } else { banner('🚕 Ton taxi est arrivé : E pour monter', 2200); phoneNotify('🚕 Taxi', 'Ton taxi t’attend'); } }
+      else if (TX.vip) { if (TX.jump) vipJump(); else vipDrop(); }
       else { const v = new THREE.Vector3(TX.dest.x, SW, TX.dest.z); collide(v, 0.6); player.onBus = null; player.ch.o.visible = true; player.pos.set(v.x, groundY(v.x, v.z), v.z); banner('Arrivé : ' + TX.dest.n, 1600); phoneNotify('🚕 Taxi', 'Arrivé : ' + TX.dest.n); scene.remove(o); TX = null; }
     }
   }
 }
-function taxiPrompt() { return TX && TX.stage === 'wait' && !player.inCar && !inside && TX.obj.position.distanceTo(player.pos) < 6 ? 'E : monter dans le taxi' : null; }
+function taxiPrompt() { return TX && TX.stage === 'wait' && !player.inCar && !inside && TX.obj.position.distanceTo(player.pos) < (TX.vip ? 7 : 6) ? (TX.vip ? 'E : monter dans ta voiture VIP' : 'E : monter dans le taxi') : null; }
+// ---- Chauffeur VIP (Dec 2026): a private driver rented by the month, with a car chosen in the VIP fleet (limousines and saloons of the vehicle pack).
+// Called only from a road or its edge (pavement, verge): the car comes along that road and stops beside the player. It drops him at any known place of the map:
+// in the same city it drives there through the streets, farther away the trip is made in one go (like the flights), then the car drives off.
+const VIP_CARS = [['Car_012', 'Limousine noire', 4500], ['Car_057', 'Limousine blanche', 4000], ['Car_051', 'Coupé sport', 3000], ['Car_103', 'Berline noire', 2500], ['Car_073', 'Berline classique', 2500]];
+const vipOn = () => !!(L.vip && L.vip.on), vipCar = () => VIP_CARS.find(c => L.vip && c[0] === L.vip.car) || VIP_CARS[0];
+function vipRoadSpot(x, z) { // nearest road centre-line point and its direction when the player stands on a road or its edge, else null
+  const c = cityAt(x, z);
+  if (c && !atAirport(x, z)) { const L0x = c.x - c.h, L0z = c.z - c.h, gx = L0x + Math.max(0, Math.min(c.n, Math.round((x - L0x) / P))) * P, gz = L0z + Math.max(0, Math.min(c.n, Math.round((z - L0z) / P))) * P, dx = Math.abs(x - gx), dz = Math.abs(z - gz);
+    if (Math.min(dx, dz) <= 8.5) return dx <= dz ? { x: gx, z: Math.max(L0z, Math.min(L0z + c.n * P, z)), d: [0, 1], lane: LANE } : { x: Math.max(L0x, Math.min(L0x + c.n * P, x)), z: gz, d: [1, 0], lane: LANE }; } // street (4 m each side of the centre line) + its pavement
+  let best = null; for (const r of WORLD_ROADS) { if (r.rail || !r.w) continue; const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts;
+    for (let k = 0; k + 1 < P2.length; k++) { const [ax, az] = P2[k], [bx, bz] = P2[k + 1], vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2)), px = ax + vx * t, pz = az + vz * t, d = Math.hypot(x - px, z - pz);
+      if (d <= r.w / 2 + 3.5 && (!best || d < best.dist)) { const l = Math.sqrt(L2); best = { x: px, z: pz, d: [vx / l, vz / l], dist: d, lane: r.hw ? HW.lanes[1] : LANE }; } } } // country road, track, motorway (outer lane): the road itself or 3.5 m beside it
+  return best; }
+function vipStopAt(s, px, pz) { const rx = -s.d[1], rz = s.d[0], sg = (px - s.x) * rx + (pz - s.z) * rz >= 0 ? 1 : -1, ux = s.d[0] * sg, uz = s.d[1] * sg; // travel so that the player's side of the road is on the right
+  return { stop: new THREE.Vector3(s.x - uz * s.lane, RT + 0.24, s.z + ux * s.lane), u: new THREE.Vector3(ux, 0, uz) }; }
+function vipSubscribe(id) { const v = VIP_CARS.find(c => c[0] === id); if (!v) return false; if (!payBill(v[2], 'Chauffeur VIP')) { banner('Pas assez d’argent pour le premier mois (' + v[2].toLocaleString('fr-FR') + ' $)', 1800); return false; }
+  L.vip = { on: true, car: id, price: v[2], due: GT.day + ECO.MONTH_DAYS, since: GT.day }; phoneNotify('🎩 Chauffeur VIP', v[1] + ' · ' + v[2].toLocaleString('fr-FR') + ' $ / mois · premier mois payé'); saveGame(true); return true; }
+function vipTick() { const V = L.vip; if (!V || !V.on || GT.day < V.due) return; V.due += ECO.MONTH_DAYS; const v = vipCar(); V.price = v[2];
+  if (payBill(V.price, 'Chauffeur VIP')) phoneNotify('🎩 Chauffeur VIP', 'Mensualité : −' + V.price.toLocaleString('fr-FR') + ' $ (' + v[1] + ')'); else { V.on = false; phoneNotify('🎩 Chauffeur VIP', 'Mensualité impayée : ton chauffeur est parti, abonnement arrêté'); } }
+async function vipCall() {
+  if (!vipOn()) { banner('Abonne-toi au service VIP dans l’app du téléphone', 1800); return; } if (TX) { banner(TX.vip ? 'Ton chauffeur est déjà là' : 'Un taxi est déjà en route', 1600); return; }
+  if (inside || player.inCar || player.onBus) { banner(inside ? 'Sors du bâtiment d’abord' : 'Descends du véhicule d’abord', 1400); return; }
+  const s = vipRoadSpot(player.pos.x, player.pos.z); if (!s) { banner('🎩 Va sur une route ou au bord de la route pour appeler ton chauffeur', 2200); return; }
+  const v = vipCar(); togglePhone(false); await loadVeh(v[0]).catch(() => {}); if (!proto['V_' + v[0]] || TX) return;
+  const { stop, u } = vipStopAt(s, player.pos.x, player.pos.z), from = stop.clone().addScaledVector(u, -48), obj = makeObject('V_' + v[0]); scene.add(obj); obj.position.copy(from); obj.rotation.y = Math.atan2(u.x, u.z) + Math.PI;
+  TX = { c: cityAt(stop.x, stop.z), obj, path: [from, stop], i: 1, stage: 'come', vip: true, wait: player.pos.clone() }; L.gps = null; banner('🎩 Ton chauffeur arrive (' + v[1] + ')', 1800); phoneNotify('🎩 Chauffeur VIP', 'Ton chauffeur arrive sur cette route'); }
+function vipDests() { // every known place of the map: the player's own places, the destinations of the 5 cities, the places outside the towns
+  const out = [], add = (g, n, x, z) => { if (!isFinite(x) || !isFinite(z) || out.some(q => q.n === n && Math.hypot(q.x - x, q.z - z) < 6)) return; out.push({ g, n, x, z }); }, cn = (x, z) => (cityAt(x, z) || {}).name || 'hors des villes';
+  if (L.home !== null && L.home !== undefined) { const h = doors[L.home], b = h && (h.unit ? h.of : h); if (b) add('Mes lieux', '🏠 Ma résidence principale · ' + cn(b.x, b.z), b.x + b.out[0] * 2, b.z + b.out[1] * 2); }
+  for (const q of ownPlaces()) add('Mes lieux', q.n + ' · ' + cn(q.x, q.z), q.x, q.z);
+  for (const c of cityGrids()) for (const [n, x, z] of taxiDests(c)) if (!/^(🏭 Mon |📦 Mon |🏢 Bureau de mon |🏪 Mon |🏠 Mon |🏠 Ma )/.test(n)) add(c.name, n, x, z);
+  const W = WORLD, end = (pts) => pts[pts.length - 1];
+  for (const v of W.villages || []) add('Hors des villes', '🏘️ ' + v.n, ...end(v.road)); if (W.farm) add('Hors des villes', '🌾 ' + (W.farm.n || 'Valley Farm'), ...end(W.farm.road));
+  for (const q of W.quarries || []) add('Hors des villes', '⛏️ ' + q.n, ...end(q.road)); for (const f of W.forests || []) add('Hors des villes', '🌲 ' + f.n, f.depot[0], f.depot[1] + 30);
+  return out; }
+function vipBoard() { const D = vipDests(), rows = []; let g = null;
+  for (const d of D) { if (d.g !== g) { g = d.g; rows.push({ sep: g }); } rows.push({ t: d.n, fn: () => vipGo(d), keep: false }); }
+  openMenu('🎩 Chauffeur VIP · ' + vipCar()[1], rows, 'Compris dans ton abonnement : il te dépose où tu veux.'); }
+function vipGo(d) { if (!TX || !TX.vip) return; closeMenu(); const o = TX.obj, c0 = cityAt(o.position.x, o.position.z), c1 = cityAt(d.x, d.z); player.onBus = { obj: o, taxi: true }; player.ch.o.visible = false; TX.dest = { x: d.x, z: d.z, n: d.n.replace(/ · [^·]*$/, '') }; L.gps = null;
+  if (c0 && c1 && c0.name === c1.name && !atAirport(o.position.x, o.position.z)) { TX.path = taxiRoute(c0, o.position, new THREE.Vector3(d.x, 0, d.z)); TX.i = 1; TX.stage = 'ride'; banner('🎩 Direction : ' + TX.dest.n, 1600); return; } // same city: through the streets
+  const f = new THREE.Vector3(-Math.sin(o.rotation.y), 0, -Math.cos(o.rotation.y)); TX.path = [o.position.clone().addScaledVector(f, 35)]; TX.i = 0; TX.stage = 'ride'; TX.jump = true; banner('🎩 Direction : ' + TX.dest.n, 1600); } // farther: a few seconds on this road, then the trip in one go
+function vipJump() { const o = TX.obj, d = TX.dest, f = $('fade'), dist = Math.hypot(d.x - o.position.x, d.z - o.position.z); TX.stage = 'jump'; f.style.display = 'flex'; f.textContent = '🎩 Trajet vers ' + d.n + '…';
+  setTimeout(() => { if (!TX || !TX.vip) { f.style.display = 'none'; return; } const s = vipRoadSpot(d.x, d.z); let stop, u; if (s) ({ stop, u } = vipStopAt(s, d.x, d.z)); else { stop = new THREE.Vector3(d.x, RT + 0.24, d.z); u = new THREE.Vector3(0, 0, 1); }
+    o.position.copy(stop); o.rotation.y = Math.atan2(u.x, u.z) + Math.PI; GT.min += Math.min(90, Math.round(dist / 250) + 4); f.style.display = 'none'; vipDrop(); }, 1500); }
+function vipDrop() { const o = TX.obj, d = TX.dest, v = new THREE.Vector3(d.x, SW, d.z); collide(v, 0.6); player.onBus = null; player.ch.o.visible = true; player.pos.set(v.x, groundY(v.x, v.z), v.z); banner('Arrivé : ' + d.n, 1600); phoneNotify('🎩 Chauffeur VIP', 'Arrivé : ' + d.n);
+  const f = new THREE.Vector3(-Math.sin(o.rotation.y), 0, -Math.cos(o.rotation.y)); TX.jump = false; TX.stage = 'leave'; TX.path = [o.position.clone().addScaledVector(f, 70)]; TX.i = 0; } // the car drives off along the road
+
 function destinations() {
   const r = [];
   if (L.home !== null) { const h = doors[L.home]; r.push(['🏠 Mon logement', h.x + h.out[0] * 2, h.z + h.out[1] * 2]); }
@@ -9980,9 +10035,22 @@ const APP = {
     const c = cityAt(player.pos.x, player.pos.z);
     if (!c) { qEmpty(s, 'warn', 'Pas de taxi ici', 'Les taxis roulent uniquement dans les villes : chaque ville a son propre service.'); return; }
     qHero(s, { ic: 'star', k: 'Taxis de ' + c.name, v: 'dès 2 $', sub: '+ 1 $ par 50 m de route' });
+    if (TX && TX.vip) { const k = qCard(s, 'Ma course', 'clock'); qText(k, 'Ton chauffeur VIP s’occupe de toi (app Chauffeur VIP).'); return; }
     if (TX) { const k = qCard(s, 'Ma course', 'clock'); qText(k, TX.stage === 'come' ? 'Ton taxi arrive…' : TX.stage === 'wait' ? 'Ton taxi t’attend : approche-toi et appuie sur E.' : 'Course en cours.'); if (TX.stage !== 'ride') qAct(k, { ic: 'close', t: 'Annuler le taxi', warn: true, fn: () => taxiEnd() }); return; }
     qAct(s, { ic: 'chat', t: 'Appeler un taxi ici', sub: 'Il vient te chercher sur la route', pri: true, fn: () => { if (inside || player.inCar) { banner(inside ? 'Sors du bâtiment d’abord' : 'Descends de voiture d’abord', 1400); return; } callTaxi(c); togglePhone(false); } });
     const k = qCard(s, 'Destinations', 'pin', 'au choix dans le taxi'); qChips(k, taxiDests(c).map(([n]) => n)); { const far = taxiElsewhere(c); if (far.length) qText(k, 'Dans une autre ville (taxi de là-bas) : ' + far.join(' · '), 'dim'); }
+  },
+  vip(s) { // chauffeur rented by the month, car chosen in the VIP fleet, called from a road or its edge, drops the player at any known place
+    const V = L.vip, on = vipOn(), cur = vipCar(); for (const c of VIP_CARS) if (!proto['V_' + c[0]]) loadVeh(c[0]).then(() => { if (PH.app === 'vip') phoneRender(); }).catch(() => {});
+    qHero(s, { ic: 'crown', k: 'Chauffeur VIP', v: on ? cur[1] : 'Abonnement au mois', sub: on ? cur[2].toLocaleString('fr-FR') + ' $ / mois · prochain prélèvement jour ' + V.due : 'Un chauffeur et sa voiture, partout sur la carte' });
+    if (on) { const k = qCard(s, 'Ma course', 'clock');
+      if (TX && TX.vip) { qText(k, TX.stage === 'come' ? 'Ton chauffeur arrive…' : TX.stage === 'wait' ? 'Ton chauffeur t’attend : approche-toi et appuie sur E.' : TX.stage === 'leave' ? 'Ton chauffeur repart.' : 'Course en cours.'); if (TX.stage === 'come' || TX.stage === 'wait') qAct(k, { ic: 'close', t: 'Renvoyer le chauffeur', warn: true, fn: () => taxiEnd() }); }
+      else { const sp = !inside && !player.inCar && vipRoadSpot(player.pos.x, player.pos.z); qAct(k, { ic: 'chat', t: 'Appeler mon chauffeur', sub: sp ? 'Il arrive sur cette route et s’arrête à côté de toi' : 'Va sur une route ou au bord de la route', pri: true, dis: !sp || !!TX, fn: () => { vipCall(); } }); }
+      qText(k, vipDests().length + ' lieux connus : tes biens, les 5 villes, les villages, la ferme, les carrières et les forêts.', 'dim'); }
+    const k2 = qCard(s, on ? 'Changer de voiture' : 'Choisis ta voiture', 'key', on ? 'nouveau prix au prochain mois' : 'le 1er mois est payé à l’abonnement'); const G = pel('div', 'vipc');
+    for (const c of VIP_CARS) { const b = pel('button', on && c[0] === V.car ? 'on' : ''), im = pel('img'); const th = proto['V_' + c[0]] ? carThumb('V_' + c[0]) : ''; if (th) im.src = th; b.append(im, pel('b', '', c[1]), pel('small', '', c[2].toLocaleString('fr-FR') + ' $ / mois' + (on && c[0] === V.car ? ' · ta voiture' : '')));
+      b.onclick = () => { if (on) { if (c[0] !== V.car) { V.car = c[0]; phoneNotify('🎩 Chauffeur VIP', 'Voiture choisie : ' + c[1] + ' (' + c[2].toLocaleString('fr-FR') + ' $ / mois au prochain prélèvement)'); } } else vipSubscribe(c[0]); phoneRender(); }; G.append(b); }
+    k2.append(G); if (on) qAct(s, { ic: 'close', t: 'Arrêter l’abonnement', sub: 'Le mois payé n’est pas remboursé', warn: true, fn: () => { if (TX && TX.vip && TX.stage !== 'ride' && TX.stage !== 'jump') taxiEnd(); L.vip.on = false; phoneNotify('🎩 Chauffeur VIP', 'Abonnement arrêté'); } });
   },
   urgences(s) { const hp = L.needs.sante ?? 100;
     const k = qCard(s, 'Ma santé', 'plus'); qBar(k, L.sick ? 'Santé · malade' : 'Santé', hp);
@@ -10996,7 +11064,7 @@ function start() {
             else if (p.w === 'icx') { const ic = ICS[p.i % ICS.length]; tx = ic.x + (p.du || 0) * ic.ux + (p.dv || 0) * ic.vx; tz = ic.z + (p.du || 0) * ic.uz + (p.dv || 0) * ic.vz; info.n = ICS.length; }
             else if (p.w === 'ic') { const JJ = WORLD_ROADS.filter(r => r.hw).flatMap(r => r.junctions || []); const j = JJ[p.i % JJ.length]; tx = j.x; tz = j.z; info.n = JJ.length; }
             else if (p.w === 'put') { const re = new RegExp(p.re), L = PUTLOG.filter(q => re.test(q[0])); const q = L[p.i % L.length]; tx = q[1]; tz = q[3]; info.n = q[0]; info.count = L.length; info.rot = q[4]; info.y = q[2]; }
-            else if (p.w === 'cat') { CAT.clear(); const re = new RegExp(p.re), names = Object.keys(proto).filter(n => re.test(n)).sort(); const cols = p.cols || 8, sp = p.sp || 40; names.forEach((n, k) => { try { const o = makeObject(n); const cx = p.x + (k % cols) * sp, cz = p.z + Math.floor(k / cols) * sp; o.position.set(cx, 0, cz); CAT.add(o); const t = textPlaque(n, '#222', sp * 0.7); scene.remove(t); t.rotation.x = -Math.PI / 2; t.position.set(cx, 0.5, cz + sp * 0.42); CAT.add(t); } catch (e) {} }); info.names = names; tx = p.x + (Math.min(cols, names.length) - 1) * sp / 2; tz = p.z + (Math.ceil(names.length / cols) - 1) * sp / 2; }
+            else if (p.w === 'cat') { if (p.veh) await Promise.all(p.veh.map(n => loadVeh(n).catch(() => {}))); CAT.clear(); const re = new RegExp(p.re), names = Object.keys(proto).filter(n => re.test(n)).sort(); const cols = p.cols || 8, sp = p.sp || 40; names.forEach((n, k) => { try { const o = makeObject(n); const cx = p.x + (k % cols) * sp, cz = p.z + Math.floor(k / cols) * sp; o.position.set(cx, 0, cz); CAT.add(o); const t = textPlaque(n, '#222', sp * 0.7); scene.remove(t); t.rotation.x = -Math.PI / 2; t.position.set(cx, 0.5, cz + sp * 0.42); CAT.add(t); } catch (e) {} }); info.names = names; tx = p.x + (Math.min(cols, names.length) - 1) * sp / 2; tz = p.z + (Math.ceil(names.length / cols) - 1) * sp / 2; }
             tx += p.ox || 0; tz += p.oz || 0;
             player.pos.set(tx, SW, tz); for (let k = 0; k < 6; k++) step();
             setFreeCam(true); const yaw = (p.yaw || 0) * Math.PI / 180, d = p.d ?? 60, h = p.h ?? 60, gy = p.w === 'cat' ? 0 : worldH(tx, tz);
@@ -11180,6 +11248,37 @@ function start() {
         console.log('SLOPE ' + JSON.stringify({ ...c, max: +mx.toFixed(2), mxp, ms: Math.round(performance.now() - t0), play: W.play, beachZ: W.beachZ }));
         console.log('SLOPECELLS ' + JSON.stringify([...cells.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25))); window.DONE = 1;
       } else if (auto === 'hgrid') { const cx = +Q.get('x'), cz = +Q.get('z'), st = +(Q.get('st') || 6), out = []; for (let j = -3; j <= 3; j++) { const row = []; for (let i = -3; i <= 3; i++) { const x = cx + i * st, z = cz + j * st; row.push(worldH(x, z).toFixed(1) + '/' + flatF(x, z).toFixed(2) + '/' + capH(x, z).toFixed(0) + '/' + reliefH(x, z).toFixed(0)); } out.push(row.join(' ')); } for (const r of out) console.log('HGRID ' + r); window.DONE = 1;
+      } else if (auto === 'placecity') { initWarehouses(); const nm = (x, z) => (cityAt(x, z) || {}).name || '-'; const fs = facSpots().map((f, i) => i + ':' + Math.round(f.pos.x) + ',' + Math.round(f.pos.z) + '=' + nm(f.pos.x, f.pos.z)); console.log('PC fac ' + fs.join(' | '));
+        console.log('PC wh ' + WH.list.map(w => w.d.id + ':' + w.size + ':' + Math.round(w.d.x) + ',' + Math.round(w.d.z) + '=' + nm(w.d.x, w.d.z)).join(' | '));
+        console.log('PC off ' + doors.filter(d => d.service === 'bureaux' && !d.unit).slice(0, 30).map(d => d.id + ':' + Math.round(d.x) + ',' + Math.round(d.z) + '=' + nm(d.x, d.z)).join(' | '));
+        console.log('PC cities ' + cityGrids().map(c => c.name + ':' + Math.round(c.x) + ',' + Math.round(c.z) + ' h' + Math.round(c.h)).join(' | ')); window.DONE = 1;
+      } else if (auto === 'taxidest') { game.on = true; window.PENDING = (async () => { const o = {}; const E = ecoState(); delete E.companies[playerId()]; L.fac = null; L.facMig = true; L.wh = {}; L.biz = {}; const k = Q.get('k') || 'livraison'; ECO.createCompany(E.companies, playerId(), 'Test Taxi', k); const A = packAlloc(k);
+          L.pack = { k, rent: 1, months: 3, start: GT.day, due: GT.day + 30, paid: 1, missed: 0, arrears: 0, pen: 0, fac: A.fac, wh: A.wh, whSize: A.whSize, office: A.office, state: 'actif' }; packGrant(L.pack);
+          for (const c of cityGrids()) { const D = taxiDests(c).map(d => d[0]).filter(n => /^(🏭|📦|🏢|🏪|🏠)/.test(n)), F = taxiElsewhere(c); if (D.length || F.length) o[c.name] = { mine: D, ailleurs: F }; }
+          const c0 = cityGrids()[0]; o.allNames = taxiDests(c0).map(d => d[0]).slice(0, 12); console.log('TAXIDEST ' + JSON.stringify(o)); })();
+      } else if (auto === 'phmap') { game.on = true; window.PENDING = (async () => { togglePhone(true); phoneGo('carte'); await new Promise(r => setTimeout(r, 500)); const t0 = performance.now(); for (let i = 0; i < 20; i++) drawPhoneMap(); const t1 = performance.now(); for (let i = 0; i < 20; i++) drawPhoneGps(); const t2 = performance.now(); for (let i = 0; i < 20; i++) destinations(); const t3 = performance.now(); for (let i = 0; i < 20; i++) myPlaces(); const t4 = performance.now();
+          const b = $('phBody'), cv = b.querySelector('canvas'); console.log('PHMAP ' + JSON.stringify({ map: +((t1 - t0) / 20).toFixed(2), gps: +((t2 - t1) / 20).toFixed(2), dest: +((t3 - t2) / 20).toFixed(2), places: +((t4 - t3) / 20).toFixed(2), ta: cv && getComputedStyle(cv).touchAction, bodyTa: getComputedStyle(b).touchAction, sh: b.scrollHeight, ch: b.clientHeight, cvH: cv && cv.getBoundingClientRect().height })); window.PHM = 1; })();
+      } else if (auto === 'vip') { game.on = true; window.PENDING = (async () => { const o = {}, wait = (ms) => new Promise(r => setTimeout(r, ms)), R = (v) => Math.round(v), stepUntil = (f, max) => { let n = 0; while (!f() && n < max) { step(); n++; } return n; };
+          try { M.money = 100; L.bank = 20000; o.before = vipOn(); togglePhone(true); phoneGo('vip'); await wait(1500); phoneRender(); await wait(300);
+            o.cards = [...document.querySelectorAll('#phBody .vipc button')].map(b => b.textContent); o.thumbs = [...document.querySelectorAll('#phBody .vipc img')].filter(i => i.src && i.src.length > 100).length;
+            document.querySelectorAll('#phBody .vipc button')[0].click(); await wait(200); o.sub = { on: vipOn(), car: L.vip && L.vip.car, price: L.vip && L.vip.price, bank: L.bank, due: L.vip && L.vip.due };
+            o.appRows = [...document.querySelectorAll('#phBody .qact')].map(b => b.textContent.slice(0, 40)); if (Q.get('view') === 'app') { phoneRender(); return; } if (Q.get('view') === 'car') togglePhone(false);
+            const c = cityGrids()[0], gx = c.x - c.h + P * 2; player.pos.set(gx + 20, SW, c.z - c.h + P * 2.5); o.offRoad = !!vipRoadSpot(player.pos.x, player.pos.z); await vipCall(); o.callOffRoad = !!TX;
+            player.pos.set(gx + 6, SW, c.z - c.h + P * 2.5); const sp = vipRoadSpot(player.pos.x, player.pos.z); o.spot = sp && [R(sp.x), R(sp.z)];
+            await vipCall(); o.called = !!(TX && TX.vip); stepUntil(() => !TX || TX.stage !== 'come', 3000); o.come = TX && TX.stage; o.carToPlayer = TX && +TX.obj.position.distanceTo(player.pos).toFixed(1); o.prompt = taxiPrompt(); if (Q.get('view') === 'car') { setFreeCam(true); const t = TX.obj.position; camera.position.set(t.x + 9, 5, t.z + 12); controls.target.set(t.x, 1, t.z); controls.update(); return; }
+            const D = vipDests(); o.ndest = D.length; o.groups = [...new Set(D.map(d => d.g))]; o.sample = D.filter((d, i) => i % 9 === 0).map(d => d.g + ' / ' + d.n).slice(0, 12);
+            const d1 = D.filter(d => d.g === 'Ville Principale')[3]; vipGo(d1); o.rideStage = TX && TX.stage; o.onBus = !!player.onBus; stepUntil(() => !TX || TX.stage !== 'ride', 40000);
+            o.ride1 = { n: d1.n, stage: TX && TX.stage, playerToDest: +Math.hypot(player.pos.x - d1.x, player.pos.z - d1.z).toFixed(1), visible: player.ch.o.visible }; stepUntil(() => !TX, 3000); o.left1 = !TX;
+            const r = WORLD_ROADS.find(r => r.icName && !r.hw && !r.track && !r.ic), m = r.pts[Math.floor(r.pts.length / 2)]; player.pos.set(m[0] + 3, 0, m[1]); player.pos.y = groundY(player.pos.x, player.pos.z); o.country = r.icName; const sp2 = vipRoadSpot(player.pos.x, player.pos.z); o.spot2 = sp2 && [R(sp2.x), R(sp2.z)];
+            await vipCall(); stepUntil(() => !TX || TX.stage !== 'come', 3000); o.come2 = TX && TX.stage; const dN = D.find(d => d.g === 'Ville Nord'); const t0 = GT.min; vipGo(dN); stepUntil(() => !TX || TX.stage !== 'ride', 3000); o.jumpStage = TX && TX.stage; o.fade = $('fade').style.display;
+            await wait(1800); o.ride2 = { n: dN.n, city: (cityAt(player.pos.x, player.pos.z) || {}).name, playerToDest: +Math.hypot(player.pos.x - dN.x, player.pos.z - dN.z).toFixed(1), stage: TX && TX.stage, minutes: R(GT.min - t0), fade: $('fade').style.display }; stepUntil(() => !TX, 3000); o.left2 = !TX;
+            const b0 = L.bank; GT.day = L.vip.due; vipTick(); o.month = { paid: b0 - L.bank, nextDue: L.vip.due, on: vipOn() }; L.vip.car = 'Car_103'; GT.day = L.vip.due; const b1 = L.bank; vipTick(); o.month2 = { paid: b1 - L.bank, price: L.vip.price };
+            saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); o.saved = sv.x2.vip; L.bank = -999999; M.money = 0; GT.day = L.vip.due; vipTick(); o.unpaid = vipOn();
+          } catch (e) { o.err = String(e && e.stack || e).slice(0, 300); } for (let i = 0, js = JSON.stringify(o); i < js.length; i += 260) console.log('VIP ' + String(i / 260).padStart(2, '0') + ' ' + js.slice(i, i + 260)); })();
+      } else if (auto === 'truckshot') { game.on = true; window.PENDING = (async () => { const E = ecoState(); delete E.companies[playerId()]; L.fac = null; L.facMig = true; const k = Q.get('k') || 'livraison'; ECO.createCompany(E.companies, playerId(), 'Colis Express', k); const A = packAlloc(k);
+          L.pack = { k, rent: 1, months: 3, start: GT.day, due: GT.day + 30, paid: 1, missed: 0, arrears: 0, pen: 0, fac: A.fac, wh: A.wh, whSize: A.whSize, office: A.office, state: 'actif' }; packGrant(L.pack); const tr = companyTruck(); await loadVeh(coTruckModel(myCompany())); await new Promise(r => setTimeout(r, 1500));
+          const p = tr.obj.position, b = new THREE.Box3().setFromObject(tr.obj), sz = b.getSize(new THREE.Vector3()); console.log('TRUCK ' + JSON.stringify({ model: tr.model, size: sz.toArray().map(v => +v.toFixed(2)), at: [Math.round(p.x), Math.round(p.z)], logo: !!tr.obj.userData.logo, pic: truckPic().length }));
+          player.pos.set(p.x + 6, SW, p.z + 4); setFreeCam(true); camera.position.set(p.x + 12, 6, p.z + 13); controls.target.set(p.x, 1.5, p.z); controls.update(); })();
       } else if (auto === 'roadassets') { const C = {}; for (const q of PUTLOG) { const n = q[0]; if (/^(Road|MR_|HW_|F_|RoadMid|RoadBarier|Bridge|Kerb|StreetTile|ParkRoad|ParkingRoad|Crossroad|KF_Hill|KF_Cliff|.*[Cc]liff)/.test(n)) C[n] = (C[n] || 0) + 1; }
         const js = JSON.stringify(Object.entries(C).sort((a, b) => b[1] - a[1])); for (let i = 0; i < js.length; i += 250) console.log('RA ' + String(i / 250).padStart(2, '0') + ' ' + js.slice(i, i + 250)); console.log('RAJ skew=' + JSKEW.n + ' ' + JSON.stringify(window.RJ)); window.DONE = 1;
       } else if (auto === 'phonealm') { // phone: notifications in a pull-down shade, alarm clock and reminders (ring, snooze, stop, wake-up), taxi to the player's factory and company office

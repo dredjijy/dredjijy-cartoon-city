@@ -168,6 +168,7 @@
   .qbar{margin:5px 0}.qbt{display:flex;justify-content:space-between;font-size:10.5px;color:#5b6b8c}.qbt b{color:#1d2740}
   .qbar i{display:block;height:7px;border-radius:4px;background:#e3e9f4;margin-top:2px;overflow:hidden}.qbar u{display:block;height:100%;border-radius:4px;text-decoration:none}
   .qbar u.t-ok{background:#2ecc71}.qbar u.t-mid{background:#f5b041}.qbar u.t-bad{background:#e53935}
+  .vipc{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}.vipc button{display:flex;flex-direction:column;align-items:center;gap:1px;background:#fff;border:1px solid #e1e8f5;border-radius:10px;padding:4px 4px 6px;cursor:pointer;color:#1d2740}.vipc button.on{border:2px solid #c9a227;background:#fffbea}.vipc img{width:100%;height:52px;object-fit:contain}.vipc b{font-size:11px}.vipc small{font-size:9.5px;color:#5b6475}
   .qchips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.qchips span{background:#fff;border:1px solid #e1e8f5;border-radius:10px;padding:3px 7px;font-size:10px;font-weight:700;cursor:pointer}
   .qnot{display:flex;flex-direction:column;padding:4px 0;border-bottom:1px dashed #e3e9f4;font-size:10.5px}.qnot:last-child{border-bottom:0}.qnot small{color:#8a97b3;font-weight:700}
   #phBody .psearch{border:0;border-radius:12px;box-shadow:0 2px 6px rgba(29,39,64,.12);padding:7px 9px}
@@ -236,6 +237,7 @@
   body.phon #phOpen{display:none}
   html,body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   #menu,#phBody,.dgrid{touch-action:pan-y}
+  #phBody canvas{touch-action:pan-y} /* the phone map: a finger on it scrolls the phone screen (canvases are touch-action:none for the game view) */
   #start .card{max-height:92vh;overflow-y:auto;touch-action:pan-y}
   .mobonly{display:none}
   body.touch .mobonly{display:block} body.touch #start table{display:none}
@@ -744,6 +746,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261218a" defer></script>
+<script src="city.js?v=20261218b" defer></script>
 </body>
 </html>
