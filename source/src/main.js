@@ -1697,7 +1697,7 @@ async function flushRoads() { UIY = performance.now();
   // 1. roads that start / end at a motorway: T piece on the motorway, the road starts at the end of the piece's side arm
   for (const r of RDEFER) { if (r.closed) continue; for (const e of [0, 1]) { const ep = e ? r.pts[r.pts.length - 1] : r.pts[0];
     for (const h of HWS) { const pr = projOn(h.pts, ep[0], ep[1]); if (pr.d > 14 || pr.s < 50 || pr.s > h.L - 50) continue; const nx = ep[0] - pr.x, nz = ep[1] - pr.z, nl = Math.hypot(nx, nz) || 1, side = [nx / nl, nz / nl];
-      const np = [pr.x + side[0] * HW.arm, pr.z + side[1] * HW.arm]; if (e) r.pts[r.pts.length - 1] = np; else r.pts[0] = np; h.tj.push({ s: pr.s, x: pr.x, z: pr.z, side, name: r.icName || 'Sortie' }); r.hwEnd = (r.hwEnd || 0) | (1 << e); break; // the road now ends at the side arm of a T junction (with traffic lights) on the 2x2 road
+      const np = [pr.x + side[0] * HW.half, pr.z + side[1] * HW.half]; if (e) r.pts[r.pts.length - 1] = np; else r.pts[0] = np; /* Dec 2026: the motorway is one road (8 m): the side road starts at the edge of its junction piece */ h.tj.push({ s: pr.s, x: pr.x, z: pr.z, side, name: r.icName || 'Sortie' }); r.hwEnd = (r.hwEnd || 0) | (1 << e); break; // the road now ends at the side arm of a T junction (with traffic lights) on the 2x2 road
     } } }
   await uiYield();
   // 2. roads that end on a town / city grid node: the node becomes a T / cross, the road starts at the node piece edge
@@ -1725,7 +1725,7 @@ async function flushRoads() { UIY = performance.now();
     const keep = []; if (r.closed) { for (let i = 0; i < cuts.length; i++) { const a = cuts[i] + 4, b = (i + 1 < cuts.length ? cuts[i + 1] : cuts[0] + L) - 4; if (b > a + 1) keep.push([a, b]); } const P3 = P2.concat(P2.slice(1)); for (const [a, b] of keep) tileRun(polySlice(P3, a, b), false, r.tile || 'Road_A_2'); }
     else { let a = 0; for (const c of cuts) { if (c - 4 > a + 1) keep.push([a, c - 4]); a = c + 4; } if (L > a + 1) keep.push([a, L]); for (const [a2, b] of keep) tileRun(polySlice(P2, a2, b), false, r.tile || 'Road_A_2'); } }
   for (const j of J) if (!j.skip) { const th = j.angs[0], ortho = j.angs.every(a => { const d = (a - th) / (Math.PI / 2); return Math.abs(d - Math.round(d)) < 0.12; }); const n0 = PUTLOG.length; if (ortho) junctionPiece(j.x, j.z, j.angs, TILE_Y); if (PUTLOG.length === n0) junctionPiece(j.x, j.z, j.angs); } // pack junction pieces (T, crossing, corner) whenever the arms are square; a plain pack square for a skewed meeting
-  // 5. motorways: tapers at both ends (4 lanes → the 2-lane road), T pieces at the exits, straight tiles in between
+  // 5. motorways: the town avenue's road continued (one lane each way, no taper), T / crossroads pieces at the exits, straight tiles in between
   for (const h of HWS) { for (const ic of h.ics || []) { await uiYield(); buildInterchange(ic); } await uiYield(); layHighway(h); }
   // 6. town / city edge nodes where a road or a motorway taper arrives: the node piece (corner / T) is replaced by the piece with one more arm
   if (GRIDJ.size) { const recs = new Map(); for (const r of PUTREC) { const L2 = PUTLOG[r.log]; if (!L2 || !/^Road_A_[579]$/.test(L2[0]) || r.key === null) continue; const k = gridKey(L2[1], L2[3]); if (GRIDJ.has(k)) recs.set(k, r); }
@@ -1737,56 +1737,36 @@ async function flushRoads() { UIY = performance.now();
 }
 // 2x2 road made of two city streets side by side (Dec 2026 « 1 seul asset route, celui de la ville, même pour les autoroutes »): one Road_A_1 (8 m, 2 lanes) per direction,
 // axes at ±cw, a 3 m planted median (RoadMid_1_A) between them, guard rails outside the kerbs; lanes at 3.5 / 7.5 m from the axis; junction pieces (Road_A_7 / Road_A_5) 8 m long
-const HW = { med: 1.5, sep: 5.5, edge: 9.5, rail: 10.2, lanes: [3.5, 7.5], arm: 17, half: 4, cw: 5.5 };
+const HW = { med: 0, sep: 0, edge: 4, rail: 4.7, lanes: [2], arm: 17, half: 4, cw: 0 }; // Dec 2026 « 1 voie, même voie, pas de réduction de voie »: the motorway is the town avenue's road (Road_A_1, one lane each way, 8 m) all the way
 let TOLL_AT = []; // [x, z] of the toll plazas, known before the motorways are laid
-function highway(pts, gaps = []) { const r = { pts, closed: false, w: 20, hw: true, junctions: [] }; WORLD_ROADS.push(r); HDEFER.push({ pts, gaps, road: r }); }
-function taperProtos(T0) { // derived pieces made from the city pack models themselves (same geometry, materials and texture), bent along their length: no new model
-  if (proto.Road_A_1_TL || !proto.Road_A_1) return; const bend = (src, n, len, fx) => { const parts = []; for (const p of src.parts) { const gs = []; for (let k = 0; k < n; k++) { const g = p.geo.clone(); g.applyMatrix4(p.mtx); g.translate(0, 0, -len / 2 + (k + 0.5) * len / n); gs.push(g); }
-      const g = mergeGeometries(gs, false); if (!g) return null; const P = g.attributes.position; for (let i = 0; i < P.count; i++) { const f = Math.max(0, Math.min(1, (P.getZ(i) + len / 2) / len)); P.setX(i, fx(P.getX(i), f)); } P.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere(); parts.push({ geo: g, mat: p.mat, mtx: new THREE.Matrix4() }); }
-    const bb = new THREE.Box3(); for (const q of parts) bb.union(q.geo.boundingBox); return { parts, bb }; };
-  const half = (proto.Road_A_1.bb.max.x - proto.Road_A_1.bb.min.x) / 2; // 4 m: the carriageway goes from 4 m wide (local x = ±2 around +-2) at the narrow end (z = -T0/2) to 8 m wide around +-5.5 at the wide end
-  for (const [nm, sg] of [['Road_A_1_TL', 1], ['Road_A_1_TR', -1]]) { const P0 = bend(proto.Road_A_1, Math.round(T0 / 8), T0, (x, f) => x * (2 + 2 * f) / half + sg * (2 + 3.5 * f)); if (P0) proto[nm] = P0; }
-  if (proto.RoadMid_1_A) { const P1 = bend(proto.RoadMid_1_A, Math.round(T0 / 4), T0, (x, f) => x * f); if (P1) proto.RoadMid_1_A_N = P1; }
-  console.log('TAPER protos ' + ['Road_A_1_TL', 'Road_A_1_TR', 'RoadMid_1_A_N'].map(n => n + ':' + (proto[n] ? proto[n].parts.reduce((a, q) => a + q.geo.attributes.position.count, 0) : 'none')).join(' ') + ' srcVerts=' + proto.Road_A_1.parts.reduce((a, q) => a + q.geo.attributes.position.count, 0));
-}
-function layHighway(h) { // city road tiles only: Road_A_1 carriageways (narrowing and joining at both ends into the town avenue), Road_A_7 / Road_A_5 at the junctions,
-  // RoadMid_1_A median, RoadBarier_2_A_1 rails along the edges, traffic lights (Lights_1_A) at every junction
+function highway(pts, gaps = []) { const r = { pts, closed: false, w: 8, hw: true, junctions: [] }; WORLD_ROADS.push(r); HDEFER.push({ pts, gaps, road: r }); }
+function layHighway(h) { // city road tiles only (Dec 2026 « 1 voie, même voie, pas de réduction de voie »): one Road_A_1 (the town avenue's tile, one lane each way) from the end of the avenue
+  // to the town grid node, without any narrowing; Road_A_7 / Road_A_5 at the junctions, RoadBarier_2_A_1 rails along the edges, traffic lights (Lights_1_A) at every junction
   const P = h.pts, [ax, az] = P[0], [bx, bz] = P[P.length - 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, rot = Math.atan2(ux, uz), vx = -uz, vz = ux, rotV = Math.atan2(vx, vz); put._raw = 1;
   const at = (s2, w) => [ax + ux * s2 + vx * w, az + uz * s2 + vz * w];
   const tile = (s2, w, r, sx, sz, dy = 0) => { const [x, z] = at(s2, w); put._sx = sx; put._sz = sz; put('Road_A_1', x, RA_Y + dy, z, r, 1, 1); put._sx = 0; put._sz = 0; };
-  const T0 = 32, s0 = T0 - 2, s1 = L - T0;
-  // ends: over 32 m each carriageway narrows from 8 m to 4 m and swings in from ±5.5 to ±2, so the two meet as the two halves of the town avenue (8 m) at the node
-  // (the city tile itself, four in a row, bent into a 32 m taper: Road_A_1_TL / _TR; the planted median kerb narrowing to a point between them: RoadMid_1_A_N)
-  taperProtos(T0);
-  for (const [nar, dir] of [[s0 - T0, 1], [s1 + T0, -1]]) { const sc = nar + dir * T0 / 2, r = dir > 0 ? rot : rot + Math.PI;
-    for (const sd of [-1, 1]) { const [x, z] = at(sc, 0); put._raw = 1; put(sd * dir > 0 ? 'Road_A_1_TL' : 'Road_A_1_TR', x, RA_Y + (sd > 0 ? 0.002 : 0), z, r); // local +x = −v·dir
-      if (proto.RoadBarier_2_A_1) for (const al of [9, 15, 21, 27]) { const sg = sd * dir, de = 5.5 / T0, [bx2, bz2] = at(nar + dir * al, sd * (4 + 5.5 * al / T0 + 0.7)), rb = Math.atan2(ux + vx * de * sg, uz + vz * de * sg); put('RoadBarier_2_A_1', bx2, TILE_Y, bz2, rb); for (const k of [-2, 0, 2]) { const cx = bx2 + ux * k, cz = bz2 + uz * k; propCols.push([cx - 0.35, cz - 0.35, cx + 0.35, cz + 0.35]); } } }
-    if (proto.RoadMid_1_A_N) { const [x, z] = at(sc, 0); put('RoadMid_1_A_N', x, RA_Y - 0.1, z, r); for (let al = 10; al <= 30; al += 4) { const hl = 1.5 * al / T0, [cx, cz] = at(nar + dir * al, 0), hx = Math.abs(ux) * 2 + Math.abs(uz) * hl, hz = Math.abs(uz) * 2 + Math.abs(ux) * hl; propCols.push([cx - hx, cz - hz, cx + hx, cz + hz]); } } }
+  const s0 = -2, s1 = L; // from the end of the town avenue (2 m before the motorway's first point) to the town grid node: the same road all the way
   // junctions: village / farm roads (one side) and service areas (both sides)
   const JN = []; for (const t of h.tj) { const sd = Math.sign(t.side[0] * vx + t.side[1] * vz) || 1; let j = JN.find(q => Math.abs(q.s - t.s) < 2); if (!j) JN.push(j = { s: t.s, sides: new Set(), names: [] }); j.sides.add(sd); j.names.push(t.name); }
-  for (const A of WORLD.aires || []) { const pr = projOn(P, A.x, A.z); if (pr.d > 2 || pr.s < 80 || pr.s > L - 80) continue; let j = JN.find(q => Math.abs(q.s - pr.s) < 2); if (!j) JN.push(j = { s: pr.s, sides: new Set(), names: [] }); j.sides.add(1); j.sides.add(-1); j.names.push(A.n); A.hw = h; A.s = pr.s; }
+  for (const A of WORLD.aires || []) { const pr = projOn(P, A.x, A.z); if (pr.d > 2 || pr.s < 80 || pr.s > L - 80) continue; let j = JN.find(q => Math.abs(q.s - pr.s) < 2); if (!j) JN.push(j = { s: pr.s, sides: new Set(), names: [] }); j.sides.add(1); j.sides.add(-1); j.aire = true; j.names.push(A.n); A.hw = h; A.s = pr.s; }
   JN.sort((a, b) => a.s - b.s);
   for (const j of JN) { const [x, z] = at(j.s, 0); j.x = x; j.z = z;
-    // each carriageway: a crossroads where a side road comes in on its side (the road continues across the median), a T (arm towards the median) on the far carriageway
-    for (const sd of [-1, 1]) { const [cx, cz] = at(j.s, sd * HW.cw), arms = [rot, rot + Math.PI, rotV + (sd > 0 ? Math.PI : 0)]; if (j.sides.has(sd)) arms.push(rotV + (sd > 0 ? 0 : Math.PI)); junctionPiece(cx, cz, arms, TILE_Y);
-      if (j.sides.has(sd)) tile(j.s, sd * (HW.edge + HW.arm) / 2, rotV, 1, (HW.arm - HW.edge) / 8 + 0.006); } // side arm out to the start of the side road (HW.arm)
-    tile(j.s, 0, rotV, 1, (2 * HW.med) / 8 + 0.006); // the road across the median opening
-    // traffic lights: one per approach, on the far side of the crossing at the right-hand edge, arm reaching over the lanes, lenses facing the drivers
+    // one junction piece on the road: a T where a side road comes in on one side, a crossroads for the service areas (both sides)
+    const arms = [rot, rot + Math.PI]; for (const sd of j.sides) arms.push(rotV + (sd > 0 ? 0 : Math.PI)); junctionPiece(x, z, arms, TILE_Y);
+    if (j.aire) for (const sd of j.sides) tile(j.s, sd * (HW.half + HW.arm) / 2, rotV, 1, (HW.arm - HW.half) / 8 + 0.006); // service areas: the arm runs out to their access road (17 m); a village / farm road starts at the piece itself
+    // traffic lights: one per approach, on the far side of the crossing at the right-hand edge, arm reaching over the lane, lenses facing the drivers
     const inter = { x, z, off: Math.round(j.s) % 40, hw: true }; j.inter = inter; (h.road.junctions || (h.road.junctions = [])).push({ x, z, s: j.s, inter, sides: [...j.sides] });
     const light = (dx, dz, px, pz, axis) => { if (!proto.Lights_1_A) return; const r = Math.atan2(dz, -dx); put('Lights_1_A', px, SW, pz, r); propCols.push([px - 0.35, pz - 0.35, px + 0.35, pz + 0.35]);
       const lx = -dx, lz = -dz, ix = dz, iz = -dx; for (const [k, y] of Object.entries({ r: 4.24, y: 3.955, g: 3.67 })) signals.push({ inter, axis, c: k, p: new THREE.Vector3(px + lx * 0.41 + ix * 2.59, SW + y, pz + lz * 0.41 + iz * 2.59) }); };
     for (const q of [1, -1]) { const dx = ux * q, dz = uz * q, rx = -dz, rz = dx; light(dx, dz, x + dx * (HW.half + 1.2) + rx * (HW.edge + 0.9), z + dz * (HW.half + 1.2) + rz * (HW.edge + 0.9), 'x'); } // main road, both directions
-    for (const sd of j.sides) { const dx = -vx * sd, dz = -vz * sd, rx = -dz, rz = dx; light(dx, dz, x + dx * (HW.edge + 0.7) + rx * (4 + 0.9), z + dz * (HW.edge + 0.7) + rz * (4 + 0.9), 'z'); } } // side road coming in
+    for (const sd of j.sides) { const dx = -vx * sd, dz = -vz * sd, rx = -dz, rz = dx; light(dx, dz, x + dx * (HW.edge + 1.2) + rx * (4 + 0.9), z + dz * (HW.edge + 1.2) + rz * (4 + 0.9), 'z'); } } // side road coming in
   const nearJ = (s2, m) => JN.some(j => Math.abs(j.s - s2) < HW.half + m);
   const tollS = TOLL_AT.map(([tx, tz]) => projOn(P, tx, tz)).filter(pr => pr.d < 4).map(pr => pr.s), nearT = (s2, m) => tollS.some(t => Math.abs(t - s2) < m);
-  // straight tiles of both carriageways between the junction pieces (8 m tiles, stretched a little to fill each run exactly)
+  // straight tiles between the junction pieces (8 m tiles, stretched a little to fill each run exactly)
   const spans = []; let a = s0; for (const j of JN) { spans.push([a, j.s - HW.half]); a = j.s + HW.half; } spans.push([a, s1]);
-  for (const [sa, sb] of spans) { const LL = sb - sa; if (LL < 1) continue; const n = Math.max(1, Math.round(LL / 8)), st = LL / n;
-    for (let k = 0; k < n; k++) for (const sd of [-1, 1]) tile(sa + st * (k + 0.5), sd * HW.cw, rot, 1, st / 8 + 0.005); }
-  // median strip: planted kerb pieces, open at the junctions (turning) and at the toll booths; solid for the player
-  for (let s2 = s0 + 2; s2 < s1 - 2; s2 += 4) { if (nearJ(s2, 2.1) || nearT(s2, 9)) continue; const [x, z] = at(s2, 0); put('RoadMid_1_A', x, RA_Y - 0.1, z, rot); const hx = Math.abs(ux) * 2 + Math.abs(uz) * 1.5, hz = Math.abs(uz) * 2 + Math.abs(ux) * 1.5; propCols.push([x - hx, z - hz, x + hx, z + hz]); }
-  // guard rails standing along both edges, open at the junctions and at the toll plaza (booths outside the road)
-  if (proto.RoadBarier_2_A_1) for (let s2 = s0 + 3; s2 < s1 - 3; s2 += 6) { if (nearJ(s2, 4) || nearT(s2, 14)) continue; for (const sd of [-1, 1]) { const [x, z] = at(s2, sd * HW.rail); put('RoadBarier_2_A_1', x, TILE_Y, z, rot); for (const k of [-2, 0, 2]) { const cx = x + ux * k, cz = z + uz * k; propCols.push([cx - 0.35, cz - 0.35, cx + 0.35, cz + 0.35]); } } }
+  for (const [sa, sb] of spans) { const LL = sb - sa; if (LL < 1) continue; const n = Math.max(1, Math.round(LL / 8)), st = LL / n; for (let k = 0; k < n; k++) tile(sa + st * (k + 0.5), 0, rot, 1, st / 8 + 0.005); }
+  // guard rails standing along both edges, open at the junctions and at the toll plaza (booths outside the road), not along the first / last metres (the town avenue's pavements)
+  if (proto.RoadBarier_2_A_1) for (let s2 = s0 + 9; s2 < s1 - 9; s2 += 6) { if (nearJ(s2, 4) || nearT(s2, 14)) continue; for (const sd of [-1, 1]) { const [x, z] = at(s2, sd * HW.rail); put('RoadBarier_2_A_1', x, TILE_Y, z, rot); for (const k of [-2, 0, 2]) { const cx = x + ux * k, cz = z + uz * k; propCols.push([cx - 0.35, cz - 0.35, cx + 0.35, cz + 0.35]); } } }
   h.JN = JN; put._raw = 0;
 }
 const curve = (ctrl, n = 12) => { const out = []; for (let i = 0; i + 1 < ctrl.length; i++) { const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(ctrl.length - 1, i + 2)]; for (let k = 0; k < n; k++) { const s = k / n, s2 = s * s, s3 = s2 * s; out.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * s + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * s2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * s3))); } } out.push(ctrl[ctrl.length - 1]); return out; };
@@ -2648,7 +2628,7 @@ const DEPOT_SLOTS = 50; // 50 piles of 10 = 500 units: several cutter orders, 2 
 const depotStore = (dp) => { const D = L.depots || (L.depots = {}), st = D[dp.name] || (D[dp.name] = ECO.newStore(DEPOT_SLOTS)); if (st.slots < DEPOT_SLOTS) st.slots = DEPOT_SLOTS; return st; };
 const cargoOf = (car) => { const k = car === coTruck ? 'CO' : carKey(car); return (L.cargo || (L.cargo = {}))[k] || (L.cargo[k] = {}); };
 const cargoN = (car) => Object.values(cargoOf(car)).reduce((a, b) => a + b, 0);
-const cargoCap = (car) => { const v = car.vmp ? VCAT.find(q => q.n === car.vmp) : null, big = car === coTruck || (v && v.business && /truck|camion/i.test(v.cat || v.tname || car.vmp)); return Math.max(0, (big ? Math.max(20, trunkSlots(car)) : trunkSlots(car)) - trunkUsed(car)) * ECO.PILE; }; // a truck carries 20 piles (200 units), a car what its boot holds
+const cargoCap = (car) => { if (isCov(car)) return Math.max(0, covSlots(car) - trunkUsed(car)) * ECO.PILE; /* the company's vehicles: by their type (fourgon 100, porteur 200, semi 400 units) */ const v = car.vmp ? VCAT.find(q => q.n === car.vmp) : null, big = car === coTruck || (v && v.business && /truck|camion/i.test(v.cat || v.tname || car.vmp)); return Math.max(0, (big ? Math.max(20, trunkSlots(car)) : trunkSlots(car)) - trunkUsed(car)) * ECO.PILE; }; // a truck carries 20 piles (200 units), a car what its boot holds
 function payBiz(n) { const co = myCompany(); if (co && co.cash >= n) { co.cash -= n; co.spent = (co.spent || 0) + n; return true; } return payMoney(n); }
 function depotRes(dp) { const acc = ECO.DEPOT_ACCEPT[dp.kind] || [], here = new Set(nodes.filter(n => Math.hypot(n.pos.x - dp.pos.x, n.pos.z - dp.pos.z) < 260).map(n => n.res)); return acc.filter(r => here.has(r)); }
 function pickupTrip(dp, dest) { const w = dest === 'wh' && myWarehouse(), f = w && doors[w.id] ? doors[w.id] : factoryPos(), d = Math.hypot(dp.pos.x - f.x, dp.pos.z - f.z); return Math.round(20 + d / 22) * 2; } // there and back, game minutes
@@ -2720,7 +2700,7 @@ function buildWorld() {
   // main roads: ring around the central city with 4 exits (roundabouts) and 4 axes to the cities, outer road through the villages
   const R0 = W.ringR; // (no ring road any more: each city avenue runs straight into its motorway)
   const ax = lineX(8); // city avenue continuing outside
-  road([[ax, -HALF], [ax, -R0 - 4]]); road([[ax, HALF], [ax, R0 + 4]]); road([[-HALF, ax], [-R0 - 4, ax]]); road([[HALF, ax], [R0 + 4, ax]]); // avenue → narrow end of the motorway taper
+  road([[ax, -HALF], [ax, -R0 - 4]]); road([[ax, HALF], [ax, R0 + 4]]); road([[-HALF, ax], [-R0 - 4, ax]]); road([[HALF, ax], [R0 + 4, ax]]); // avenue → the motorway continues it (same road, no narrowing)
   // motorways (dual carriageway) from the ring to the 4 cities: straight, no junction on the way except the motorway exits added with the villages
   const C = W.cities, TH = W.townN * P / 2 + 4, EX = []; // rails open at the interchanges (see layHighway) // motorway exits = start of the village / farm roads
   // §14: one service area per motorway (rest area beside the carriageway, fuel dearer than in town); the guard rail opens in front of it
@@ -2756,12 +2736,11 @@ function buildWorld() {
       registerDoor(g.door[0], g.door[1], g.out[0], g.out[1]); const dd = doors[doors.length - 1]; dd.service = 'station'; dd.type = 'service'; }
   }
   // outer road linking neighbouring cities (through the villages): few long straight sections, it only meets the cities
-  // each leaves its city straight along the grid line, cuts the corner at 45° (Modular Roads 45° bends) and enters the next city straight: same corners as before (W.outer), no odd angle
-  const OC = W.outer[0][0], OC2 = W.outer[2][1]; // 45° corners of the outer road (988 / 1456 from the axes)
-  road([[C.nord[0] + TH, C.nord[1]], [OC, C.nord[1]], [C.est[0], C.nord[1] + (C.est[0] - OC)], [C.est[0], C.est[1] - TH]]);
-  road([[C.est[0], C.est[1] + TH], [C.est[0], OC], [C.est[0] - (C.port[1] - OC), C.port[1]], [C.port[0] + TH, C.port[1]]]);
-  road([[C.port[0] - TH, C.port[1]], [C.ouest[0] + (C.port[1] - OC2), C.port[1]], [C.ouest[0], OC2], [C.ouest[0], C.ouest[1] + TH]]);
-  road([[C.ouest[0], C.ouest[1] - TH], [C.ouest[0], -OC], [C.ouest[0] + (C.nord[1] * -1 - OC), C.nord[1]], [C.nord[0] - TH, C.nord[1]]]);
+  // each leaves its city straight along the grid line and turns at a right angle towards the next city (Dec 2026 « que des angles à 90° »: no 45° corner any more)
+  road([[C.nord[0] + TH, C.nord[1]], [C.est[0], C.nord[1]], [C.est[0], C.est[1] - TH]]);
+  road([[C.est[0], C.est[1] + TH], [C.est[0], C.port[1]], [C.port[0] + TH, C.port[1]]]);
+  road([[C.port[0] - TH, C.port[1]], [C.ouest[0], C.port[1]], [C.ouest[0], C.ouest[1] + TH]]);
+  road([[C.ouest[0], C.ouest[1] - TH], [C.ouest[0], C.nord[1]], [C.nord[0] - TH, C.nord[1]]]);
   // gravel tracks to the forest depots (logging trucks): from the front of the depot yard, straight to the nearest country road it can reach without crossing a motorway, a lake or the river
   { const segX = (a, b, c, d) => { const e = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = e[0] * q[1] - e[1] * q[0]; if (!den) return false; const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * e[1] - (c[1] - a[1]) * e[0]) / den; return t > 0 && t < 1 && u > 0 && u < 1; };
     const cross = (a, b, P2) => { for (let i = 0; i + 1 < P2.length; i++) if (segX(a, b, P2[i], P2[i + 1])) return true; return false; };
@@ -2773,12 +2752,25 @@ function buildWorld() {
     const inZ = (a, b, own) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(2, Math.ceil(L / 6)); for (let k = 0; k <= n; k++) { const px = a[0] + (b[0] - a[0]) * k / n, pz = a[1] + (b[1] - a[1]) * k / n; for (const z of ZR) if (z.n !== own && px > z.r[0] && px < z.r[2] && pz > z.r[1] && pz < z.r[3]) return true; } return false; };
     const okPath = (P2, f) => { for (let k = 1; k < P2.length; k++) { const a = P2[k - 1], b = P2[k]; if (WORLD_ROADS.some(h => h.hw && cross(a, b, h.pts)) || wet(a, b)) return false; if (inZ(a, b, k <= 1 ? f.n : null)) return false; if (k >= 2 && b !== P2[P2.length - 1] && inZ(a, b, null)) return false; } const last = P2[P2.length - 2], q = P2[P2.length - 1]; return !inZ(last, q, null); };
     W.tracks = [];
-    for (const f of W.forests) { const [x, z] = f.depot, A0 = [x, z + 18], A1 = [x, z + 30]; let best = null;
+    // Dec 2026 « que des angles à 90° »: every leg of a track runs along x or z and it meets its road square (a T piece), away from the road's corners, ends and other junctions;
+    // it never crosses another road. Shapes: straight out of the yard to the road, out of the yard then across then along, or round the side of the forest first
+    const ends = () => WORLD_ROADS.filter(r => !r.rail && !r.closed).flatMap(r => [r.pts[0], r.pts[r.pts.length - 1]]);
+    const crossAny = (P2) => { for (let k = 1; k < P2.length; k++) if (WORLD_ROADS.some(r => !r.rail && cross(P2[k - 1], P2[k], r.closed ? r.pts.concat([r.pts[0]]) : r.pts))) return true; return false; };
+    for (const f of W.forests) { const [x, z] = f.depot, A0 = [x, z + 18], A1 = [x, z + 30], SX = [f.rect[0] - 26, f.rect[2] + 26], E0 = ends(); let best = null;
+      const consider = (raw, Q) => { const path = []; for (const p of raw) { const q = path[path.length - 1]; if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.5) path.push(p); } // drop zero-length legs
+        for (let m = 1; m < path.length; m++) if (Math.abs(path[m][0] - path[m - 1][0]) > 0.01 && Math.abs(path[m][1] - path[m - 1][1]) > 0.01) return; // along x or z only
+        let d = 0; for (let m = 1; m < path.length; m++) d += Math.hypot(path[m][0] - path[m - 1][0], path[m][1] - path[m - 1][1]); if (best && d >= best.d) return;
+        if (E0.some(e => Math.hypot(e[0] - Q[0], e[1] - Q[1]) < 18)) return; // not on another junction
+        if (okPath(path, f) && !crossAny(path)) best = { d, Q, path }; };
       for (const r of WORLD_ROADS) { if (r.hw || r.rail || r.ic || r.track || r.air) continue; /* a through road, not an airport drive */ const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts;
-        for (let i = 0; i + 1 < P2.length; i++) { const [ax, az] = P2[i], [bx, bz] = P2[i + 1], sl = Math.hypot(bx - ax, bz - az), ns = Math.max(1, Math.ceil(sl / 15));
-          for (let k = 0; k <= ns; k++) { const Q = [ax + (bx - ax) * k / ns, az + (bz - az) * k / ns];
-            for (const sx of [null, f.rect[0] - 26, f.rect[2] + 26]) { const path = sx === null ? [A0, A1, Q] : [A0, A1, [sx, A1[1]], Q]; let d = 0; for (let m = 1; m < path.length; m++) d += Math.hypot(path[m][0] - path[m - 1][0], path[m][1] - path[m - 1][1]);
-              if (best && d >= best.d) continue; if (okPath(path, f)) best = { d, Q, path }; } } } }
+        for (let i = 0; i + 1 < P2.length; i++) { const [ax, az] = P2[i], [bx, bz] = P2[i + 1], horiz = Math.abs(bz - az) < 0.5, vert = Math.abs(bx - ax) < 0.5; if (!horiz && !vert) continue;
+          const lo = (horiz ? Math.min(ax, bx) : Math.min(az, bz)) + 14, hi = (horiz ? Math.max(ax, bx) : Math.max(az, bz)) - 14; if (hi < lo) continue; // away from the segment's corner pieces
+          const T = []; for (let t = lo; t <= hi; t += 15) T.push(t); T.push(hi); if (horiz) { if (x > lo && x < hi) T.push(x); for (const sx of SX) if (sx > lo && sx < hi) T.push(sx); }
+          for (const t of T) { if (horiz) { const zr = az, Q = [t, zr]; // road along x: the last leg runs along z
+              if (Math.abs(t - x) < 0.01) consider([A0, Q], Q); consider([A0, A1, [t, A1[1]], Q], Q); if (zr - 20 > A1[1]) consider([A0, [x, zr - 20], [t, zr - 20], Q], Q);
+              for (const sx of SX) consider([A0, A1, [sx, A1[1]], [sx, zr + (zr < A1[1] ? 20 : -20)], [t, zr + (zr < A1[1] ? 20 : -20)], Q], Q); }
+            else { const xr = ax, Q = [xr, t]; // road along z: the last leg runs along x
+              consider([A0, [x, t], Q], Q); for (const sx of SX) consider([A0, A1, [sx, A1[1]], [sx, t], Q], Q); } } } }
       if (best) { const r = road(best.path, false, 'HW_GRAVEL'); r.track = true; r.icName = 'Piste · ' + f.n; W.tracks.push({ n: f.n, len: Math.round(best.d), to: best.Q.map(Math.round) }); } else console.log('TRACK none for ' + f.n); } }
   // tolls just outside the ring on the 4 axes (barrier + kiosk from the city pack)
   // toll plazas: one booth + one lifting arm per lane (2 lanes each way), the two lanes of a direction split by a guard rail up to the arm
@@ -2786,13 +2778,10 @@ function buildWorld() {
     const lot = { x, z, toll: true, label: 'Péage' }; W.tolls.push(lot); const px = dz ? 1 : 0, pz = dz ? 0 : 1, ux = dz ? 0 : 1, uz = dz ? 1 : 0;
     const at = (lat, al) => [x + px * lat + ux * al, z + pz * lat + uz * al], armRot = sd => dz ? (sd > 0 ? Math.PI / 2 : -Math.PI / 2) : (sd > 0 ? 0 : Math.PI), kRot = dz ? 0 : Math.PI / 2;
     put._raw = 1;
-    for (const sd of [-1, 1]) {
-      let g = at(sd * (HW.med - 0.1), 0); let G = makeGate(g[0], g[1], armRot(sd), lot); if (G) G.len = HW.sep - HW.med; if (G && G.pivot) G.pivot.scale.z = (G.len + 0.15) / G.full; // inner lane: post on the median side, arm across the lane
-      g = at(sd * (HW.edge + 0.1), 0); G = makeGate(g[0], g[1], armRot(-sd), lot); if (G) G.len = HW.edge - HW.sep; if (G && G.pivot) G.pivot.scale.z = (G.len + 0.15) / G.full; // solid part = the lane only, so the next lane's arm never touches a car   // outer lane: post on the shoulder
-      for (const al of [-21, -15, -9, -3, 3, 9, 15, 21]) { const p = at(sd * HW.sep, al); put('RoadBarier_2_A_1', p[0], 0, p[1], dz ? 0 : Math.PI / 2); propCols.push([p[0] - 0.3, p[1] - 0.3, p[0] + 0.3, p[1] + 0.3]); } // lane separator through the plaza
+    for (const sd of [-1, 1]) { // one lane each way (Dec 2026): a gate per lane, post on the shoulder, arm across the lane up to the centre line
+      const g = at(sd * (HW.edge + 0.1), 0), G = makeGate(g[0], g[1], armRot(-sd), lot); if (G) G.len = HW.edge - 0.1; if (G && G.pivot) G.pivot.scale.z = (G.len + 0.15) / G.full;
       for (const al of [-9, -3, 3, 9]) { const p = at(sd * HW.rail, al); put('RoadBarier_2_A_1', p[0], 0, p[1], dz ? 0 : Math.PI / 2); propCols.push([p[0] - 0.3, p[1] - 0.3, p[0] + 0.3, p[1] + 0.3]); }
-      if (proto.Kiosk_1_A) { let k = at(0, sd * 4); put('Kiosk_1_A', k[0], 0, k[1], kRot + (sd > 0 ? 0 : Math.PI)); propCols.push([k[0] - (dz ? 1.5 : 2.3), k[1] - (dz ? 2.3 : 1.5), k[0] + (dz ? 1.5 : 2.3), k[1] + (dz ? 2.3 : 1.5)]);
-        k = at(sd * (HW.rail + 1.9), 0); put('Kiosk_1_A', k[0], 0, k[1], kRot + (sd > 0 ? Math.PI : 0)); }
+      if (proto.Kiosk_1_A) { const k = at(sd * (HW.rail + 1.9), 0); put('Kiosk_1_A', k[0], 0, k[1], kRot + (sd > 0 ? Math.PI : 0)); propCols.push([k[0] - (dz ? 2.3 : 1.5), k[1] - (dz ? 1.5 : 2.3), k[0] + (dz ? 2.3 : 1.5), k[1] + (dz ? 1.5 : 2.3)]); } // booth on the shoulder, beside its lane
     }
     put._raw = 0;
   }
@@ -2801,7 +2790,7 @@ function buildWorld() {
   if (proto.PK_Bridge4) { const R = W.river, BR = [];
     for (const r of WORLD_ROADS) { const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let k = 0; k + 1 < P2.length; k++) for (let m = 0; m + 1 < R.length; m++) { const a = P2[k], b = P2[k + 1], c = R[m], d = R[m + 1], e = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = e[0] * q[1] - e[1] * q[0]; if (!den) continue;
       const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * e[1] - (c[1] - a[1]) * e[0]) / den; if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-      const L = Math.hypot(...e), ux = e[0] / L, uz = e[1] / L, Lq = Math.hypot(...q), sn = Math.abs(ux * q[1] / Lq - uz * q[0] / Lq), span = 16 / Math.max(0.35, sn) + 14, n = Math.ceil(span / 12), w = r.w + 1, nm = r.hw ? 2 : Math.ceil(w / 13.8), sx = w / (nm * 13.78), sy = 0.45, plain = !r.hw && !r.rail, y = (r.rail ? 0.02 : plain ? TILE_Y - 0.6 : TILE_Y - 0.2) - 1.93 * sy;
+      const L = Math.hypot(...e), ux = e[0] / L, uz = e[1] / L, Lq = Math.hypot(...q), sn = Math.abs(ux * q[1] / Lq - uz * q[0] / Lq), span = 16 / Math.max(0.35, sn) + 14, n = Math.ceil(span / 12), w = r.w + 1, nm = Math.ceil(w / 13.8), sx = w / (nm * 13.78), sy = 0.45, plain = !r.hw && !r.rail, y = (r.rail ? 0.02 : plain ? TILE_Y - 0.6 : TILE_Y - 0.2) - 1.93 * sy;
       const x0 = a[0] + e[0] * t, z0 = a[1] + e[1] * t; BR.push([Math.round(x0), Math.round(z0), r.hw ? 'hw' : r.rail ? 'rail' : 'road']); put._raw = 1;
       for (let i = 0; i < n; i++) for (let j = 0; j < nm; j++) { const al = (i - (n - 1) / 2) * 12, lat = (j - (nm - 1) / 2) * 13.78 * sx; put._sx = sx; put('PK_Bridge4', x0 + ux * al - uz * lat, y, z0 + uz * al + ux * lat, Math.atan2(ux, uz), 1, sy); put._sx = 0; }
       if (plain) BRTILES.push([x0, z0, ux, uz, n]); if (false) { const bb = proto.HW_COUNTRY.bb, TL = bb.max.z - bb.min.z, c0 = (bb.max.z + bb.min.z) / 2; for (let al = -n * 6 + TL / 2; al <= n * 6 - TL / 2 + 0.01; al += TL - 0.05) put('HW_COUNTRY', x0 + ux * (al - c0), 0.2, z0 + uz * (al - c0), Math.atan2(ux, uz)); } // road surface carried over the deck (stays above the water plane)
@@ -3049,7 +3038,7 @@ async function initRouteTraffic() {
   const MOBQ = MOBILE ? 0.5 : 1, Y_OUT = RT + 0.24, Y_TOWN = RT + 0.24;
   const add = (pts, off, kind, y, n) => { for (const dir of [1, -1]) { const P2 = dir > 0 ? pts : pts.slice().reverse(); const r = routeLane(P2, off); r.kind = kind; r.y = y; r.n = Math.max(1, Math.round(n * MOBQ)); r.gates = []; r.sigs = []; RROUTES.push(r); } };
   for (const W2 of WORLD_ROADS) { if (W2.rail || W2.ic) continue; const L = W2.pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - W2.pts[i - 1][0], p[1] - W2.pts[i - 1][1]) : 0, 0);
-    if (W2.hw) for (const lane of HW.lanes) add(polySlice(W2.pts, 34, L - 34), lane, 'hw', Y_OUT, L / 380); /* the two lanes stop where the tapers start */ else if (L > 60) add(W2.pts, LANE, 'road', Y_OUT, L / 550); }
+    if (W2.hw) add(polySlice(W2.pts, 6, L - 6), LANE, 'hw', Y_OUT, L / 380); /* one lane each way (Dec 2026), the whole length */ else if (L > 60) add(W2.pts, LANE, 'road', Y_OUT, L / 550); }
   // interchange routes (one way, right-hand traffic): U-turn by the bridge, motorway → village, village → motorway (both sides)
   for (const ic of ICS) { const vr = WORLD_ROADS.find(r => r.icName === ic.n && !r.ic); if (!vr) continue; const far = vr.pts.filter(p => Math.hypot(p[0] - ic.x, p[1] - ic.z) > IC.ROW + 6).sort((a, b) => Math.hypot(a[0] - ic.x, a[1] - ic.z) - Math.hypot(b[0] - ic.x, b[1] - ic.z));
     const lin = (a, b, st = 4) => { const out = []; const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / st)); for (let k = 1; k <= n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); return out; };
@@ -6162,7 +6151,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) { if (window.__WIPED) return; // the character has just been deleted: nothing is written back while the page reloads
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, farm: L.farm && { v: 1, seeds: L.farm.seeds, parcels: plots.map(p => ({ x: p.x, z: p.z, r: p.r, state: p.state, crop: p.crop, ready: p.ready })) }, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets, alarms: L.alarms, almMute: L.almMute, vip: L.vip, mapV: MAP_V }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km, co: c.co })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, farm: L.farm && { v: 1, seeds: L.farm.seeds, parcels: plots.map(p => ({ x: p.x, z: p.z, r: p.r, state: p.state, crop: p.crop, ready: p.ready })) }, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets, alarms: L.alarms, almMute: L.almMute, vip: L.vip, mapV: MAP_V }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush(!!quiet === false);
 }
 // where the player is, saved every 15 s and when the tab is hidden: after a disconnection or a crash he comes back there (inside the same room when possible)
@@ -6182,7 +6171,7 @@ function loadGame() {
     M.money = s.money; L.bank = s.bank; L.inv = s.inv || {}; Object.assign(L.needs, s.needs || {}); L.sick = !!s.sick; L.props = [];
     for (const q of s.props || []) { const b = doors[q.b]; if (!b) continue; const u = unitsOf(b)[q.k]; if (!u) continue; u.npc = false; u.furnished = q.furnished; L.props.push({ uid: u.id, own: q.own, mode: q.mode, furnished: q.furnished, due: q.due || RENT_PERIOD, tenant: q.tenant || 0, furn: q.furn || [], adopted: !!q.adopted, cov: q.cov || undefined, reserve: q.reserve || undefined }); }
     if (!s.props && s.home != null && doors[s.home]) { setHome(doors[s.home], !!s.homeRent); const p = L.props[0]; if (p) p.furn = s.furn || []; }
-    syncHome(); L.furn = []; L.fines = s.fines || 0; L.permis = !!s.permis; Object.assign(L, s.x2 || {}); restoreClock(s.gt); const savedCars = (s.x2 && s.x2.cars) || []; if (((s.x2 && s.x2.mapV) || 1) < MAP_V) { for (const q of savedCars) [q.x, q.z] = mapMig(q.x, q.z); if (L.farm && Array.isArray(L.farm.parcels)) for (const q of L.farm.parcels) if (q && q.x != null) [q.x, q.z] = mapMig(q.x, q.z); L.mapV = MAP_V; } /* saved on the former, larger map */ delete L.cars; (async () => { if (!VCAT.length) await loadVCat(); for (const q of savedCars) { const v = VCAT.find(v => v.n === q.n); if (v) { const c = await buyVeh(null, v, { x: q.x, z: q.z, r: q.r }); c.fuel = q.fuel; c.hp = q.hp; if (q.plate) c.plate = q.plate; if (q.tire != null) { c.tire = q.tire; c.tg = q.tg; c.mot = q.mot; c.km = q.km || 0; c.electric = q.mot === 'elec' || c.electric; } c.trunk = q.trunk || {}; } } })(); Object.assign(chest, s.chest || {}); J.job = s.job || null; J.inv = s.jinv || {};
+    syncHome(); L.furn = []; L.fines = s.fines || 0; L.permis = !!s.permis; Object.assign(L, s.x2 || {}); restoreClock(s.gt); const savedCars = (s.x2 && s.x2.cars) || []; if (((s.x2 && s.x2.mapV) || 1) < MAP_V) { for (const q of savedCars) [q.x, q.z] = mapMig(q.x, q.z); if (L.farm && Array.isArray(L.farm.parcels)) for (const q of L.farm.parcels) if (q && q.x != null) [q.x, q.z] = mapMig(q.x, q.z); L.mapV = MAP_V; } /* saved on the former, larger map */ delete L.cars; (async () => { if (!VCAT.length) await loadVCat(); for (const q of savedCars) { const v = VCAT.find(v => v.n === q.n); if (v) { const c = await buyVeh(null, v, { x: q.x, z: q.z, r: q.r }); c.fuel = q.fuel; c.hp = q.hp; if (q.plate) c.plate = q.plate; if (q.tire != null) { c.tire = q.tire; c.tg = q.tg; c.mot = q.mot; c.km = q.km || 0; c.electric = q.mot === 'elec' || c.electric; } c.trunk = q.trunk || {}; if (q.co) { c.co = q.co; c.name = covName(v); } } } if (covList().length) covLogo(); })(); /* the company's rented / bought vehicles keep their contract and get the logo back */ Object.assign(chest, s.chest || {}); J.job = s.job || null; J.inv = s.jinv || {};
     if (L.props.some(p => p.furn.length)) loadInteriorPack();
     updateMissionHud();
   } catch (e) {}
@@ -7078,6 +7067,7 @@ function updateContracts(dt) {
   for (const [id, b] of Object.entries(L.biz || {})) if (b.mode === 'office' && GT.day - (b.day ?? GT.day) >= ECO.MONTH_DAYS) { b.day = GT.day; if (payBill(OFFICE_RENT)) phoneNotify('🏢 Bureau', 'Loyer mensuel : −' + OFFICE_RENT + ' $'); else { delete L.biz[id]; phoneNotify('🏢 Bureau', 'Location résiliée (loyer impayé)'); } }
   for (const t of [...(L.trucksX || [])]) if (t.mode === 'rent' && GT.day - (t.day ?? GT.day) >= ECO.MONTH_DAYS) { t.day = GT.day; if (payBill(TRUCK_RENT)) phoneNotify('🚚 Camion supplémentaire', 'Location : −' + TRUCK_RENT + ' $'); else { L.trucksX.splice(L.trucksX.indexOf(t), 1); phoneNotify('🚚 Camion supplémentaire', 'Location résiliée (impayé)'); trimDrivers(); } }
   if (L.truck === 'rent' && GT.day - (L.truckDay ?? GT.day) >= ECO.MONTH_DAYS) { L.truckDay = GT.day; if (payBill(TRUCK_RENT)) phoneNotify('🚚 Camion', 'Location : −' + TRUCK_RENT + ' $'); else { dropTruck(); phoneNotify('🚚 Camion', 'Location résiliée (impayé)'); } }
+  for (const c of covList()) if (c.co.mode === 'rent' && GT.day - (c.co.day ?? GT.day) >= ECO.MONTH_DAYS) { c.co.day = GT.day; if (!myCompany()) covReturn(c, 'tu n’as plus d’entreprise'); else if (payBill(c.co.rent)) phoneNotify('🚚 ' + (c.name || 'Véhicule'), 'Location : −' + c.co.rent + ' $'); else covReturn(c, 'loyer impayé'); } // vehicles rented at the dealership
   if (L.wh) for (const [id, s] of Object.entries(L.wh)) if (s.mode !== 'pack' && GT.day - (s.day ?? GT.day) >= ECO.MONTH_DAYS) { s.day = GT.day; const S = ECO.WAREHOUSE[s.size];
     if (s.mode === 'rent') { if (payBill(S.rentMonth)) phoneNotify('📦 Entrepôt', 'Loyer mensuel : −' + S.rentMonth + ' $'); else { delete L.wh[id]; phoneNotify('📦 Entrepôt', 'Location résiliée (loyer impayé)'); } }
     else { const tax = Math.round(S.buy * ECO.WH_TAX_MONTH); payBill(tax); phoneNotify('📦 Entrepôt', 'Taxe foncière : −' + tax + ' $'); } }
@@ -7301,7 +7291,7 @@ function mgrTick(co, now) { const M = co.mgr; if (!M || !M.on || !myFactory()) r
     if (!wevOn('greve')) for (const o of (co.orders || []).filter(x => x.state === 'acceptée' && !x.mode).sort((a, b) => mgrSeq(a) - mgrSeq(b))) { { const a = av[o.pid] ?? st(o.pid), r = o.qty - (o.delivered || 0);
         if (a < r) { av[o.pid] = -1e9; continue; } av[o.pid] = a - r; } // waits until the whole order is in stock; orders accepted later for the same product wait behind it
         if (!dm) { mgrOnce(M, rep, 'drv', 'livraison en attente : recrute un chauffeur (stratégie « mon chauffeur seulement »)'); continue; }
-        const r = ECO.startDelivery(co, o.id, dm, { slots: 20, tripMin: tripMinutes(o), wait: Math.round(rr(30, 120)) }); if (r.ok) rep.push('livraison lancée (' + o.client + ')'); } }
+        const fv = dm === 'npc' ? npcVeh(co) : null, r = ECO.startDelivery(co, o.id, dm, { slots: fv ? fv.slots : 20, tripMin: tripMinutes(o), wait: Math.round(rr(30, 120)) }); if (r.ok) { if (fv && fv.k) o.veh = fv.k; rep.push('livraison lancée (' + o.client + (fv && fv.name ? ', ' + fv.name : '') + ')'); } } }
   // 2. production: first what the accepted orders still lack, then the chosen product (or the most profitable one) up to one day of sales + the stock kept for orders.
   //    While a series runs, he already orders the materials of the next one, so the machine does not wait for the supplier.
   if (M.prod && !(co.auto && co.auto.on)) { const cur = co.production, inP = (id) => cur && cur.pid === id ? cur.n : 0, want = (id) => Math.ceil(M.keep + V[id].day1 - free(id) - inP(id)), short = mgrQueue(co, M).find(j => j.miss > 0); // orders: first accepted, first made
@@ -7336,7 +7326,7 @@ const DLV_SHAPES = { part: [[1, 1], [2, 1], [2, 2], [1, 1], [2, 1], [3, 1]], pro
 const DLV_COLS = ['#e0b46a', '#cf9b55', '#c98c4a', '#a8c66c', '#7fbfdc', '#ee9b9b', '#b9a2f0', '#f2c94c'];
 const DLV = { mk: new Map(), latch: null, ui: null, pools: null, t: 0 };
 const dlvKey = (car) => car === coTruck ? 'CO' : carKey(car);
-function dlvGrid(car) { const sl = car === coTruck || car.company ? 20 : Math.max(1, trunkSlots(car)), /* company truck: 20 slots, as for the factories' deliveries */ rows = sl >= 10 ? 4 : sl >= 5 ? 3 : 2; return { cols: Math.max(2, Math.ceil(sl * 2 / rows)), rows }; } // the cargo space seen from above: 2 cells per trunk slot
+function dlvGrid(car) { const sl = isCov(car) ? covSlots(car) : car === coTruck || car.company ? 20 : Math.max(1, trunkSlots(car)), /* the company's vehicles: their type's load space (porteur 20 slots, semi-remorque 40, fourgon 10) */ rows = sl >= 30 ? 5 : sl >= 10 ? 4 : sl >= 5 ? 3 : 2; return { cols: Math.max(2, Math.ceil(sl * 2 / rows)), rows }; } // the cargo space seen from above: 2 cells per trunk slot
 function dlvWh() { const m = myWarehouse(); if (!m) return null; initWarehouses(); const w = WH.list.find(x => x.d.id === m.id); if (!w) return null; const z = w.zones[0]; return { w, x: z ? z.pos.x : w.d.x, z: z ? z.pos.z : w.d.z, park: (w.park && w.park[0]) || new THREE.Vector3(w.d.x, 0, w.d.z) }; }
 function dlvSpot(d) { const o = d.out || [0, 1]; return { name: shopName(d) || (INT_TYPES[d.type] && INT_TYPES[d.type].label) || 'Adresse', x: d.x + o[0] * 4, z: d.z + o[1] * 4, door: d.id, city: cityKeyAt(d.x, d.z) }; }
 function dlvPools() { if (DLV.pools) return DLV.pools; return (DLV.pools = { pro: doors.filter(d => !d.unit && !d.village && (d.service || ['resto', 'epicerie', 'jouets', 'entrepot'].includes(d.type)) && d.type !== 'removed'), part: doors.filter(d => isResidence(d)) }); }
@@ -7677,7 +7667,7 @@ function logoCanvas(lg, S = 256) { const cv = document.createElement('canvas'); 
 let LOGO_TEX = null; const LOGO_MESHES = [];
 function logoMat() { return new THREE.MeshBasicMaterial({ map: LOGO_TEX, transparent: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, forceSinglePass: true /* flat logo: one pass draws the same */ }); }
 function applyLogo(co) { if (!co || !co.logo) return; const cv = logoCanvas(co.logo); if (!LOGO_TEX) { LOGO_TEX = new THREE.CanvasTexture(cv); LOGO_TEX.colorSpace = THREE.SRGBColorSpace; } else { LOGO_TEX.image = cv; LOGO_TEX.needsUpdate = true; }
-  if (!LOGO_MESHES.length && Q.get('boards')) placeLogoBoards(); if (coTruck && coTruck.obj.children.length) truckLogo(coTruck.obj); }
+  if (!LOGO_MESHES.length && Q.get('boards')) placeLogoBoards(); if (coTruck && coTruck.obj.children.length) truckLogo(coTruck.obj); for (const c of covList()) if (c.obj && c.obj.children.length) truckLogo(c.obj); }
 function truckLogo(o) { if (o.userData.logo || !LOGO_TEX) return; placeVehLogo(o, logoMat()); o.userData.logo = true; }
 // ---- logos on the flanks of vehicles (Dec 2026): rays cast on the real body find, on each side, the largest flat panel of one colour (the cargo box of a truck,
 // the rear panel of a van, between the stripes); the logo is laid flat on it, 6 mm off the paint. The bounding box used before put it in the air beside the body.
@@ -7855,14 +7845,17 @@ function companyTruck() {
 }
 function delivMarker(p) { if (!delivMk) { delivMk = makeMarker(0x16a34a, 30); } delivMk.visible = !!p; if (p) delivMk.position.set(p.x, SW, p.z); }
 function selfOrder() { const co = myCompany(); return co && (co.orders || []).find(o => o.state === 'acceptée' && o.mode === 'self'); }
+function selfOrderFor(car) { const co = myCompany(), S = co ? (co.orders || []).filter(o => o.state === 'acceptée' && o.mode === 'self') : [], k = car ? covKey(car) : null; // several self deliveries, one per vehicle: the one this vehicle carries, or one still to load
+  return S.find(o => o.loaded && (o.veh || 'CO') === k) || S.find(o => !o.loaded && (o.veh || 'CO') === k) || S.find(o => !o.loaded) || S[0] || null; }
 // the yellow loading dock inside the yard (or the factory marker at the gate): where the player's truck is loaded for a delivery
 function factoryDock() { const f = myFactory(), s = f && facSpots()[f.i], Z = s && s.yard && s.yard.zone; return Z ? Z.clone() : factoryPos(); }
 function atFactoryDock() { const f = myFactory(), s = f && facSpots()[f.i], Z = s && s.yard && s.yard.zone; return player.pos.distanceTo(factoryPos()) < 12 || !!(Z && Math.abs(player.pos.x - Z.x) < 7.5 && Math.abs(player.pos.z - Z.z) < 4.5); }
 function deliveryPrompt() {
   { const m = L.resM; if (m && m.load && player.inCar && player.pos.distanceTo(destPos(m)) < 9) return 'E : décharger ' + m.load + ' ' + ECO.itemName(m.res); }
-  const o = selfOrder(); if (!o || !player.inCar || player.inCar !== coTruck) return null;
+  const car = player.inCar, o = isCov(car) && selfOrderFor(car); if (!o) return null; // any vehicle of the company (main truck, rented or bought at the dealership)
+  if (o.loaded && (o.veh || 'CO') !== covKey(car)) return player.pos.distanceTo(destPos(o)) < 9 ? 'Le chargement est dans un autre véhicule de l’entreprise' : null;
   if (o.loaded && player.pos.distanceTo(destPos(o)) < 9) return 'E : décharger ' + o.loaded + ' × ' + ECO.itemName(o.pid);
-  if (!o.loaded && atFactoryDock()) return 'E : charger le camion (' + (o.qty - o.delivered) + ' restants)';
+  if (!o.loaded && atFactoryDock()) return 'E : charger le véhicule (' + Math.min(o.qty - o.delivered, ECO.capacityFor(o.pid, covSlots(car))) + ' sur ' + (o.qty - o.delivered) + ' restants)';
   return null;
 }
 function resMissionAction() {
@@ -7874,9 +7867,10 @@ function resMissionAction() {
 }
 function deliveryAction() {
   if (resMissionAction()) return true;
-  const o = selfOrder(), co = myCompany(); if (!o || player.inCar !== coTruck) return false;
+  const co = myCompany(), car = player.inCar, o = isCov(car) && selfOrderFor(car); if (!o) return false;
+  if (o.loaded && (o.veh || 'CO') !== covKey(car)) return false; // the goods travel in the vehicle they were loaded into
   if (o.loaded && player.pos.distanceTo(destPos(o)) < 9) { const r = ECO.unloadCargo(co, o.id, Math.floor(gameNow())); if (r.done) { banner('✅ Commande livrée : +' + r.amount + ' $', 2200); delivMarker(null); L.gps = null; } else if (r.ok) { banner('📦 ' + r.n + ' déchargés · reste ' + r.left + ' : retourne à la zone de chargement jaune de l’usine', 2200); delivMarker(factoryDock()); L.gps = factoryDock(); L.gpsLabel = 'Usine · zone de chargement'; } else banner(r.why, 1500); return true; }
-  if (!o.loaded && atFactoryDock()) { const r = ECO.loadCargo(co, o.id); if (r.ok) { banner('🚚 ' + r.n + ' chargés · direction ' + o.client, 2000); const p = destPos(o); delivMarker(p); L.gps = p.clone(); L.gpsLabel = o.client; } else banner(r.why, 1500); return true; }
+  if (!o.loaded && atFactoryDock()) { o.cap = ECO.capacityFor(o.pid, covSlots(car)); const r = ECO.loadCargo(co, o.id); if (r.ok) { o.veh = covKey(car); banner('🚚 ' + r.n + ' chargés · direction ' + o.client, 2000); const p = destPos(o); delivMarker(p); L.gps = p.clone(); L.gpsLabel = o.client; } else banner(r.why, 1500); return true; }
   return false;
 }
 function checkRepLoss(co) { if (!co || !ECO.repLost(co)) return false; ECO.loseCompany(ecoState().companies, playerId()); phoneNotify('🏭 ' + co.name, 'Réputation trop basse : tu as perdu ' + (isLogiCo(co) ? 'ton entreprise de livraison (trésorerie saisie).' : 'ton usine (stocks et trésorerie saisis).')); banner(isLogiCo(co) ? '🚚 Entreprise perdue : réputation trop basse' : '🏭 Usine perdue : réputation trop basse', 3000); if (FAC.open) facRender(); return true; }
@@ -7970,16 +7964,21 @@ function truckPic() { const TM = coTruckModel(myCompany()); TRUCK_PIC = TRUCK_PI
     const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc, cam2); const px = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); renderer.setRenderTarget(prev); rt.dispose();
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), id = g.createImageData(W, H); for (let y = 0; y < H; y++) id.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); g.putImageData(id, 0, 0); TRUCK_PIC[TM] = cv.toDataURL(); } catch (e) { return 'ui/ic/trade.png'; }
   return TRUCK_PIC[TM]; }
-function trucksTab(co) { const n = truckCount(), drv = ECO.driversOf(co, n), ords = (co.orders || []).filter(o => o.state === 'acceptée'), npcO = ords.filter(o => o.mode === 'npc'), tr = companyTruck(), allDrv = (co.employees || []).filter(e => e.role === 'chauffeur');
-  let h = '<p class="ux">Ta flotte : ' + n + ' camion' + (n > 1 ? 's' : '') + ' · ' + allDrv.length + ' chauffeur' + (allDrv.length > 1 ? 's' : '') + ' (1 chauffeur par camion, attribué automatiquement au plus rapide). Une livraison « Moi-même » se fait avec le camion principal : tu le conduis toi-même.</p>';
-  if (!n) h += '<div class="ua"><b>🚚 Aucun camion</b><small>Achat ou location à la concession, ou inclus dans le Pack Entrepreneur.</small><button data-gpsdeal="1">📍 GPS vers la concession</button></div>';
+function trucksTab(co) { const F = fleet(), n = F.length, drv = ECO.driversOf(co, n), ords = (co.orders || []).filter(o => o.state === 'acceptée'), npcO = ords.filter(o => o.mode === 'npc'), tr = companyTruck(), allDrv = (co.employees || []).filter(e => e.role === 'chauffeur');
+  if (tr && F[0] && F[0].k === 'CO') F[0].car = tr;
+  const asg = new Map(); for (const o of npcO) if (o.veh && F.some(f => f.k === o.veh)) asg.set(o.veh, o); { const rest = npcO.filter(o => ![...asg.values()].includes(o)); let li = 0; for (const f of F) if (!asg.has(f.k) && li < rest.length) asg.set(f.k, rest[li++]); } // deliveries started before the vehicles were named: on the first free ones
+  const TN = (t) => (VTYPE[t] && VTYPE[t][0]) || 'Camion';
+  let h = '<p class="ux">Ta flotte : ' + n + ' véhicule' + (n > 1 ? 's' : '') + ' · ' + allDrv.length + ' chauffeur' + (allDrv.length > 1 ? 's' : '') + ' (1 chauffeur par véhicule, attribué automatiquement au plus rapide). Chaque véhicule charge selon son type : fourgon ' + COV_SLOTS.fourg * ECO.PILE + ' unités, porteur ou benne ' + COV_SLOTS.port * ECO.PILE + ', semi-remorque ' + COV_SLOTS.semi * ECO.PILE + ' par voyage. Une livraison « Moi-même » se fait avec le véhicule que tu choisis : tu le conduis toi-même.</p>';
+  if (!n) h += '<div class="ua"><b>🚚 Aucun véhicule</b><small>Location au mois ou achat à la concession (catalogue « Camions & bus » et « Chantier & ferme » : semi-remorques, porteurs, fourgons, bennes, pick-up), ou inclus dans le Pack Entrepreneur.</small><button data-gpsdeal="1">📍 GPS vers la concession</button></div>';
   h += '<div class="mgrid">';
-  for (let k = 0; k < n; k++) { const e = drv[k], o = npcO[k], self = k === 0 && ords.find(x => x.mode === 'self'), driving = k === 0 && tr && player.inCar === tr;
-    const st = driving ? '🙋 Conduit par toi' + (self ? ' · livraison ' + esc0(self.client) : '') : self ? '🙋 Réservé à ta livraison (' + esc0(self.client) + ')' : o ? '🚚 En livraison → ' + esc0(o.client) + ' (' + (o.delivered || 0) + '/' + o.qty + ')' : isLogiCo(co) ? '🅿️ À l’entrepôt' : '🅿️ Au parking de l’usine';
-    h += '<div class="mcard ' + (driving || o || self ? 'run' : 'idle') + '"><img src="' + truckPic() + '" style="width:150px;height:94px"><b>Camion ' + (k + 1) + (k === 0 ? ' · principal' : '') + '</b><small>' + (k === 0 ? (L.truck === 'pack' ? 'Pack Entrepreneur' : L.truck === 'rent' ? 'loué' : 'à toi') + ' · visible dans la ville' : 'camion supplémentaire') + '</small><div class="mrate">' + (e ? '👷 ' + esc0(e.name) + ' · ×' + ECO.empSpeed(co, e, 'chauffeur').toFixed(2) : '⛔ Pas de chauffeur') + '</div><span class="mst">' + st + '</span>'
-      + (k === 0 && tr ? '<button data-gpstruck="1">📍 Où est le camion ?</button>' : '') + '</div>'; }
+  F.forEach((f, k) => { const e = drv[k], car = f.car, o = asg.get(f.k), self = ords.find(x => x.mode === 'self' && (x.veh || 'CO') === f.k), driving = !!car && player.inCar === car, v = car && car.vmp ? VCAT.find(q => q.n === car.vmp) : null;
+    const st = driving ? '🙋 Conduit par toi' + (self ? ' · livraison ' + esc0(self.client) : '') : self ? '🙋 Réservé à ta livraison (' + esc0(self.client) + ')' : o ? '🚚 En livraison → ' + esc0(o.client) + ' (' + (o.delivered || 0) + '/' + o.qty + ')' : car && car.co && car.obj ? '🅿️ ' + (CITY_NAME[cityKeyAt(car.obj.position.x, car.obj.position.z)] || 'hors ville') + ' · ' + qD(pdist(car.obj.position.x, car.obj.position.z)) : isLogiCo(co) ? '🅿️ À l’entrepôt' : '🅿️ Au parking de l’usine';
+    const pic = v ? '<div style="width:150px;margin:0 auto">' + vThumbImg(v).replace('height:110px', 'height:94px') + '</div>' : '<img src="' + truckPic() + '" style="width:150px;height:94px">';
+    const sub = f.k === 'CO' ? (L.truck === 'pack' ? 'Pack Entrepreneur' : L.truck === 'rent' ? 'loué' : 'à toi') + ' · ' + TN(covMainType()) + ' · visible dans la ville' : car && car.co ? (car.co.mode === 'rent' ? 'loué ' + fmt$(car.co.rent) + ' / mois · loyer dans ' + Math.max(0, ECO.MONTH_DAYS - (GT.day - (car.co.day ?? GT.day))) + ' j' : 'acheté · à toi') : 'camion supplémentaire';
+    h += '<div class="mcard ' + (driving || o || self ? 'run' : 'idle') + '">' + pic + '<b>' + esc0(f.name) + '</b><small>' + sub + '</small><small>📦 ' + f.slots + ' emplacements · ' + f.slots * ECO.PILE + ' unités par voyage</small><div class="mrate">' + (e ? '👷 ' + esc0(e.name) + ' · ×' + ECO.empSpeed(co, e, 'chauffeur').toFixed(2) : '⛔ Pas de chauffeur') + '</div><span class="mst">' + st + '</span>'
+      + (f.k === 'CO' && tr ? '<button data-gpstruck="1">📍 Où est le camion ?</button>' : '') + (car && car.co ? '<button data-gpsveh="' + f.k + '">📍 Où est-il ?</button>' + (car.co.mode === 'rent' ? '<button data-covret="' + f.k + '">↩️ Rendre le véhicule</button>' : '') : '') + '</div>'; });
   h += '</div>';
-  if (allDrv.length < n) h += '<div class="ua"><b>👷 ' + (n - allDrv.length) + ' camion(s) sans chauffeur</b><small>Recrute à l’Agence d’emploi puis donne le poste « Chauffeur » (onglet Employés).</small><button data-gpsagency="1">📍 GPS vers l’Agence d’emploi</button></div>';
+  if (allDrv.length < n) h += '<div class="ua"><b>👷 ' + (n - allDrv.length) + ' véhicule(s) sans chauffeur</b><small>Recrute à l’Agence d’emploi puis donne le poste « Chauffeur » (onglet Employés).</small><button data-gpsagency="1">📍 GPS vers l’Agence d’emploi</button></div>';
   h += '<div class="ua"><b>📤 Livraisons clients</b>' + (ords.length ? ords.map(o => orderProg(co, o)).join('') : '<small>Aucune commande acceptée. Elles se prennent dans l’onglet Commandes.</small>') + '</div>';
   return h; }
 function facLive() { const el = document.getElementById('usine'); if (!el || el.style.display === 'none' || !FAC.open) return; const co = myCompany(), p = co && co.production; if (!p) return; const done = p.total - p.left, per = p.total / p.n;
@@ -8021,7 +8020,7 @@ function facRender0() {
     if (PACK_OFFICE(k)) items.push(['house', 'Bureau', od ? (shopName(od) || 'Bureaux') + packPlace(od.x, od.z) : 'aucun libre', OFFICE_RENT]); items.push(['trade', 'Camion de l’entreprise', 'avec ton logo', TRUCK_RENT]);
     const tiles = '<div class="wtiles">' + items.map(([ic, a, b, c]) => '<div class="wtile">' + IC(ic) + '<b>' + a + '</b><small>' + b + '</small><em>' + $(c) + ' / mois</em></div>').join('') + '</div>';
     const list = '<ul class="ux">' + items.map(([, a, b, c]) => '<li>' + a + ' · ' + b + ' — ' + $(c) + ' / mois</li>').join('') + '</ul>';
-    const indep = [...(isLogi(k) ? [] : [[SECI[k] || 'hammer', F.n, 'achat ' + $(ECO.FACTORY_PRICE[k]) + ' ou location ' + $(facRentK(k)) + ' / mois', 'agence immobilière ou devant une usine']]), ['box', 'Entrepôt', 'petit : ' + $(ECO.WAREHOUSE.petit.rentMonth) + ' / mois ou ' + $(ECO.WAREHOUSE.petit.buy) + ' · grand : ' + $(ECO.WAREHOUSE.grand.rentMonth) + ' / mois ou ' + $(ECO.WAREHOUSE.grand.buy), 'devant l’entrepôt'], ['house', 'Bureau', 'location ' + $(OFFICE_RENT) + ' / mois' + (PACK_OFFICE(k) ? '' : ' (facultatif)'), 'devant un immeuble de bureaux'], ['trade', 'Camion', 'achat ' + $(TRUCK_PRICE) + ' ou location ' + $(TRUCK_RENT) + ' / mois', 'concession']];
+    const indep = [...(isLogi(k) ? [] : [[SECI[k] || 'hammer', F.n, 'achat ' + $(ECO.FACTORY_PRICE[k]) + ' ou location ' + $(facRentK(k)) + ' / mois', 'agence immobilière ou devant une usine']]), ['box', 'Entrepôt', 'petit : ' + $(ECO.WAREHOUSE.petit.rentMonth) + ' / mois ou ' + $(ECO.WAREHOUSE.petit.buy) + ' · grand : ' + $(ECO.WAREHOUSE.grand.rentMonth) + ' / mois ou ' + $(ECO.WAREHOUSE.grand.buy), 'devant l’entrepôt'], ['house', 'Bureau', 'location ' + $(OFFICE_RENT) + ' / mois' + (PACK_OFFICE(k) ? '' : ' (facultatif)'), 'devant un immeuble de bureaux'], ['trade', 'Véhicules', (() => { const cv = VCAT.filter(covOk).map(v => covRent(v.price)); return cv.length ? 'location ' + $(Math.min(...cv)) + ' à ' + $(Math.max(...cv)) + ' / mois ou achat, selon le type (fourgon, porteur, benne, semi-remorque)' : 'achat ' + $(TRUCK_PRICE) + ' ou location ' + $(TRUCK_RENT) + ' / mois'; })(), 'concession']];
     const nav = (next) => '<div class="wnav">' + back + next + '</div>';
     if (C.step === 2) { h += '<div class="whero gold">' + IC('crown') + '<div><b>Pack Entrepreneur de la mairie</b><small>' + F.n + ' · tout est prêt dès la signature, en location sous contrat</small></div><div class="wprice"><b>' + $(rent) + '</b><small>par mois</small></div></div>' + tiles
       + '<div class="wfacts"><span>' + IC('calendar') + 'Engagement <b>' + months + ' mois</b></span><span>' + IC('clock') + '1 mois = <b>' + ECO.MONTH_DAYS + ' jours</b>&nbsp;de jeu</span><span>' + IC('cash') + 'Total <b>' + $(rent * months) + '</b></span></div>' + (A.ok ? '' : '<p class="wwarn">' + IC('warn') + 'Pack indisponible : pas assez de bâtiments libres pour ce secteur.</p>') + nav('<button class="go" data-cs="next">Suivant : installation indépendante →</button>'); }
@@ -8171,10 +8170,11 @@ function facRender0() {
     for (const o of os) { const st = co.stockProd[o.pid] || 0;
       h += '<tr><td>' + esc(o.client) + '</td><td>' + ECO.itemName(o.pid) + '</td><td>' + o.qty + (o.state === 'acceptée' ? ' (stock ' + st + ')' : '') + '</td><td>' + o.amount.toLocaleString('fr-FR') + ' $' + (['offre', 'acceptée'].includes(o.state) && coCost(co, o.pid) != null ? (() => { const g = o.amount - coCost(co, o.pid) * o.qty; return '<br><small class="' + (g < 0 ? 'ml' : 'mk') + '">marge ' + mgnTxt(g) + '</small>'; })() : '') + '</td><td>' + (['offre', 'acceptée'].includes(o.state) ? fmtMin(o.deadline - now) : '—') + '</td><td>' + o.state + '</td><td>' +
         (o.state === 'offre' ? '<button data-ord="' + o.id + '|accept">Accepter</button><button data-ord="' + o.id + '|refuse">Refuser</button>' : o.state === 'acceptée' ? (o.mode ? '<small>' + ECO.MODES[o.mode] + ' · ' + (o.delivered || 0) + '/' + o.qty + ' livrés' + (o.loaded ? ' · ' + o.loaded + ' en route' : '') + (o.ext > 0 ? ' · en attente d’un transporteur' : '') + '</small>' : '<button data-ord="' + o.id + '|deliver">Livrer…</button>') + '<button data-ord="' + o.id + '|abandon">Abandonner</button>' : '') + '</td></tr>';
-      if (FAC.deliv === o.id && o.state === 'acceptée' && !o.mode) { const cap = ECO.capacityFor(o.pid, 20), trips = Math.ceil((o.qty - (o.delivered || 0)) / cap), tm = tripMinutes(o);
-        h += '<tr><td colspan=7><div class="ua"><b>Comment livrer ' + o.qty + ' × ' + ECO.itemName(o.pid) + ' à ' + esc(o.client) + ' ?</b><small>Camion de l’entreprise : ' + cap + ' par voyage → ' + trips + ' voyage' + (trips > 1 ? 's' : '') + ' · trajet ≈ ' + fmtMin(tm) + ' de jeu · stock actuel ' + st + '</small>' +
-          '<button data-mode="' + o.id + '|self">🚚 Livrer soi-même — le camion sort sur la zone de chargement, tu conduis jusqu’à la destination (allers-retours si besoin)</button>' +
-          '<button data-mode="' + o.id + '|npc" ' + (ECO.hasDriver(co) && !wevOn('greve') ? '' : 'disabled') + '>' + (wevOn('greve') ? '✊ Grève des transports — ' : '') + '👷 Mon chauffeur PNJ — il charge et livre tout seul, sans frais (salaire déjà payé)' + (ECO.hasDriver(co) ? '' : ' · recrute un chauffeur') + '</button>' +
+      if (FAC.deliv === o.id && o.state === 'acceptée' && !o.mode) { const left = o.qty - (o.delivered || 0), tm = tripMinutes(o), trips = (sl) => { const n = Math.ceil(left / ECO.capacityFor(o.pid, sl)); return ECO.capacityFor(o.pid, sl) + ' par voyage → ' + n + ' voyage' + (n > 1 ? 's' : ''); };
+        const busy = new Set((co.orders || []).filter(x => x.state === 'acceptée' && x.mode && x.veh).map(x => x.veh)), mine = fleet().filter(f => (f.k === 'CO' || f.car) && !busy.has(f.k)).sort((a, b) => b.slots - a.slots), nv = npcVeh(co); // the vehicles the player can drive himself, largest first
+        h += '<tr><td colspan=7><div class="ua"><b>Comment livrer ' + o.qty + ' × ' + ECO.itemName(o.pid) + ' à ' + esc(o.client) + ' ?</b><small>Chaque véhicule charge selon son type · trajet ≈ ' + fmtMin(tm) + ' de jeu · stock actuel ' + st + '</small>' +
+          (mine.length ? mine.slice(0, 6).map(f => '<button data-mode="' + o.id + '|self|' + f.k + '">🚚 Livrer soi-même avec ' + esc(f.name) + ' — ' + trips(f.slots) + ' · il sort sur la zone de chargement, tu conduis jusqu’à la destination</button>').join('') : '<button data-mode="' + o.id + '|self">🚚 Livrer soi-même — il te faut un véhicule de l’entreprise (concession : location ou achat)</button>') +
+          '<button data-mode="' + o.id + '|npc" ' + (ECO.hasDriver(co) && !wevOn('greve') ? '' : 'disabled') + '>' + (wevOn('greve') ? '✊ Grève des transports — ' : '') + '👷 Mon chauffeur PNJ — il charge et livre tout seul, sans frais (salaire déjà payé) · avec ' + esc(nv.name || 'le camion') + ' : ' + trips(nv.slots) + (ECO.hasDriver(co) ? '' : ' · recrute un chauffeur') + '</button>' +
           '<button data-mode="' + o.id + '|ext" ' + (wevOn('greve') ? 'disabled' : '') + '>' + (wevOn('greve') ? '✊ Grève des transports — ' : '') + '🏢 Entreprise extérieure — un transporteur accepte la mission et livre, frais ' + Math.round(ECO.EXT_FEE * 100) + ' % du montant</button></div></td></tr>'; } }
     h += '</table>';
   } else if (FAC.tab === 'finances') { const $ = (v) => Math.round(v).toLocaleString('fr-FR') + ' $', dc = ECO.dailyCosts(co), sal = (co.employees || []).reduce((a, e) => a + ECO.empPay(e), 0);
@@ -8224,7 +8224,7 @@ function recruitMenu(d) { const co = myCompany(); if (!co) return openMenu('🧑
     r.push({ sep: '👤 ' + p.name + ' · ' + ECO.SPECS[p.spec] + ' · ' + L2.n + ' (' + Math.round(p.xp) + ' XP) · ' + L2.pay + ' $ / jour · vitesse ouvrier ×' + ECO.empSpeed(co, e, 'fabrication').toFixed(2) + ', chauffeur ×' + ECO.empSpeed(co, e, 'chauffeur').toFixed(2) });
     for (const [role, rn] of [['fabrication', 'ouvrier'], ['chauffeur', 'chauffeur'], [null, 'sans poste']]) r.push({ t: '➕ Recruter ' + p.name.split(' ')[0] + ' — ' + rn, dis: role && fp[role] <= 0, fn: () => { ECO.hire(co, role, p.name, p); list.splice(list.indexOf(p), 1); phoneNotify('🧑‍💼 ' + co.name, p.name + ' recruté' + (role ? ' (' + rn + ')' : ' (à placer dans l’onglet Employés)')); recruitMenu(d); }, keep: true }); }
   openMenu('🧑‍💼 Recrutement pour ' + co.name, r, 'Salaire payé chaque jour sur la trésorerie de l’entreprise. Il augmente avec l’expérience.'); }
-const truckCount = () => (L.truck ? 1 : 0) + (L.trucksX || []).length;
+const truckCount = () => (L.truck ? 1 : 0) + (L.trucksX || []).length + covList().length; // every vehicle of the fleet takes one chauffeur
 // ---- Directeur tab (Dec 2026): the player sets the strategy of the NPC manager; the table shows, product by product, what he will do with these settings
 const coCost = (co, id) => ECO.companyProducts(co).includes(id) ? ECO.costPlan(co, id).cost : null; // cost price of one unit (materials + transport), for the margin shown in the screens
 const mgnTxt = (g) => (g >= 0 ? '+' : '−') + (Math.round(Math.abs(g) * 100) / 100).toLocaleString('fr-FR') + ' $';
@@ -8291,6 +8291,8 @@ function bindFac(el) {
   el.querySelectorAll('[data-cashout]').forEach(b => b.onclick = () => { const v = Math.floor(co.cash); co.cash -= v; L.bank += v; updateMissionHud(); facRender(); });
   el.querySelectorAll('[data-post]').forEach(b => b.onchange = () => { const e = co.employees.find(x => x.id === b.dataset.post), v = b.value || null; if (v && v !== e.role && freePosts(co)[v] <= 0) return facRender(); e.role = v; if (!ECO.hasWorker(co) && co.auto) co.auto.on = false; facRender(); });
   el.querySelectorAll('[data-gpsagency]').forEach(b => b.onclick = () => gpsTo('emploi', 'Agence d’emploi'));
+  el.querySelectorAll('[data-gpsveh]').forEach(b => b.onclick = () => { const c = covList().find(x => carKey(x) === b.dataset.gpsveh); if (!c) return; L.gps = c.obj.position.clone(); L.gpsLabel = c.name; closeFactory(); banner('📍 GPS : ' + c.name, 1400); });
+  el.querySelectorAll('[data-covret]').forEach(b => b.onclick = () => { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Confirmer le retour (le mois en cours n’est pas remboursé)'; return; } const c = covList().find(x => carKey(x) === b.dataset.covret); if (c && covReturn(c)) facRender(); });
   el.querySelectorAll('[data-gpstruck]').forEach(b => b.onclick = () => { const t = companyTruck(); if (!t) return; L.gps = t.obj.position.clone(); L.gpsLabel = 'Camion de l’entreprise'; closeFactory(); banner('📍 GPS : camion de l’entreprise — monte dedans (E) pour le conduire', 2200); });
   el.querySelectorAll('[data-gpsdeal]').forEach(b => b.onclick = () => { const d = doors.filter(x => x.service === 'concession').sort((a, b2) => pdist(a.x, a.z) - pdist(b2.x, b2.z))[0]; if (!d) return; L.gps = new THREE.Vector3(d.x, 0, d.z); L.gpsLabel = 'Concession'; closeFactory(); banner('📍 GPS : concession', 1600); });
   el.querySelectorAll('[data-addmach]').forEach(b => b.onclick = () => { const r = ECO.buyMachine(co); if (r.ok) toast('Machine supplémentaire installée · −' + r.cost + ' $'); say2(r); });
@@ -8299,9 +8301,12 @@ function bindFac(el) {
   el.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { const [id, s] = b.dataset.pr.split('|'); say2(ECO.setGridPrice(co, id, ECO.salePrice(co, id) + (s === '+' ? 1 : -1) * ECO.itemPrice(id) * 0.05, GT.day)); });
   el.querySelectorAll('[data-lock]').forEach(b => b.onclick = () => { const r = ECO.lockGrid(co, GT.day); if (r.ok) toast('Grille de prix verrouillée jusqu’au jour ' + r.until + ' (lundi)', 'ok'); say2(r); });
   el.querySelectorAll('[data-fire]').forEach(b => b.onclick = () => { ECO.fire(co, b.dataset.fire); facRender(); });
-  el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { const [id, mode] = b.dataset.mode.split('|'); if (mode !== 'self' && wevOn('greve')) { banner('✊ Grève des transports : livraison PNJ indisponible', 1800); return; } const o = co.orders.find(x => x.id === id);
-    const r = ECO.startDelivery(co, id, mode, { slots: 20, tripMin: tripMinutes(o), wait: Math.round(rr(30, 120)) }); if (!r.ok) return say2(r); FAC.deliv = null; if (mode !== 'self') { try { yardTruck(yardOf('fac'), 'out', 'V_Truck_030', 40); } catch (e) {} toast(mode === 'npc' ? 'Ton chauffeur part livrer ' + o.client : 'Un transporteur extérieur prend la livraison pour ' + o.client); }
-    if (mode === 'self') { const tr = companyTruck(); if (!tr) return banner('Il te faut un camion : concession (achat ou location) ou Pack Entrepreneur', 2000); const l = ECO.loadCargo(co, id);
+  el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { const [id, mode, vk] = b.dataset.mode.split('|'); if (mode !== 'self' && wevOn('greve')) { banner('✊ Grève des transports : livraison PNJ indisponible', 1800); return; } const o = co.orders.find(x => x.id === id);
+    const fv = mode === 'self' ? fleet().find(f => f.k === vk && (f.k === 'CO' || f.car)) : mode === 'npc' ? npcVeh(co) : null; // the vehicle chosen (self) or the largest free one (chauffeur); the outside carrier brings its own truck
+    if (mode === 'self' && !fv) return banner('Il te faut un véhicule de l’entreprise : concession (location ou achat) ou Pack Entrepreneur', 2200);
+    const r = ECO.startDelivery(co, id, mode, { slots: fv ? fv.slots : 20, tripMin: tripMinutes(o), wait: Math.round(rr(30, 120)) }); if (!r.ok) return say2(r); FAC.deliv = null; if (fv && fv.k) o.veh = fv.k;
+    if (mode !== 'self') { try { yardTruck(yardOf('fac'), 'out', fv && fv.car && fv.car.vmp ? 'V_' + fv.car.vmp : 'V_Truck_030', 40); } catch (e) {} toast(mode === 'npc' ? 'Ton chauffeur part livrer ' + o.client + (fv && fv.name ? ' (' + fv.name + ')' : '') : 'Un transporteur extérieur prend la livraison pour ' + o.client); }
+    if (mode === 'self') { const tr = fv.k === 'CO' ? companyTruck() : fv.car; if (!tr) return banner('Il te faut un camion : concession (achat ou location) ou Pack Entrepreneur', 2000); const l = ECO.loadCargo(co, id); if (l.ok) o.veh = covKey(tr);
       { const f = myFactory(), sp = f && facSpots()[f.i], dk = sp && sp.yard && sp.yard.zone; if (dk && player.inCar !== tr) { tr.obj.position.set(dk.x, SW + 0.24, dk.z); tr.obj.rotation.y = -Math.PI / 2; tr.speed = 0; } } /* as the button says: the truck comes out on the yellow loading dock, nose toward the gate */
       closeFactory(); const p = destPos(o); delivMarker(p); L.gps = p.clone(); L.gpsLabel = o.client; banner(l.ok ? '🚚 Camion chargé (' + l.n + ') sur la zone de chargement : conduis jusqu’à ' + o.client : l.why, 2600); }
     else { banner(mode === 'npc' ? '👷 Le chauffeur part livrer (' + r.trips + ' voyage' + (r.trips > 1 ? 's' : '') + ')' : '🏢 Mission publiée : un transporteur va l’accepter', 2000); facRender(); } });
@@ -9375,6 +9380,50 @@ function vehSpecs(n, cat) {
 async function loadVFix() { if (Object.keys(VFIX).length) return VFIX; try { VFIX = await (await fetch(BASE + 'vmp/fix.json?' + ASSET_V)).json(); } catch (e) { VFIX = {}; } return VFIX; }
 // pack models taken out of the game after the vehicle audit: Truck_002 (stray geometry 2.5 m beside the bus: body off its wheels), Construction_003 (no wheel at all); kept in the atlas order, never sold nor driven
 const VMP_OFF = new Set(['Truck_002', 'Construction_003']);
+// ---- company vehicles (Dec 2026 « louer au mois les camions réservés aux entreprises… selon le type de camion »): the goods vehicles of the pack
+// (semi-remorques, porteurs, fourgons, bennes, pick-up pro) are rented (≈ 1/25 of the price per game month) or bought by the player's company at the dealership.
+// Each one is a truck of the fleet (1 chauffeur per vehicle) and carries by its type, for the factory deliveries, the parcels and the raw materials, loaded and unloaded as with the company truck.
+const COV_SLOTS = { pick: 8, fourg: 10, port: 20, benne: 20, semi: 40 }; // load space by type, in slots (a slot = a pile of 10 units)
+const covRent = (p) => Math.max(50, Math.round(p / 25 / 50) * 50);
+const covOk = (v) => !!v && !!v.business && COV_SLOTS[v.type] != null && !v.hide;
+function covList() { return (L.owned || []).filter(c => c && c.co); }
+function covMainType() { const n = coTruckModel(myCompany()); return (VFIX[n] && VFIX[n].t) || 'port'; } // the main truck (Pack / former purchase): Truck_030 porteur, Truck_019 semi
+function covType(car) { if (!car) return null; if (car === coTruck) return covMainType(); const v = car.vmp && VCAT.find(q => q.n === car.vmp); return v ? v.type : null; }
+function isCov(car) { return !!car && (car === coTruck || !!car.co) && !!myCompany(); } // a vehicle the company works with
+function covSlots(car) { return COV_SLOTS[covType(car)] || 20; }
+const covKey = (car) => car === coTruck ? 'CO' : carKey(car);
+function fleet() { // the company's vehicles: the main truck, the former extra trucks (no model, 20 slots) and the vehicles rented or bought at the dealership
+  const F = []; if (L.truck) F.push({ k: 'CO', slots: COV_SLOTS[covMainType()] || 20, name: 'Camion principal', car: coTruck });
+  (L.trucksX || []).forEach((t, i) => F.push({ k: 'X' + i, slots: 20, name: 'Camion supplémentaire', x: t }));
+  for (const c of covList()) F.push({ k: carKey(c), slots: covSlots(c), name: c.name || 'Véhicule', car: c }); return F; }
+function npcVeh(co) { // the largest vehicle free for a chauffeur's delivery (not driven by the player, not already out on another delivery)
+  const busy = new Set((co.orders || []).filter(o => o.state === 'acceptée' && o.mode && o.veh).map(o => o.veh)), F = fleet().sort((a, b) => b.slots - a.slots);
+  return F.find(f => !busy.has(f.k) && !(f.car && player.inCar === f.car)) || F[0] || { k: null, slots: 20 }; }
+function covSpot() { // a free truck bay of the company's site: the factory yard, then the warehouse's truck parking (the main truck keeps its own place)
+  const co = myCompany(), S = [], taken = (p) => parkedPlayerCars.some(c => c.obj && c.obj.parent && Math.hypot(c.obj.position.x - p.x, c.obj.position.z - p.z) < 3.5);
+  if (!isLogiCo(co)) { const f = myFactory(), s = f && facSpots()[f.i]; if (s && s.yard && s.yard.bays) for (const b of [...s.yard.bays].reverse()) S.push({ x: b.x, z: b.z, r: 0, at: 'usine' }); } // nose to the back row
+  const m = myWarehouse(); if (m) { initWarehouses(); const w = WH.list.find(x => x.d.id === m.id); if (w) w.park.forEach((p, k) => { if (!(k === 0 && L.truck && isLogiCo(co))) S.push({ x: p.x, z: p.z, r: -Math.PI / 2, at: 'entrepôt' }); }); } // nose to the east fence
+  return S.find(p => !taken(p)) || null; }
+const covName = (v) => v.tname + ' (' + v.n.replace(/_/g, ' ') + ')';
+function covLogo() { const co = myCompany(); if (!co) return; if (!co.logo) co.logo = defaultLogo(co); applyLogo(co); }
+async function covGet(d, v, mode) { // rent or buy a goods vehicle for the company: it waits on a truck bay of the company's site (or in front of the dealership), with the logo
+  const co = myCompany(); if (!co || !covOk(v)) return null; const cost = mode === 'rent' ? covRent(v.price) : v.price; if (!payMoney(cost)) return null;
+  const sp = covSpot(), o = d && d.out ? d.out : [0, 1], pos = sp || (d ? { x: d.x + o[0] * 3 + o[1] * 5, z: d.z + o[1] * 3 + o[0] * 5, r: Math.atan2(o[1], -o[0]) } : { x: player.pos.x + 4, z: player.pos.z, r: 0 });
+  const car = await buyVeh(d, v, pos); car.co = { mode, day: GT.day, rent: mode === 'rent' ? cost : 0 }; car.name = covName(v); covLogo();
+  if (sp) { const b = new THREE.Box3().setFromObject(car.obj), len = Math.max(b.max.x - b.min.x, b.max.z - b.min.z), sh = Math.max(0, len / 2 - 5.8); // longer than the 12 m bay (15 m car carrier): its nose stays at the back of the bay, the rear sticks out into the yard
+    if (sh > 0) car.obj.position.add(new THREE.Vector3(Math.sin(sp.r) * sh, 0, Math.cos(sp.r) * sh)); }
+  const where = sp ? (sp.at === 'usine' ? 'sur un emplacement camion de ton usine' : 'au parking camions de ton entrepôt') : 'devant la concession';
+  L.gps = car.obj.position.clone(); L.gpsLabel = v.tname + ' · ' + co.name;
+  phoneNotify('🚚 ' + co.name, v.tname + ' ' + (mode === 'rent' ? 'loué ' + fmt$(cost) + ' / mois' : 'acheté ' + fmt$(cost)) + ' : il t’attend ' + where + ' · ' + covSlots(car) + ' emplacements (' + covSlots(car) * ECO.PILE + ' unités)');
+  banner('🚚 ' + v.tname + (mode === 'rent' ? ' loué' : ' acheté') + ' : il t’attend ' + where + ' (GPS)', 2400); return car; }
+function covReturn(car, why) { // end of a rental (by the player, or unpaid rent / no company any more): the vehicle goes back to the dealership
+  const co = myCompany(), k = carKey(car), C = (L.cargo || {})[k], P = (co && co.dlvLoad && co.dlvLoad[k]) || [];
+  if (!why) { if (player.inCar === car) { banner('Descends du véhicule pour le rendre', 1600); return false; }
+    if ((C && Object.values(C).some(q => q > 0)) || P.length || trunkUsed(car) || (co && (co.orders || []).some(o => o.state === 'acceptée' && o.mode && o.veh === k && (o.mode !== 'self' || o.loaded)))) { banner('⚠️ Ce véhicule est chargé ou en livraison : termine d’abord (chargement, colis, coffre)', 2600); return false; } }
+  if (player.inCar === car) player.inCar = null;
+  scene.remove(car.obj); const i = parkedPlayerCars.indexOf(car); if (i >= 0) parkedPlayerCars.splice(i, 1); const j = (L.owned || []).indexOf(car); if (j >= 0) L.owned.splice(j, 1);
+  if (L.cargo) delete L.cargo[k]; if (co && co.dlvLoad) delete co.dlvLoad[k]; L.parkedCars = (L.parkedCars || []).filter(s => s.car !== car); if (GAR.sel === car) GAR.sel = null;
+  setTimeout(trimDrivers, 0); phoneNotify('🚚 Location', (car.name || 'Véhicule') + ' rendu à la concession' + (why ? ' (' + why + ')' : '')); return true; }
 async function loadVCat() {
   try { const [info] = await Promise.all([fetch(BASE + 'vmp/info.json').then(r => r.json()), loadVFix()]); VCAT = info.map(i => ({ n: i.n, cat: i.cat, ...vehSpecs(i.n, i.cat) })); for (const v of VCAT) if (VMP_OFF.has(v.n)) v.hide = true; } catch (e) { VCAT = []; }
 }
@@ -9464,6 +9513,14 @@ async function dealerUI2(d) {
     c.innerHTML = vThumbImg(v) + '<div class="dtop"><b></b><span class="dtype">' + v.tname + '</span></div><div class="dprice">' + fmt$(v.price) + '</div>' + vSpecTiles(v, DSTATE.sort.replace(/d$/, ''))
       + '<div class="dbadges">' + (exclusiveCity(v.n) ? '<span class="x">★ Exclusivité de la ville</span>' : '') + (v.electric ? '<span class="e">🔋 Électrique</span>' : '') + (v.business ? '<span class="b">🏢 Entreprises</span>' : '') + '</div>';
     c.querySelector('.dtop b').textContent = v.n.replace(/_/g, ' ');
+    if (covOk(v)) { // goods vehicle: rented by the month or bought by the player's company (Dec 2026)
+      const sl = COV_SLOTS[v.type], cap = document.createElement('div'); cap.className = 'dcap'; cap.textContent = '🚚 Pour ton entreprise : ' + sl + ' emplacements · ' + sl * ECO.PILE + ' unités par voyage'; c.append(cap);
+      const co = myCompany(), rent = covRent(v.price);
+      if (!co || !L.permis) { const b0 = document.createElement('button'); b0.className = 'dbuy'; b0.disabled = true; b0.textContent = !co ? 'Réservé aux entreprises · crée la tienne à la mairie' : 'Permis requis'; c.append(b0); grid.append(c); continue; }
+      const row = document.createElement('div'); row.className = 'dbuy2'; c.append(row);
+      for (const [mode, price, lab] of [['rent', rent, 'Louer ' + fmt$(rent) + ' / mois'], ['buy', v.price, 'Acheter']]) { const b2 = document.createElement('button'); b2.className = 'dbuy'; const ok = M.money + Math.max(0, L.bank) >= price; b2.textContent = ok ? lab : 'Fonds insuffisants'; b2.disabled = !ok;
+        b2.onclick = () => { b2.textContent = 'Confirmer : ' + fmt$(price) + (mode === 'rent' ? ' / mois' : ''); b2.classList.add('ok'); b2.onclick = () => { b2.disabled = true; covGet(d, v, mode).then(car => { if (car) closeMenu(); else b2.disabled = false; }); }; }; row.append(b2); }
+      grid.append(c); continue; }
     const can = L.permis && !v.business, rich = M.money + Math.max(0, L.bank) >= v.price;
     const btn = document.createElement('button'); btn.className = 'dbuy'; btn.textContent = v.business ? 'Réservé aux entreprises' : !L.permis ? 'Permis requis' : rich ? 'Acheter' : 'Fonds insuffisants'; btn.disabled = !can;
     btn.onclick = () => { btn.textContent = 'Confirmer : ' + fmt$(v.price); btn.classList.add('ok'); btn.onclick = () => { if (!payMoney(v.price)) return; buyVeh(d, v); closeMenu(); }; };
@@ -9677,6 +9734,8 @@ function vehiclePanel(car) {
   const id = document.createElement('div'); id.className = 'vmid'; body.append(id);
   const spec = v || { noFuel: car.noFuel, electric: energy, cons: car.cons || 7, seats: 5, trunk: 0, power: car.power || 0, tank: car.tank || 50 };
   id.innerHTML = (v ? vThumbImg(v) : '') + '<div>' + (v ? '<div class="dprice">Valeur ' + fmt$(v.price) + '</div>' : '') + vSpecTiles(spec, '') + '</div>';
+  if (car.co) { const cs = document.createElement('div'); cs.className = 'vmsec'; const co = myCompany(), sl = covSlots(car); body.append(cs); // vehicle of the company (rented or bought at the dealership)
+    cs.innerHTML = '<h4>🏢 Véhicule de l’entreprise</h4><p class="vmnote"></p>'; cs.querySelector('p').textContent = (co ? co.name + ' · ' : 'Plus d’entreprise : il ne sert plus aux livraisons · ') + (car.co.mode === 'rent' ? 'loué ' + fmt$(car.co.rent) + ' / mois, prochain loyer dans ' + Math.max(0, ECO.MONTH_DAYS - (GT.day - (car.co.day ?? GT.day))) + ' jours' : 'acheté, à toi') + ' · charge ' + sl + ' emplacements (' + sl * ECO.PILE + ' unités par voyage) pour les livraisons d’usine, les colis et les matières premières.'; }
   // state
   const st = document.createElement('div'); st.className = 'vmsec'; st.innerHTML = '<h4>État</h4>'; body.append(st);
   const gauge = (lab, pct, sub) => { const r = document.createElement('div'); r.className = 'qbar'; r.innerHTML = '<div class="qbt"><span></span><b>' + Math.round(pct) + ' %</b></div><i><u class="t-' + (pct < 25 ? 'bad' : pct < 60 ? 'mid' : 'ok') + '" style="width:' + Math.max(0, Math.min(100, pct)) + '%"></u></i>'; r.querySelector('span').textContent = lab + (sub ? ' · ' + sub : ''); st.append(r); };
@@ -9700,6 +9759,7 @@ function vehiclePanel(car) {
   if (near) A('🚗 Monter dans le véhicule', () => { closeMenu(); toggleCar(); }, 'pri');
   else A('📍 GPS vers mon véhicule', () => { L.gps = car.obj.position.clone(); L.gpsLabel = car.name || 'Mon véhicule'; closeMenu(); banner('📍 GPS : ' + (car.name || 'mon véhicule'), 1400); }, 'pri');
   A('🔧 Garage le plus proche', () => { const s = nearestSpot('garage'); if (s) { L.gps = s.pos.clone(); L.gpsLabel = 'Garage'; } closeMenu(); banner('📍 GPS : garage', 1400); });
+  if (car.co && car.co.mode === 'rent') { let sure = false; A('↩️ Rendre le véhicule (fin de location)', function () { if (!sure) { sure = true; this.textContent = 'Confirmer le retour (le mois en cours n’est pas remboursé)'; return; } if (covReturn(car)) closeMenu(); }); }
   A('Fermer (Échap)', () => closeMenu());
 }
 // street parking: one ticket per car (like a plate), valid until it expires wherever the car stands in the paid zone; every parked car is followed
@@ -9928,7 +9988,7 @@ function vipRoadSpot(x, z) { // nearest road centre-line point and its direction
     if (Math.min(dx, dz) <= 8.5) return dx <= dz ? { x: gx, z: Math.max(L0z, Math.min(L0z + c.n * P, z)), d: [0, 1], lane: LANE } : { x: Math.max(L0x, Math.min(L0x + c.n * P, x)), z: gz, d: [1, 0], lane: LANE }; } // street (4 m each side of the centre line) + its pavement
   let best = null; for (const r of WORLD_ROADS) { if (r.rail || !r.w) continue; const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts;
     for (let k = 0; k + 1 < P2.length; k++) { const [ax, az] = P2[k], [bx, bz] = P2[k + 1], vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2)), px = ax + vx * t, pz = az + vz * t, d = Math.hypot(x - px, z - pz);
-      if (d <= r.w / 2 + 3.5 && (!best || d < best.dist)) { const l = Math.sqrt(L2); best = { x: px, z: pz, d: [vx / l, vz / l], dist: d, lane: r.hw ? HW.lanes[1] : LANE }; } } } // country road, track, motorway (outer lane): the road itself or 3.5 m beside it
+      if (d <= r.w / 2 + 3.5 && (!best || d < best.dist)) { const l = Math.sqrt(L2); best = { x: px, z: pz, d: [vx / l, vz / l], dist: d, lane: LANE }; } } } // country road, track, motorway (one lane each way): the road itself or 3.5 m beside it
   return best; }
 function vipStopAt(s, px, pz) { const rx = -s.d[1], rz = s.d[0], sg = (px - s.x) * rx + (pz - s.z) * rz >= 0 ? 1 : -1, ux = s.d[0] * sg, uz = s.d[1] * sg; // travel so that the player's side of the road is on the right
   return { stop: new THREE.Vector3(s.x - uz * s.lane, RT + 0.24, s.z + ux * s.lane), u: new THREE.Vector3(ux, 0, uz) }; }
@@ -11865,6 +11925,48 @@ function start() {
           for (const n of L2) { if (/^V_/.test(n)) await loadVeh(n.slice(2)).catch(() => {}); if (!proto[n]) continue; const o = makeObject(n), x = 3000 + (k % 4) * 7, z = 3000 + Math.floor(k / 4) * 8; o.position.set(x, 300, z); o.rotation.y = Math.PI / 2; scene.add(o); spinWheels(o, 3, 0.37);
             for (const w of o.userData.wheels || []) w.pv.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(0xff2020); } }); k++; }
           camera.position.set(3010, 302.5, 3017); controls.target.set(3010, 300.6, 3004); controls.update(); })();
+      } else if (auto === 'angles') { game.on = true; window.PENDING = (async () => { const out = []; // every road segment that is not along x or z, and every bend that is not 90°
+          const kind = (r) => r.rail ? 'rail' : r.hw ? 'hw' : r.track ? 'track' : r.air ? 'air' : r.ic ? 'ic' : r.icName ? 'v:' + r.icName : r.closed ? 'closed' : 'road';
+          WORLD_ROADS.forEach((r, i) => { if (r.rail) return; const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; const bad = []; for (let k = 1; k < P2.length; k++) { const dx = P2[k][0] - P2[k - 1][0], dz = P2[k][1] - P2[k - 1][1], L = Math.hypot(dx, dz); if (L < 0.5) continue; const a = Math.atan2(dz, dx) * 180 / Math.PI, m = ((a % 90) + 90) % 90; if (Math.min(m, 90 - m) > 0.5) bad.push(Math.round(a) + '°/' + Math.round(L) + 'm@' + Math.round(P2[k - 1][0]) + ',' + Math.round(P2[k - 1][1])); }
+            if (bad.length) out.push(i + ' ' + kind(r) + ' n=' + r.pts.length + ' ' + bad.slice(0, 4).join(' ')); });
+          for (const r of WORLD_ROADS.filter(r => r.track)) out.push('TRK ' + r.icName + ' ' + r.pts.map(p => Math.round(p[0]) + ',' + Math.round(p[1])).join(' > '));
+          out.push('TOTAL roads ' + WORLD_ROADS.filter(r => !r.rail).length); for (const l of out) console.log('ANG ' + l); console.log('ANG done'); })();
+      } else if (auto === 'covtest') { game.on = true; window.PENDING = (async () => { const out = {}; try { // company vehicles: rent / buy at the dealership, bays, logo, capacity by type, self and chauffeur deliveries, monthly rent, return, save
+          if (!VCAT.length) await loadVCat(); const E = ecoState(); delete E.companies[playerId()]; ECO.createCompany(E.companies, playerId(), 'Test Trans', Q.get('k') || 'scierie'); const co = myCompany(); co.cash = 60000; L.bank = 900000; M.money = 1000; L.permis = true; L.truck = null; L.trucksX = [];
+          const logi = isLogiCo(co); initWarehouses(); if (!logi) L.fac = { i: 0, mode: 'buy', day: GT.day }; else { const w = WH.list.find(w => w.size === 'grand') || WH.list[0]; L.wh = { [w.d.id]: { mode: 'rent', size: w.size, extra: 0, day: GT.day, store: ECO.newStore(10) } }; }
+          const d = doors.find(x => x.service === 'concession'); DSTATE.cat = 'truck'; DSTATE.type = ''; DSTATE.page = 0; DSTATE.energy = ''; await dealerUI2(d);
+          out.cards = [...document.querySelectorAll('#menu .dcar')].slice(0, 12).map(c => [c.querySelector('.dtop b').textContent, (c.querySelector('.dcap') || {}).textContent || '-', [...c.querySelectorAll('button')].map(b => b.textContent + (b.disabled ? '(off)' : '')).join(' / ')].join(' | '));
+          if (Q.get('view') === 'cat') { console.log('COVT ready'); return; } closeMenu();
+          const pick = (t, i = 0) => VCAT.filter(v => covOk(v) && v.type === t).sort((a, b) => a.price - b.price)[i];
+          const vs = { semi: Q.get('sn') ? VCAT.find(v => v.n === Q.get('sn')) : pick('semi', +(Q.get('si') || 0)), four: pick('fourg'), port: pick('port') }; out.models = Object.fromEntries(Object.entries(vs).map(([k, v]) => [k, v.n + ' ' + v.price + '$ loc ' + covRent(v.price)]));
+          const b0 = L.bank + M.money, cS = await covGet(d, vs.semi, 'rent'), cF = await covGet(d, vs.four, 'buy'), cP = await covGet(d, vs.port, 'rent'); out.paid = [b0 - (L.bank + M.money), covRent(vs.semi.price) + vs.four.price + covRent(vs.port.price)];
+          const P = (c) => [Math.round(c.obj.position.x), Math.round(c.obj.position.z), +c.obj.rotation.y.toFixed(2)]; out.pos = [P(cS), P(cF), P(cP)];
+          out.bays = logi ? WH.list.find(w => w.d.id === myWarehouse().id).park.map(b => [Math.round(b.x), Math.round(b.z)]) : facSpots()[L.fac.i].yard.bays.map(b => [Math.round(b.x), Math.round(b.z)]);
+          out.logos = [cS, cF, cP].map(c => { let n = 0; c.obj.traverse(o => { if (o.userData && o.userData.isLogo) n++; }); return n; });
+          out.count = truckCount(); out.fleet = fleet().map(f => f.k.slice(0, 4) + ':' + f.slots); out.cap = [cargoCap(cS), cargoCap(cF), cargoCap(cP)]; out.grid = [cS, cF, cP].map(c => { const g = dlvGrid(c); return g.cols + 'x' + g.rows; });
+          if (Q.get('view') === 'load' && logi) { co.ship = co.ship || []; for (let i = 0; i < 30 && co.ship.filter(x => x.from.wh).length < 8; i++) { const sh = dlvNew(co, Math.floor(gameNow())); if (sh && sh.from.wh) { sh.state = 'acceptée'; co.ship.push(sh); } } const car = Q.get('lv') === 'four' ? cF : cS; player.inCar = car; dlvAtWarehouse(car); console.log('COVT ready'); return; }
+          if (Q.get('view') === 'yard') { const c = cS.obj.position; window.TT = { cam: (x, y, z, tx, tz) => { setFreeCam(true); camera.position.set(x, y, z); controls.target.set(tx, 0, tz); controls.update(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); } }; window.TT.cam(c.x - 30, 22, c.z + 26, c.x, c.z); console.log('COVT ready'); return; }
+          if (!logi) { // factory delivery with the semi (self), then a chauffeur on the largest free vehicle
+            ECO.refreshOrders(co, Math.floor(gameNow())); const o = co.orders[0]; o.state = 'acceptée'; o.qty = 450; o.delivered = 0; o.mode = null; o.deadline = gameNow() + 1e6; co.stockProd[o.pid] = 5000;
+            FAC.tab = 'commandes'; FAC.deliv = o.id; openFactory(); const bt = [...document.querySelectorAll('[data-mode]')]; out.choice = bt.map(b => b.dataset.mode.split('|').slice(1).join('|') + ' » ' + b.textContent.slice(0, 90));
+            const bs = bt.find(b => b.dataset.mode === o.id + '|self|' + carKey(cS)); bs.click(); out.self = { mode: o.mode, cap: o.cap, loaded: o.loaded, veh: o.veh === carKey(cS), atDock: P(cS) };
+            closeFactory(); player.inCar = cS; player.pos.copy(destPos(o)); out.prD = deliveryPrompt(); deliveryAction(); out.after1 = [o.delivered, o.loaded];
+            const dk = factoryDock(); player.pos.set(dk.x, player.pos.y, dk.z); out.prL = deliveryPrompt(); deliveryAction(); out.after2 = [o.loaded, o.cap];
+            player.inCar = cF; player.pos.copy(destPos(o)); out.prOther = deliveryPrompt(); out.actOther = deliveryAction(); player.inCar = cS; deliveryAction(); out.done = [o.state, o.delivered];
+            player.inCar = null; ECO.hire(co, 'chauffeur', 'Karim Diallo', { spec: 'conduite', xp: 0 }); ECO.hire(co, 'chauffeur', 'Léa Roux', { spec: 'conduite', xp: 0 }); ECO.refreshOrders(co, Math.floor(gameNow()) + 99);
+            const fr = co.orders.filter(x => x.state !== 'livrée' && x !== o).slice(0, 2); for (const x of fr) { x.state = 'acceptée'; x.mode = null; x.qty = 300; x.deadline = gameNow() + 1e6; co.stockProd[x.pid] = 5000; }
+            const nv = []; for (const x of fr) { FAC.deliv = x.id; openFactory(); const b = document.querySelector('[data-mode="' + x.id + '|npc"]'); nv.push((b ? b.textContent.slice(-60) : 'nobtn') + ' => ' + (b && !b.disabled ? (b.click(), x.mode + ' ' + x.veh + ' cap ' + x.cap) : 'off')); closeFactory(); } out.npc = nv; out.npcKeys = [carKey(cS), carKey(cP)];
+            out.retBusy = covReturn(cP); }
+          FAC.tab = 'camions'; openFactory(); const U = document.getElementById('usine') || document.body; out.tab = [...U.querySelectorAll('.mcard')].map(c => c.textContent.replace(/\s+/g, ' ').slice(0, 170)); closeFactory();
+          vehiclePanel(cS); out.panel = [/Véhicule de l’entreprise/.test(document.body.textContent), [...document.querySelectorAll('#menu button')].map(b => b.textContent).filter(t => /Rendre/.test(t))]; closeMenu();
+          saveGame(true); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); const SC = (sv.x2 && sv.x2.cars) || []; out.saved = [SC.length, ...SC.filter(c => c.co).map(c => c.n + ':' + c.co.mode + ':' + c.co.rent)];
+          if (Q.get('rl')) { for (const c of [...L.owned]) { scene.remove(c.obj); const i = parkedPlayerCars.indexOf(c); if (i >= 0) parkedPlayerCars.splice(i, 1); } L.owned = []; loadGame(); for (let i = 0; i < 60 && !L.owned.some(c => c.co); i++) await new Promise(r => setTimeout(r, 200)); await new Promise(r => setTimeout(r, 800));
+            out.reload = L.owned.map(c => { let n = 0; c.obj.traverse(o => { if (o.userData && o.userData.isLogo) n++; }); return c.name + ':' + (c.co ? c.co.mode + ':' + c.co.rent : '-') + ':logo' + n + ':slots' + covSlots(c) + ':' + Math.round(c.obj.position.x) + ',' + Math.round(c.obj.position.z); }); out.count2 = truckCount(); throw 'reload done'; }
+          const bk = L.bank; GT.day += ECO.MONTH_DAYS; updateContracts(0); out.rent1 = [bk - L.bank, covRent(vs.semi.price) + covRent(vs.port.price), covList().length];
+          for (const x of (co.orders || [])) if (x.mode === 'npc') x.state = 'livrée'; out.retOk = covReturn(cP); out.afterRet = [truckCount(), covList().length];
+          L.bank = -5e6; GT.day += ECO.MONTH_DAYS; updateContracts(0); out.unpaid = covList().map(c => c.vmp + ':' + c.co.mode);
+        } catch (e) { out.err = String(e && e.stack || e).slice(0, 600); }
+          const js = JSON.stringify(out); for (let i = 0; i < js.length; i += 240) console.log('COVT' + i + ' ' + js.slice(i, i + 240)); console.log('COVT ready'); })();
       } else if (auto === 'facreal') { game.on = true; window.PENDING = (async () => { await loadVeh('Truck_030').catch(() => {}); const E = ecoState(); delete E.companies[playerId()]; ECO.createCompany(E.companies, playerId(), 'Test Bois', 'scierie'); L.fac = { i: 0, mode: 'buy', day: GT.day }; const co = myCompany(); co.cash = 60000; L.bank = 50000;
           ECO.hire(co, 'fabrication', 'Paul Martin', { spec: 'scierie', xp: 0 }); if (Q.get('drv')) ECO.hire(co, 'chauffeur', 'Karim Diallo', { spec: 'conduite', xp: 0 }); co.stockRaw.bois = 200; L.truck = 'own'; companyTruck(); ECO.refreshOrders(co, Math.floor(gameNow())); for (const o of co.orders) co.stockProd[o.pid] = (co.stockProd[o.pid] || 0) + o.qty + 5;
           window.TT = { co: () => myCompany(), FAC, GT, ECO, ecoTick, facRender, openFactory, closeFactory, deliveryPrompt, deliveryAction, factoryPos, destPos, facSpots, player, coTruck: () => coTruck, companyTruck, L, J, updateZones, interact: () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', key: 'e', bubbles: true })), hudPrompt: () => lifePrompt() || jobPrompt(), DEST_SVC, initWarehouses, WH: () => WH, myWarehouse, selfOrder, toggleCar, cargoOf, gameNow, myFactory, step: (n = 1) => { for (let i = 0; i < n; i++) step(); }, banners: () => [...document.querySelectorAll('.banner,#banner')].map(e => e.textContent).join(' | '), cam: (x, y, z, tx, tz) => { setFreeCam(true); camera.position.set(x, y, z); controls.target.set(tx, 0, tz); controls.update(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } renderer.render(scene, camera); } };
