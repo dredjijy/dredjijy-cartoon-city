@@ -403,6 +403,7 @@ function put(name, x, y, z, rot = 0, sc = 1, sy) {
   if (put._skip) return; // thinned countryside: the call still happened (same random sequence for the rest of the map), nothing is placed
   if (!proto[name]) { console.warn('missing', name); return; }
   let sfoot = null; if (!put._raw) name = variantOf(name, x, z); /* footprint of the variant actually placed */
+  if (inPortTown(x, z)) { if (/^StreetTile_/.test(name)) name = portTint(name, PORT_TINT.side); else if (/^ParkingRoad_A_[34]$/.test(name)) name = portTint(name, PORT_TINT.park); else if (/^(Tree_[A-F]|Bush_2_A)/.test(name)) { const pn = portPalm(x, z); if (pn) { name = pn; sc = (sc || 1) * 2.1; rot = (x * 13.7 + z) % 6.283; } } } // Ville Portuaire look
   if (SPROP.test(name) && (y === 0 || y < 3) && Math.abs(x) < HALF + 14 && Math.abs(z) < HALF + 14 && !put._raw) { sfoot = sFoot(name, x, z, rot, sc); const hit = sHits(sfoot);
     if (hit.length) { if (SPOLE.test(name) && hit.every(e => !SPOLE.test(e.n))) { for (const e of hit) { e.gone = true; if (e.h) hideInstance(e.h); } } else { put.skipped = (put.skipped || 0) + 1; return; } } }
   if (/^(Road_A_|ParkingRoad_A_[1-4]$)/.test(name) && (y === 0 || Math.abs(y - TILE_Y) < 1e-6)) y = RA_Y; // city pack roads: asphalt at RT, where people walk and cars drive (they stood 25 cm higher: legs and wheels sank into the road)
@@ -1190,7 +1191,7 @@ function lotSurface(map, a0, a1, w0, w1, bays, yOf) { // bays: [[w centre, a fir
   KIT_AVOID.push([map(a0, w0), map(a1, w0), map(a1, w1), map(a0, w1)]); // a depot apron never goes over a car park
   const Y = yOf || ((x, z) => worldH(x, z) + 0.04), quad = (pos, a, b, c, d, dy) => { for (const q of [a, b, c, a, c, d]) pos.push(q[0], Y(q[0], q[1]) + dy, q[1]); };
   const P = []; quad(P, map(a0, w0), map(a0, w1), map(a1, w1), map(a1, w0), 0); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); if (g.attributes.normal.getY(0) < 0) { const n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); }
-  const me = new THREE.Mesh(g, LOT_MAT); me.receiveShadow = true; scene.add(me);
+  const q0 = map(a0, w0), me = new THREE.Mesh(g, inPortTown(q0[0], q0[1]) ? (LOT_MAT.pt || (LOT_MAT.pt = new THREE.MeshStandardMaterial({ color: PORT_TINT.park, roughness: 0.95 }))) : LOT_MAT); me.receiveShadow = true; scene.add(me); // Ville Portuaire: sandy car parks
   const L = []; for (const [w, af, al, st] of bays || []) for (let a = af - st / 2; a <= al + st / 2 + 0.01; a += st) quad(L, map(a - 0.08, w - 2.4), map(a - 0.08, w + 2.4), map(a + 0.08, w + 2.4), map(a + 0.08, w - 2.4), 0.012);
   if (L.length) { const gl = new THREE.BufferGeometry(); gl.setAttribute('position', new THREE.Float32BufferAttribute(L, 3)); gl.computeVertexNormals(); if (gl.attributes.normal.getY(0) < 0) { const n = gl.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); } scene.add(new THREE.Mesh(gl, LOT_LINE)); } }
 function blockService(cx, cz, bi, bj, kind) {
@@ -1211,7 +1212,7 @@ function blockParking(cx, cz, bi, bj) {
   const excl = busExcl(bi, bj);
   for (const [e, t] of [['W', -10], ['W', 10], ['E', -10], ['E', 10]]) { excl[e] = (excl[e] || []).concat([[t - 3.4, t + 3.4]]); driveway(cx, cz, e, t, 6); }
   sidewalkProps(cx, cz, bi, bj, { excl, noBays: true });
-  const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: 0x4b4c52, roughness: 0.95 }));
+  const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: inPortTown(cx, cz) ? PORT_TINT.park : 0x4b4c52, roughness: 0.95 })); // Ville Portuaire: sandy car parks
   asphalt.rotation.x = -Math.PI / 2; asphalt.position.set(cx, SW + 0.015, cz); asphalt.receiveShadow = true; scene.add(asphalt);
   const lineMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.8 });
   const yel = new THREE.MeshStandardMaterial({ color: 0xf2b630, roughness: 0.8 });
@@ -1354,7 +1355,7 @@ function blockMall(cx, cz, bi, bj) {
 // Square map, playable ±2400 m. Main city in the centre; Ville Nord / Ouest (desert) / Est / Portuaire (sea, south) around it.
 // Mountains close north, east and west; the sea is the natural limit to the south. Terrain = simple geometry (user approved), props from the packs.
 // 4.8 km x 4.8 km playable world (Dec 2026, half the former 8 km): main city in the centre, the 4 towns 1.5 km away (about 760 m of motorway each)
-const WORLD = { R: 2700, play: 2400, seaZ: 2000, beachZ: 1850, desertX: -1200, ringR: 560, // Dec 2026 « la map est très grande, on devrait la réduire » : the distances between the towns are halved (towns 1.5 km from the main city instead of 3); the towns, the zones and the airports keep their size
+const WORLD = { R: 2700, play: 2400, seaZ: 1900, beachZ: 1820, /* Dec 2026: Ville Portuaire on the sea (Ocean Drive, park, then the beach); was 2000 / 1850 */ desertX: -1200, ringR: 560, // Dec 2026 « la map est très grande, on devrait la réduire » : the distances between the towns are halved (towns 1.5 km from the main city instead of 3); the towns, the zones and the airports keep their size
   cities: { nord: [28, -1500], ouest: [-1500, 28], est: [1500, 28], port: [28, 1600] }, townN: 6, // town grids are aligned on the motorway (x or z = lineX(8) = 28)
   lakes: [['Lac Nord', -494, -910, 125], ['Lac Ouest', -850, 546, 115], ['Lac Est', 988, 546, 125]],
   tolls: [],
@@ -1382,16 +1383,24 @@ const WORLD = { R: 2700, play: 2400, seaZ: 2000, beachZ: 1850, desertX: -1200, r
 // every zone rectangle (villages: around the end of their road) for scenery, map and checks
 // ---- railway (user RailwayDepot pack, scale 2.5): freight loop along the outer edge of the map, past the industrial zones of the 4 towns
 const RWS = 2.5, RAIL = { pts: [], len: [], total: 0, train: [] };
-const railBox = () => { const C = WORLD.cities; return { x0: C.ouest[0] - 230, x1: C.est[0] + 230, z0: C.nord[1] - 230, z1: C.port[1] + 220 }; }; // the freight loop runs 230 m beyond the far side of the towns
+const railBox = () => { const C = WORLD.cities; return { x0: C.ouest[0] - 230, x1: C.est[0] + 230, z0: C.nord[1] - 230, z1: C.port[1] + 190 }; };
+// Dec 2026 « le train peut passer derrière la ville » : the south line goes round BEHIND Ville Portuaire (between it and the motorway), the town keeps its seafront
+const portDetour = () => { const C = WORLD.cities.port, H = WORLD.townN * P / 2; return { xw: C[0] - H - 60, xe: C[0] + H + 60, zN: C[1] - H - 56 }; }; // the freight loop runs 230 m beyond the far side of the towns
 function railLoop() { const { x0, x1, z0, z1 } = railBox(), r = 140, P2 = [], arc = (cx, cz, a0) => { for (let k = 0; k <= 12; k++) { const a = a0 + k / 12 * Math.PI / 2; P2.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]); } };
-  arc(x0 + r, z0 + r, Math.PI); arc(x1 - r, z0 + r, -Math.PI / 2); arc(x1 - r, z1 - r, 0); arc(x0 + r, z1 - r, Math.PI / 2); return P2; }
+  arc(x0 + r, z0 + r, Math.PI); arc(x1 - r, z0 + r, -Math.PI / 2); arc(x1 - r, z1 - r, 0);
+  { const { xw, xe, zN } = portDetour(), R2 = 30, arc2 = (cx, cz, a0, a1) => { for (let k = 0; k <= 8; k++) { const a = a0 + (a1 - a0) * k / 8; P2.push([cx + Math.cos(a) * R2, cz + Math.sin(a) * R2]); } }; // westward along the coast: up the east side of the town, behind it, down its west side
+    arc2(xe + R2, z1 - R2, Math.PI / 2, Math.PI); arc2(xe - R2, zN + R2, 0, -Math.PI / 2); arc2(xw + R2, zN + R2, -Math.PI / 2, -Math.PI); arc2(xw - R2, z1 - R2, 0, Math.PI / 2); }
+  arc(x0 + r, z1 - r, Math.PI / 2); return P2; }
 function buildRailway() {
   const P2 = railLoop(), ballast = new THREE.MeshStandardMaterial({ color: 0x8b8178, roughness: 1 }); ribbon(P2, 7, ballast, 0.04, true); WORLD_ROADS.push({ pts: P2, closed: true, w: 9, rail: true });
   const L2 = P2.concat([P2[0]]), RL = proto.RW_rails_01 ? 'RW_rails_01' : null, seg = proto.RW_rails_01 ? (proto.RW_rails_01.bb.max.z - proto.RW_rails_01.bb.min.z) * RWS : 20; let acc = 0;
   for (let i = 0; i + 1 < L2.length; i++) { const [ax, az] = L2[i], [bx, bz] = L2[i + 1], L = Math.hypot(bx - ax, bz - az), rot = Math.atan2(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / seg)); // pieces overlap a little: no gap
     RAIL.pts.push(new THREE.Vector3(ax, 0, az)); RAIL.len.push(acc); acc += L;
     if (RL) for (let k = 0; k < n; k++) { const s = (k + 0.5) / n; put._raw = 1; put(RL, ax + (bx - ax) * s, 0.06, az + (bz - az) * s, rot, RWS, RWS * (L / n) / seg > 0 ? RWS : RWS); put._raw = 0; }
-    if (proto.RW_electric_pole_01) for (let s = 30; s < L - 10; s += 70) { const ux = (bx - ax) / L, uz = (bz - az) / L; put('RW_electric_pole_01', ax + ux * s - uz * 4.5, 0.05, az + uz * s + ux * 4.5, rot + Math.PI / 2, RWS); } }
+    if (proto.RW_electric_pole_01) for (let s = 30; s < L - 10; s += 70) { const ux = (bx - ax) / L, uz = (bz - az) / L, px = ax + ux * s - uz * 4.5, pz = az + uz * s + ux * 4.5; if ((WORLD.lxing || []).some(q => Math.hypot(px - q.x, pz - q.z) < 14)) continue; put('RW_electric_pole_01', px, 0.05, pz, rot + Math.PI / 2, RWS); } }
+  for (const q of WORLD.lxing || []) { put._raw = 1; const along = q.t === 'x'; // level crossings (Dec 2026): the rails across the asphalt, a crossing signal on each side of the road
+    if (proto.RW_rails_01) { put._sx = RWS; put._sz = 8.6 / (proto.RW_rails_01.bb.max.z - proto.RW_rails_01.bb.min.z); put('RW_rails_01', q.x, RT + 0.004, q.z, along ? Math.PI / 2 : 0, 1, RWS * 0.35); put._sx = 0; put._sz = 0; }
+    if (proto.RW_railway_traffic_light_01) for (const sd of [-1, 1]) { const px = along ? q.x + sd * 5.6 : q.x - sd * 6.5, pz = along ? q.z - sd * 6.5 : q.z - sd * 5.6; put('RW_railway_traffic_light_01', px, 0.05, pz, along ? (sd > 0 ? 0 : Math.PI) : (sd > 0 ? Math.PI / 2 : -Math.PI / 2), RWS); propCols.push([px - 0.3, pz - 0.3, px + 0.3, pz + 0.3]); } put._raw = 0; }
   RAIL.total = acc; 
 }
 const PARK_ENDS = []; // road ends that open onto a car park (allowed dead ends)
@@ -1417,7 +1426,7 @@ function railStation(c, x, z, rot) { // freight station of an industrial zone: s
 
 }
 function buildRailStations() { const H = WORLD.townN * P / 2, C = WORLD.cities;
-  const RB = railBox(); railStation('Ville Nord', C.nord[0] + 28, RB.z0, 0); railStation('Ville Ouest', RB.x0, C.ouest[1] + 28, Math.PI / 2); railStation('Ville Est', RB.x1, C.est[1] - 28, -Math.PI / 2); railStation('Ville Portuaire', C.port[0] + 28, RB.z1, Math.PI);
+  const RB = railBox(); railStation('Ville Nord', C.nord[0] + 28, RB.z0, 0); railStation('Ville Ouest', RB.x0, C.ouest[1] + 28, Math.PI / 2); railStation('Ville Est', RB.x1, C.est[1] - 28, -Math.PI / 2); railStation('Ville Portuaire', C.port[0] - 84, portDetour().zN, 0); /* behind the town now (Dec 2026) */
   // the freight train: locomotive + 5 wagons (pack models), running round the loop
   const parts = ['RW_freight_train_01', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01'].filter(n => proto[n]);
   let off = 0; for (const n of parts) { const o = makeObject(n); o.scale.setScalar(RWS); scene.add(o); const len = (proto[n].bb.max.z - proto[n].bb.min.z) * RWS + 0.8; RAIL.train.push({ o, off: off + len / 2 }); off += len; }
@@ -1559,11 +1568,12 @@ const mountainH = (x, z) => { // height of the border mountains (0 inside the pl
   if (d <= 0) return 0; const n = Math.sin(x * 0.013) * Math.cos(z * 0.011) * 0.5 + Math.sin(x * 0.031 + z * 0.027) * 0.3 + 0.8;
   return Math.min(1, d / 90) * (70 + 120 * n) * (z > W.beachZ - 40 ? Math.max(0, 1 - (z - W.beachZ + 40) / 120) : 1);
 };
-function worldClamp(p) { if (inside || p.x > 5200) return; /* interiors live outside the map */ const W = WORLD; p.x = Math.max(-W.play, Math.min(W.play, p.x)); p.z = Math.max(-W.play, Math.min(W.seaZ - 25, p.z)); }
+function worldClamp(p) { if (inside || p.x > 5200) return; /* interiors live outside the map */ const W = WORLD; p.x = Math.max(-W.play, Math.min(W.play, p.x)); p.z = Math.max(-W.play, Math.min(W.seaZ - 2, p.z)); } // down to the water's edge
 function ribbon(pts, w, mat, y = 0.03, closed = false) { // flat strip following a polyline
   const pos = [], idx = [], P = closed ? pts.concat([pts[0]]) : pts;
-  for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)]; let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; pos.push(P[i][0] - dz * w / 2, y, P[i][1] + dx * w / 2, P[i][0] + dz * w / 2, y, P[i][1] - dx * w / 2); if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); } }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); if (g.attributes.normal.array[1] < 0) { for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; g.setIndex(idx); g.computeVertexNormals(); }
+  const aw = []; let run = 0; // aw: across (0..1) and along (metres) the strip, for the flowing river water
+  for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)]; let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; pos.push(P[i][0] - dz * w / 2, y, P[i][1] + dx * w / 2, P[i][0] + dz * w / 2, y, P[i][1] - dx * w / 2); if (i) run += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); aw.push(0, run, 1, run); if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aw', new THREE.Float32BufferAttribute(aw, 2)); g.setIndex(idx); g.computeVertexNormals(); if (g.attributes.normal.array[1] < 0) { for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; g.setIndex(idx); g.computeVertexNormals(); }
   const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m); return m;
 }
 const roadMat = new THREE.MeshStandardMaterial({ color: 0x3d4047, roughness: 0.95 }), lineMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.8 }), yelMat = new THREE.MeshStandardMaterial({ color: 0xf5c518, roughness: 0.8 });
@@ -1766,7 +1776,8 @@ function layHighway(h) { // city road tiles only (Dec 2026 « 1 voie, même voie
   const spans = []; let a = s0; for (const j of JN) { spans.push([a, j.s - HW.half]); a = j.s + HW.half; } spans.push([a, s1]);
   for (const [sa, sb] of spans) { const LL = sb - sa; if (LL < 1) continue; const n = Math.max(1, Math.round(LL / 8)), st = LL / n; for (let k = 0; k < n; k++) tile(sa + st * (k + 0.5), 0, rot, 1, st / 8 + 0.005); }
   // guard rails standing along both edges, open at the junctions and at the toll plaza (booths outside the road), not along the first / last metres (the town avenue's pavements)
-  if (proto.RoadBarier_2_A_1) for (let s2 = s0 + 9; s2 < s1 - 9; s2 += 6) { if (nearJ(s2, 4) || nearT(s2, 14)) continue; for (const sd of [-1, 1]) { const [x, z] = at(s2, sd * HW.rail); put('RoadBarier_2_A_1', x, TILE_Y, z, rot); for (const k of [-2, 0, 2]) { const cx = x + ux * k, cz = z + uz * k; propCols.push([cx - 0.35, cz - 0.35, cx + 0.35, cz + 0.35]); } } }
+  const lxS = (WORLD.lxing || []).map(q => projOn(P, q.x, q.z)).filter(pr => pr.d < 4).map(pr => pr.s); // level crossing of the railway behind Ville Portuaire
+  if (proto.RoadBarier_2_A_1) for (let s2 = s0 + 9; s2 < s1 - 9; s2 += 6) { if (nearJ(s2, 4) || nearT(s2, 14) || lxS.some(t => Math.abs(t - s2) < 12)) continue; for (const sd of [-1, 1]) { const [x, z] = at(s2, sd * HW.rail); put('RoadBarier_2_A_1', x, TILE_Y, z, rot); for (const k of [-2, 0, 2]) { const cx = x + ux * k, cz = z + uz * k; propCols.push([cx - 0.35, cz - 0.35, cx + 0.35, cz + 0.35]); } } }
   h.JN = JN; put._raw = 0;
 }
 const curve = (ctrl, n = 12) => { const out = []; for (let i = 0; i + 1 < ctrl.length; i++) { const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(ctrl.length - 1, i + 2)]; for (let k = 0; k < n; k++) { const s = k / n, s2 = s * s, s3 = s2 * s; out.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * s + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * s2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * s3))); } } out.push(ctrl[ctrl.length - 1]); return out; };
@@ -2687,16 +2698,99 @@ function updateCutters(dt) { for (const dp of depots) { const j = (L.cut || {})[
 function buildTowns() {
   const C = WORLD.cities;
   buildTown('nord', 'Ville Nord', C.nord[0], C.nord[1], 'N'); buildTown('ouest', 'Ville Ouest', C.ouest[0], C.ouest[1], 'W');
-  buildTown('est', 'Ville Est', C.est[0], C.est[1], 'E'); buildTown('port', 'Ville Portuaire', C.port[0], C.port[1], 'S');
+  buildTown('est', 'Ville Est', C.est[0], C.est[1], 'E'); buildTown('port', 'Ville Portuaire', C.port[0], C.port[1], 'N'); /* Dec 2026: industry on the railway side, the seafront for the town */
 }
+// ---- water (Dec 2026 « l'eau travaillée avec effet, comme le lac et la rivière ») : one shader for the sea, the lakes and the river, built on the standard material
+// (same sun, fog and shadows as the rest): small moving waves in the surface, colour from shallow turquoise to deep blue, sparkles, foam lines rolling onto the beach
+// and a foam edge along the shore of the sea, a foam ring round the lakes, streaks flowing down the river. No texture: all computed per pixel.
+const WATER_U = { t: { value: 0 } };
+function waterMat(kind) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }); m.name = 'water_' + kind;
+  const LITE = MOBILE ? 1 : 0; m.customProgramCacheKey = () => 'water_' + kind + LITE; // one program per kind (the shared onBeforeCompile text would otherwise reuse the first)
+  m.onBeforeCompile = (sh) => { sh.uniforms.uT = WATER_U.t; sh.uniforms.uSea = { value: WORLD.seaZ };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aw; varying vec3 vWP; varying vec2 vAw;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vAw = aw;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uT; uniform float uSea; varying vec3 vWP; varying vec2 vAw;
+float wh21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh21(i), wh21(i + vec2(1.0, 0.0)), f.x), mix(wh21(i + vec2(0.0, 1.0)), wh21(i + vec2(1.0, 1.0)), f.x), f.y); }
+float wH(vec2 p) { float h = wvn(p * 0.16 + uT * vec2(0.09, 0.05)); ${LITE ? '' : 'h += 0.55 * wvn(p * 0.43 - uT * vec2(0.06, 0.11));'} return h; }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ vec2 P = ${kind === 'river' ? 'vec2(vAw.x * 9.0, vAw.y - uT * 2.2)' : 'vWP.xz'}; float e = 0.5, h0 = wH(P); vec3 nW = normalize(vec3(-(wH(P + vec2(e, 0.0)) - h0) / e * ${kind === 'sea' ? '0.55' : '0.35'}, 1.0, -(wH(P + vec2(0.0, e)) - h0) / e * ${kind === 'sea' ? '0.55' : '0.35'})); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{ vec3 col; float foam = 0.0; vec2 P = vWP.xz;
+${kind === 'sea' ? `float d = max(0.0, vWP.z - uSea); col = mix(vec3(0.16, 0.72, 0.78), vec3(0.04, 0.31, 0.68), smoothstep(2.0, 70.0, d));
+  float edge = d + 0.9 * sin(vWP.x * 0.11 + uT * 1.1) + 1.2 * wvn(vec2(vWP.x * 0.07, uT * 0.35));
+  foam = smoothstep(3.2, 0.4, edge) * (0.65 + 0.35 * wvn(P * 0.9 + uT));
+  float ph = fract(d * 0.075 + uT * 0.16 + 0.35 * wvn(vec2(vWP.x * 0.015, 3.0))); foam = max(foam, smoothstep(0.93, 0.995, ph) * smoothstep(42.0, 5.0, d) * smoothstep(0.35, 0.6, wvn(vec2(vWP.x * 0.045 - uT * 0.12, d * 0.05))));` : kind === 'lake' ? `float r = length(vAw - 0.5) * 2.0, a = atan(vAw.y - 0.5, vAw.x - 0.5); col = mix(vec3(0.09, 0.42, 0.74), vec3(0.32, 0.78, 0.80), smoothstep(0.25, 0.97, r));
+  foam = smoothstep(0.935, 0.985, r + 0.012 * sin(a * 11.0 + uT * 1.4) + 0.01 * sin(a * 23.0 - uT * 2.1)) * 0.85;` : `float u = vAw.x; col = mix(vec3(0.27, 0.70, 0.80), vec3(0.12, 0.46, 0.74), 1.0 - abs(u - 0.5) * 2.0);
+  float s = wvn(vec2(u * 7.0, vAw.y * 0.11 - uT * 0.9)) * wvn(vec2(u * 3.0 + 7.0, vAw.y * 0.045 - uT * 0.55)); foam = smoothstep(0.42, 0.75, s) * 0.55 + smoothstep(0.1, 0.0, min(u, 1.0 - u)) * 0.6;`}
+  col += step(0.992, wvn(P * 1.7 + uT * vec2(0.6, -0.4))) * 0.35; diffuseColor.rgb = mix(col, vec3(0.97, 0.99, 1.0), clamp(foam, 0.0, 1.0)); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, clamp(diffuseColor.r * 1.2 - 0.55, 0.0, 1.0)); /* foam is matt */'); };
+  return m; }
+// ---- Ville Portuaire by the sea (Dec 2026 « une vraie ville bord de mer, plage, sable fin, cocotiers et palmiers ») : the seafront road leaves the town's two south corners,
+// crosses the railway (level crossings) and runs along the beach; lamps, palms, benches, kiosks and an ice-cream truck on its sea side; parasols on fine sand down to the
+// water; coconut palms and rocks all along the coast. Assets: city pack (road, lamps, benches, bins, kiosks, parasols, ice-cream truck), Low Poly Nature (palms, rocks), sand texture.
+function buildSeaside(W) {
+  const C = W.cities.port, H = W.townN * P / 2, xw = C[0] - H, xe = C[0] + H, zs = C[1] + H, SZ = W.seaZ, D = portDetour();
+  let sd = 20261223; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647, RR = (a, b) => a + R() * (b - a); // own random sequence: the rest of the map is unchanged
+  // level crossings of the railway's detour behind the town: outer roads (west, east), motorway and airport road (behind the town); t = direction of the track
+  W.lxing = [{ x: D.xw, z: C[1], t: 'z' }, { x: D.xe, z: C[1], t: 'z' }, { x: C[0], z: D.zN, t: 'x' }, { x: xe, z: D.zN, t: 'x' }];
+  const zO = zs + 4, zB = W.beachZ - 15; W.seafront = { xw, xe, z: zs, park: [zO, zB] }; // Ocean Drive = the town's sea-side street; a palm park, then the sand
+  NOGREEN.push([xw - 60, zO, xe + 60, zB + 4]);
+  // fine sand over the whole beach, damp and darker near the water (the sea's foam runs onto it)
+  { const tx = texLoader.load(BASE + 'tex/beach_sand.jpg'), z0 = zB, L = SZ + 4 - z0; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; tx.repeat.set(2 * W.play / 6, L / 6); tx.anisotropy = 4;
+    const m = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.96, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); m.customProgramCacheKey = () => 'beachsand';
+    m.onBeforeCompile = (sh) => { sh.uniforms.uSea = { value: SZ };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSea; varying vec3 vWP;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(1.0, 0.78, smoothstep(uSea - 7.0, uSea - 0.5, vWP.z)); /* wet sand */'); };
+    const g = new THREE.PlaneGeometry(2 * W.play, L), mesh = new THREE.Mesh(g, m); mesh.rotation.x = -Math.PI / 2; mesh.position.set(0, 0.012, z0 + L / 2); mesh.receiveShadow = true; mesh.userData.dyn = 1; scene.add(mesh); }
+  const PALMS = []; for (let n = 1; n <= 10; n++) for (const v of ['AA', 'CB']) if (proto['BE_Palm_' + n + '_' + v]) PALMS.push('BE_Palm_' + n + '_' + v);
+  const TROP = [1, 2, 3, 4, 5, 6].map(n => 'BE_Palm_Tree_1_' + n + '_AA').filter(n => proto[n]), ROCKS = ['BE_Rock_1_1_A', 'BE_Rock_5_1_A', 'BE_Rock_12_1_A', 'BE_Rock_20_1_A'].filter(n => proto[n]);
+  const col = (x, z, r) => propCols.push([x - r, z - r, x + r, z + r]);
+  const palm = (x, z, s = RR(1.9, 2.4)) => { if (!PALMS.length) return; put(PALMS[Math.floor(R() * PALMS.length)], x, 0.01, z, RR(0, 6.283), s); col(x, z, 0.35); };
+  const trop = (x, z, s = RR(1.4, 1.8)) => { if (!TROP.length) return; put(TROP[Math.floor(R() * TROP.length)], x, 0.01, z, RR(0, 6.283), s); col(x, z, 0.3); };
+  const riverX = (z) => { let b = null; for (let i = 0; i + 1 < W.river.length; i++) { const [ax, az] = W.river[i], [bx, bz] = W.river[i + 1]; if ((az - z) * (bz - z) <= 0 && az !== bz) b = ax + (bx - ax) * (z - az) / (bz - az); } return b; };
+  const nearRiver = (x, z, m) => { const rx = riverX(z); return rx !== null && Math.abs(x - rx) < m; };
+  put._raw = 1; put._force = 1;
+  // the palm park between Ocean Drive and the beach (Lummus Park): two rows of coconut palms, a pastel promenade with lamps and benches facing the sea
+  const pz = zB - 6; // promenade (4 m) near the sand
+  for (let x = xw - 54; x <= xe + 54; x += 2) for (const dz of [-1, 1]) if (proto.StreetTile_1_A_1) put('StreetTile_1_A_1', x, SW - 0.1, pz + dz, 0); // pastel paving (Ville Portuaire colour, see portTint)
+  for (let x = xw - 50, k = 0; x <= xe + 50; x += 11, k++) { palm(x + RR(-1.5, 1.5), zO + 4 + RR(-1, 1)); palm(x + 5.5 + RR(-1.5, 1.5), pz - 6 + RR(-1, 1));
+    if (k % 2 === 0 && proto.StreetLamp_3_A) { put('StreetLamp_3_A', x + 2.5, 0.01, pz - 2.6, 0); col(x + 2.5, pz - 2.6, 0.22); }
+    else if (proto.Bench_1_A && k % 4 === 1) { put('Bench_1_A', x + 2.5, 0.01, pz + 2.8, -Math.PI / 2); col(x + 2.5, pz + 2.8, 0.5); }
+    else if (proto.Trashbin_1_A && k % 4 === 3) { put('Trashbin_1_A', x + 2.5, 0.01, pz - 2.6, 0); col(x + 2.5, pz - 2.6, 0.35); } }
+  for (const x of [xw - 30, C[0] - 40, C[0] + 50, xe + 30]) { trop(x, zO + 12); trop(x + 6, zO + 15); trop(x - 5, zO + 17); } // tropical bushes in the park
+  // beach bars: kiosks and food carts on the sand at the end of the park, café tables under parasols around them, the ice-cream truck on the promenade
+  const KS = ['Kiosk_1_B', 'Kiosk_1_D', 'Kiosk_1_E'].filter(n => proto[n]), PAR = ['Parasol_1_A', 'Parasol_1_B', 'Parasol_1_C', 'Parasol_1_D', 'Parasol_1_E', 'Parasol_1_F'].filter(n => proto[n]);
+  [xw + 40, C[0] + 6, xe - 36].forEach((x, i) => { if (!KS.length) return; const z = zB + 9; put(KS[i % KS.length], x, 0.01, z, Math.PI); col(x, z, 2.4);
+    for (const [dx, dz] of [[-8, 2], [8, 2], [-8, 9], [8, 9]]) { const tx = x + dx, tz = z + dz; if (PAR.length) { put(PAR[(i + dx + dz + 20) % PAR.length], tx, 0.01, tz, 0, 1.5); col(tx, tz, 0.15); } if (proto.Table_1_A) put('Table_1_A', tx, 0.01, tz, 0); if (proto.Chair_1_A) { put('Chair_1_A', tx - 1.1, 0.01, tz, Math.PI / 2); put('Chair_1_A', tx + 1.1, 0.01, tz, -Math.PI / 2); } } });
+  if (proto.FoodCart_1_A) for (const x of [C[0] - 70, C[0] + 90]) { put('FoodCart_1_A', x, 0.01, zB + 6, Math.PI); col(x, zB + 6, 1.2); }
+  if (proto.IceTruck_1_A) { const x = C[0] + 36, z = pz - 0.2; put('IceTruck_1_A', x, 0.01, z, Math.PI / 2); col(x, z, 2.2); }
+  // parasols in loose rows down to the water (six colours of the pack), paths left free between groups
+  for (let z = zB + 24; z <= SZ - 24; z += 11) for (let x = xw - 70; x <= xe + 110; x += 8.5) { if (((x - xw + 200) % 68) < 10 || R() < 0.38 || nearRiver(x, z, 30) || !PAR.length) continue; const px = x + RR(-1.6, 1.6), qz = z + RR(-2, 2); put(PAR[Math.floor(R() * PAR.length)], px, 0.01, qz, RR(0, 6.283), 1.5); col(px, qz, 0.15); }
+  // coconut palms all along the coast (a few groups with rocks by the water), away from the river mouth and from the town's beach
+  for (let x = -W.play + 40; x <= W.play - 40; x += RR(22, 46)) { const z = RR(W.beachZ - 4, W.beachZ + 30); if (nearRiver(x, z, 26) || (x > xw - 90 && x < xe + 130)) continue; palm(x, z); if (R() < 0.35) palm(x + RR(-6, 6), z + RR(4, 10)); if (R() < 0.3) trop(x + RR(-8, 8), z + RR(-4, 4)); }
+  for (let x = -W.play + 120; x <= W.play - 120; x += RR(160, 320)) { const z = SZ - RR(4, 9); if (nearRiver(x, z, 30) || (x > xw - 90 && x < xe + 130) || !ROCKS.length) continue; for (let j = 0; j < 3; j++) { const px = x + RR(-5, 5), qz = z + RR(-2, 2); put(ROCKS[Math.floor(R() * ROCKS.length)], px, 0.01, qz, RR(0, 6.283), RR(1.6, 3)); col(px, qz, 1.0); } }
+  for (const x of [xw - 60, xe + 140]) for (let j = 0; j < 4; j++) { if (!ROCKS.length) break; const px = x + RR(-6, 6), qz = SZ - RR(3, 14); if (nearRiver(px, qz, 20)) continue; put(ROCKS[Math.floor(R() * ROCKS.length)], px, 0.01, qz, RR(0, 6.283), RR(2, 3.5)); col(px, qz, 1.2); } // the town's beach between two rocky points
+  put._raw = 0; put._force = 0;
+}
+// ---- Ville Portuaire colours (Dec 2026 « des parkings et des trottoirs d'une couleur différente de la ville principale … paradisiaque ») : the same pack pieces, tinted —
+// pastel salmon pavements, sandy car parks — and coconut palms in place of the street trees, inside the town and on its seafront only
+const PORT_TINT = { side: 0xffd6c9, park: 0xe9d3a4 };
+function inPortTown(x, z) { const C = WORLD.cities.port, H = WORLD.townN * P / 2 + 8; return Math.abs(x - C[0]) < H + 60 && z > C[1] - H && z < C[1] + H + 50; }
+function portTint(name, hex) { const nm = 'PT_' + name; if (proto[nm]) return nm; const src = proto[name]; if (!src) return name;
+  const mats = new Map(); proto[nm] = { ...src, parts: src.parts.map(p => { let m = mats.get(p.mat); if (!m) { m = p.mat.clone(); m.color = new THREE.Color(hex).multiplyScalar(p.mat.map ? 2.3 : 1).multiply(p.mat.color || new THREE.Color(1, 1, 1)); /* the grey paving texture × a bright tint = a light pastel */ mats.set(p.mat, m); } return { ...p, mat: m }; }) }; return nm; }
+function portPalm(x, z) { const n = 1 + (Math.abs(Math.floor(x * 7.3 + z * 3.1)) % 10), v = Math.abs(Math.floor(x + z)) % 2 ? 'AA' : 'CB'; return proto['BE_Palm_' + n + '_' + v] ? 'BE_Palm_' + n + '_' + v : null; }
+function awFrom(g) { g.setAttribute('aw', g.attributes.uv.clone()); return g; } // planes and discs: their own uv as water coordinates
 function buildWorld() {
   const W = WORLD, S = 9200;
   // sea (south) and lakes, river from Lac Nord to the sea
-  const water = new THREE.MeshStandardMaterial({ color: 0x2f8fd8, roughness: 0.25, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(S, 900), water); sea.rotation.x = -Math.PI / 2; sea.position.set(0, 0.02, W.seaZ + 450); scene.add(sea);
-  for (const [, x, z, r] of W.lakes) { const l = new THREE.Mesh(new THREE.CircleGeometry(r, 48), water); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.16, z); l.scale.set(1, 0.75, 1); scene.add(l);
+  const water = waterMat('river'), lakeW = waterMat('lake');
+  const sea = new THREE.Mesh(awFrom(new THREE.PlaneGeometry(S, 900)), waterMat('sea')); sea.rotation.x = -Math.PI / 2; sea.position.set(0, 0.02, W.seaZ + 450); sea.userData.dyn = 1; scene.add(sea); // dyn: kept out of the static merges (they drop the water coordinates)
+  for (const [, x, z, r] of W.lakes) { const l = new THREE.Mesh(awFrom(new THREE.CircleGeometry(r, 48)), lakeW); l.userData.dyn = 1; l.rotation.x = -Math.PI / 2; l.position.set(x, 0.16, z); l.scale.set(1, 0.75, 1); scene.add(l);
     const sh = new THREE.Mesh(new THREE.CircleGeometry(r + 6, 48), new THREE.MeshStandardMaterial({ color: 0xe9d9a8, roughness: 1 })); sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.1, z); sh.material.polygonOffset = true; sh.material.polygonOffsetFactor = -2; sh.material.polygonOffsetUnits = -2; sh.scale.set(1, 0.75, 1); scene.add(sh); }
-  W.river = curve([[-494, -830], [-640, -500], [-700, -100], [-740, 260], [-800, 450], [-750, 645], [-728, 910], [-560, 1150], [-429, 1274], [-221, W.seaZ + 40]], 10); ribbon(W.river, 16, water, 0.05);
+  W.river = curve([[-494, -830], [-640, -500], [-700, -100], [-740, 260], [-800, 450], [-750, 645], [-728, 910], [-560, 1150], [-429, 1274], [-221, W.seaZ + 40]], 10); ribbon(W.river, 16, water, 0.05).userData.dyn = 1;
   // main roads: ring around the central city with 4 exits (roundabouts) and 4 axes to the cities, outer road through the villages
   const R0 = W.ringR; // (no ring road any more: each city avenue runs straight into its motorway)
   const ax = lineX(8); // city avenue continuing outside
@@ -2785,7 +2879,7 @@ function buildWorld() {
     }
     put._raw = 0;
   }
-  buildRailway();
+  buildSeaside(W); buildRailway();
   // river crossings (motorway, road, railway): steel-beam deck of the Bridges pack under the road surface, its side girders standing up as parapets
   if (proto.PK_Bridge4) { const R = W.river, BR = [];
     for (const r of WORLD_ROADS) { const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let k = 0; k + 1 < P2.length; k++) for (let m = 0; m + 1 < R.length; m++) { const a = P2[k], b = P2[k + 1], c = R[m], d = R[m + 1], e = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = e[0] * q[1] - e[1] * q[0]; if (!den) continue;
@@ -3421,7 +3515,7 @@ async function main() {
     else if (t && t.startsWith('svc:')) blockService(cx, cz, i, j, t.slice(4));
     else if (t && t.startsWith('wh:')) blockWarehouse(cx, cz, i, j, t.slice(3));
   }
-  prof('cityblocks'); await tick(89, 'Construction des villes'); { const C = WORLD.cities; for (const [k, n, L2] of [['nord', 'Ville Nord', 'N'], ['ouest', 'Ville Ouest', 'W'], ['est', 'Ville Est', 'E'], ['port', 'Ville Portuaire', 'S']]) { buildTown(k, n, C[k][0], C[k][1], L2); await tick(89, 'Construction des villes'); } } prof('towns'); buildZones(); prof('zones'); if (DEPOT_KITS_ON) try { buildDepotKits(); } catch (e) { console.log('DEPOTKITS err ' + e.message); } prof('depotkits'); await tick(89.3, 'Routes et autoroutes'); await flushRoads(); await tick(89.6, 'Terrain'); await buildTerrainTiles(); IC.live = true; prof('roads+terrain'); // the whole road network is known: junction pieces, then the ground (embankments) under it await tick(90, 'Commerces et services');
+  prof('cityblocks'); await tick(89, 'Construction des villes'); { const C = WORLD.cities; for (const [k, n, L2] of [['nord', 'Ville Nord', 'N'], ['ouest', 'Ville Ouest', 'W'], ['est', 'Ville Est', 'E'], ['port', 'Ville Portuaire', 'N']]) { buildTown(k, n, C[k][0], C[k][1], L2); /* port: industry on the railway side, behind the town (Dec 2026) */ await tick(89, 'Construction des villes'); } } prof('towns'); buildZones(); prof('zones'); if (DEPOT_KITS_ON) try { buildDepotKits(); } catch (e) { console.log('DEPOTKITS err ' + e.message); } prof('depotkits'); await tick(89.3, 'Routes et autoroutes'); await flushRoads(); await tick(89.6, 'Terrain'); await buildTerrainTiles(); IC.live = true; prof('roads+terrain'); // the whole road network is known: junction pieces, then the ground (embankments) under it await tick(90, 'Commerces et services');
   // report: every building used? overlaps?
   const used = new Set(placed.map(p => p.nm));
   let overlaps = 0;
@@ -4036,14 +4130,14 @@ async function loadX3() {
   job.push(loadObj('x3/fence/', 'fence').then(o => { const P = objParts(o); for (const [k, parts] of Object.entries(P)) regParts(/barb/i.test(k) ? 'FN_Barbed' : 'FN_Fence', parts); console.log('FENCE ' + Object.keys(P).join(',') + ' ' + (proto.FN_Barbed ? proto.FN_Barbed.bb.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(2)) : '')); }).catch(e => console.warn('fence', e)));
   for (const n of ['Barrier_Long_Left', 'Barrier_Long_Right', 'Barrier_Long_Metal', 'Barrier_Short_Left', 'Barrier_Short_Right', 'Barrier_Short_Metal', 'Barrier_Double_Left', 'Barrier_Double_Right', 'Barrier_Double_Metal', 'Barrier_Double_Short_Left', 'Barrier_Double_Short_Right'])
     job.push(loadObj('x3/barrier/', n).then(o => { const P = objParts(o); regParts('RB_' + n, Object.values(P).flat()); }).catch(e => console.warn('barrier', n, e)));
-  job.push(loadNamedPack('x3/desert.glb', 'D_'), loadNamedPack('x3/other.glb', ''), loadNamedPack('x3/rail.glb', 'RW_', true), loadNamedPack('x3/kforest.glb', 'KF_'));
+  job.push(loadNamedPack('x3/desert.glb', 'D_'), loadNamedPack('x3/other.glb', ''), loadNamedPack('x3/rail.glb', 'RW_', true), loadNamedPack('x3/kforest.glb', 'KF_'), loadNamedPack('x3/beach.glb', 'BE_')); // BE_: palms and coconut palms of the Low Poly Nature pack with its atlas (Dec 2026, seaside of Ville Portuaire)
   await Promise.all(job);
 }
 // packs converted from the user's FBX uploads (desert pack, city 'Other' props): each model is a root 'M_<name>'; it keeps its own origin
 async function loadNamedPack(file, prefix, center = false) {
   try { const g = await new GLTFLoader().loadAsync(BASE + file); g.scene.updateMatrixWorld(true); const out = [];
     UIY = performance.now(); for (const root of g.scene.children) { await uiYield(); if (!/^M_/.test(root.name)) continue; const nm = prefix + root.name.slice(2); if (proto[nm]) continue;
-      const inv = root.matrixWorld.clone().invert(), parts = []; root.traverse(o => { if (!o.isMesh) return; const ms = [].concat(o.material); for (const mm of ms) if (mm.map && mm.alphaTest === 0 && mm.transparent) { mm.transparent = false; mm.alphaTest = 0.5; }
+      const inv = root.matrixWorld.clone().invert(), parts = []; root.traverse(o => { if (!o.isMesh) return; floatGeo(o.geometry); /* quantized packs (beach.glb) */ const ms = [].concat(o.material); for (const mm of ms) if (mm.map && mm.alphaTest === 0 && mm.transparent) { mm.transparent = false; mm.alphaTest = 0.5; }
         parts.push({ geo: o.geometry, mat: ms[0].map ? keepMat(ms[0]) : sharedMat(ms[0]), mtx: o.matrixWorld.clone().premultiply(inv) }); });
       if (!parts.length) continue; const bb = new THREE.Box3(), v = new THREE.Vector3(); for (const p of parts) { const pos = p.geo.attributes.position; for (let i = 0; i < pos.count; i++) bb.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(p.mtx)); }
       if (center) { const c = bb.getCenter(new THREE.Vector3()), T = new THREE.Matrix4().makeTranslation(-c.x, -bb.min.y, -c.z); for (const p of parts) p.mtx.premultiply(T); bb.applyMatrix4(T); } // models exported off their origin: centred, standing on y = 0
@@ -6747,7 +6841,7 @@ function initSignals() {
 }
 const _sigFr = new THREE.Frustum(), _sigPM = new THREE.Matrix4(), _sigS = new THREE.Sphere();
 function updateSignals(dt) {
-  simTime += dt; sigT += dt;
+  simTime += dt; sigT += dt; WATER_U.t.value = (WATER_U.t.value + dt) % 3600; // the water moves
   if (!sigMesh || sigT < 0.25) return; sigT = 0;
   // only the lamps near the camera and in its view are drawn (the light states keep running for all of them: lightState is computed, not stored)
   camera.updateMatrixWorld(); _sigFr.setFromProjectionMatrix(_sigPM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -10269,7 +10363,7 @@ function worldMapCanvas() {
   const GN = 257, gs = 2 * E / (GN - 1), HG = new Float32Array(GN * GN); for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const x = i * gs - E, z = j * gs - E; HG[j * GN + i] = mountainH(x, z) > 0 || z > WORLD.beachZ - 15 ? 0 : worldH(x, z); } // relief shading (the ground height, sampled every ~33 m)
   const hAt = (x, z) => { const gx = Math.max(0, Math.min(GN - 1.001, (x + E) / gs)), gz = Math.max(0, Math.min(GN - 1.001, (z + E) / gs)), i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j; return (HG[j * GN + i] * (1 - fx) + HG[j * GN + i + 1] * fx) * (1 - fz) + (HG[(j + 1) * GN + i] * (1 - fx) + HG[(j + 1) * GN + i + 1] * fx) * fz; };
   const im = g.createImageData(S, S); for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const x = i / k - E, z = j / k - E, o = (j * S + i) * 4; let col;
-    if (z > WORLD.beachZ + 40 && mountainH(x, z) <= 0) col = [70, 140, 210]; else if (mountainH(x, z) > 0) col = [150, 140, 128]; else if (z > WORLD.beachZ - 15) col = [236, 216, 160];
+    if (z > WORLD.seaZ && mountainH(x, z) <= 0) col = [70, 140, 210]; else if (mountainH(x, z) > 0) col = [150, 140, 128]; else if (z > WORLD.beachZ - 15) col = [236, 216, 160];
     else { const B = biomeW(x, z), hh = hAt(x, z); col = B.d > 0.5 ? [222, 196, 140] : B.f > 0.5 ? [86, 150, 70] : [128, 190, 96]; if (hh > 1) col = col.map(v => Math.max(0, v - hh / HILL.H * 7)); } // darker with height, as with the former plateau levels (6.67 m each)
     im.data[o] = col[0]; im.data[o + 1] = col[1]; im.data[o + 2] = col[2]; im.data[o + 3] = 255; }
   g.putImageData(im, 0, 0);
@@ -11925,6 +12019,10 @@ function start() {
           for (const n of L2) { if (/^V_/.test(n)) await loadVeh(n.slice(2)).catch(() => {}); if (!proto[n]) continue; const o = makeObject(n), x = 3000 + (k % 4) * 7, z = 3000 + Math.floor(k / 4) * 8; o.position.set(x, 300, z); o.rotation.y = Math.PI / 2; scene.add(o); spinWheels(o, 3, 0.37);
             for (const w of o.userData.wheels || []) w.pv.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.color.setHex(0xff2020); } }); k++; }
           camera.position.set(3010, 302.5, 3017); controls.target.set(3010, 300.6, 3004); controls.update(); })();
+      } else if (auto === 'mview') { game.on = true; window.PENDING = (async () => { // models side by side on the beach, for a look (q = comma list of proto names)
+          const names = (Q.get('q') || '').split(',').filter(Boolean), x0 = +(Q.get('x') || 28), z0 = +(Q.get('z') || 1880), gap = +(Q.get('g') || 8); await libEnsureAll(names, 40000); const out = [];
+          names.forEach((n, i) => { if (!proto[n]) { out.push(n + ':MISSING'); return; } const o = makeObject(n), b = proto[n].bb, sz = b.getSize(new THREE.Vector3()); o.position.set(x0 + (i - (names.length - 1) / 2) * gap, worldH(x0, z0) + 0.02 - b.min.y, z0); scene.add(o); out.push(n + ':' + sz.x.toFixed(1) + 'x' + sz.y.toFixed(1) + 'x' + sz.z.toFixed(1)); });
+          console.log('MVIEW ' + out.join(' ')); const W = names.length * gap; setFreeCam(true); camera.position.set(x0, worldH(x0, z0) + W * 0.28 + 3, z0 + W * 0.62 + 6); controls.target.set(x0, worldH(x0, z0) + 2, z0); controls.update(); for (let i = 0; i < 25; i++) { cullT = 0; cullCity(1); } console.log('MVIEW ready'); })();
       } else if (auto === 'angles') { game.on = true; window.PENDING = (async () => { const out = []; // every road segment that is not along x or z, and every bend that is not 90°
           const kind = (r) => r.rail ? 'rail' : r.hw ? 'hw' : r.track ? 'track' : r.air ? 'air' : r.ic ? 'ic' : r.icName ? 'v:' + r.icName : r.closed ? 'closed' : 'road';
           WORLD_ROADS.forEach((r, i) => { if (r.rail) return; const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; const bad = []; for (let k = 1; k < P2.length; k++) { const dx = P2[k][0] - P2[k - 1][0], dz = P2[k][1] - P2[k - 1][1], L = Math.hypot(dx, dz); if (L < 0.5) continue; const a = Math.atan2(dz, dx) * 180 / Math.PI, m = ((a % 90) + 90) % 90; if (Math.min(m, 90 - m) > 0.5) bad.push(Math.round(a) + '°/' + Math.round(L) + 'm@' + Math.round(P2[k - 1][0]) + ',' + Math.round(P2[k - 1][1])); }
