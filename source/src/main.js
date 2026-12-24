@@ -413,7 +413,6 @@ function put(name, x, y, z, rot = 0, sc = 1, sy) {
   if (name === 'Parkomat') parkomats.push({ x, z });
   PUTLOG.push([name, x, y, z, rot, sc, put._sz || 0]); const rec = { log: PUTLOG.length - 1, key: null, idx: -1 }; PUTREC.push(rec);
   if (/^Basketball_Stand_/.test(name)) hoops.push({ x, z });
-  if (/^Bench/.test(name) && y < 2.5) { const s = benchSeat(name, x, z, rot || 0); benchSpots.push({ x: s.x, z: s.z, y: s.y, rot: s.rot, used: false }); }
   const inst = put._inst || ((Math.abs(x) > HALF + 20 || Math.abs(z) > HALF + 20) && /^(N_|FN_|RoadBarier|RW_|KF_|D_|Tree_|Bush_|Rock|Grass|Flower)/.test(name)); // outside the main city, repeated nature / fences / rails are instanced (one geometry on the GPU)
   const CK = inst ? 160 : CHUNK, key = name + '@' + Math.floor(x / CK) + ',' + Math.floor(z / CK) + (inst ? 'i' : '');
   let b = buckets.get(key); if (!b) { b = { name, mats: [] }; buckets.set(key, b); } if (inst) b.inst = true;
@@ -1925,9 +1924,9 @@ const EDIT_TYPEK = ['resto', 'epicerie', 'jouets', 'warehouse'];
 const EDIT_TPLN = {};
 function editVariants(M) { const b = modelBase(M); return Object.keys(proto).filter(n => modelBase(n) === b && proto[n].parts).sort(); }
 function editTplModel(T, kind) { const M = proto[T.base] ? T.base : desigModel(kind); if (!T.vary) return M; const V = editVariants(M), k = (EDIT_TPLN[kind] = (EDIT_TPLN[kind] || 0) + 1) - 1, i0 = Math.max(0, V.indexOf(M)); return V.length ? V[(i0 + k) % V.length] : M; }
-function editTplParts(T, cx, cz, want) { const c = Math.cos(want), s2 = Math.sin(want); put._raw = 1; put._force = 1;
+function editTplParts(T, cx, cz, want) { const c = Math.cos(want), s2 = Math.sin(want), l0 = PUTREC.length; put._raw = 1; put._force = 1;
   for (const q of T.parts) { if (!proto[q[0]]) continue; put(q[0], cx + q[1] * c + q[3] * s2, SW + q[2], cz - q[1] * s2 + q[3] * c, q[4] + want, q[5] || 1); }
-  put._raw = 0; put._force = 0; }
+  put._raw = 0; put._force = 0; for (let i = l0; i < PUTREC.length; i++) PUTREC[i].keep = 1; /* chosen by hand in the workshop */ }
 // ---- inside model of a kind of room: its furniture (the room itself, walls and floor, stays); interaction spots, counter and people follow the piece they stood by
 const intKey = (door) => door.type === 'lobby' ? 'lobby' + (door.kind === 'hopital' ? ':hopital' : '') : door.service ? 'svc:' + door.service : door.type;
 const intLabel = (door) => door.type === 'lobby' ? (door.kind === 'hopital' ? '🏥 Hall de l’hôpital' : '🏢 Hall d’immeuble') : door.service ? SERVICES[door.service].label : (INT_TYPES[door.type] || {}).label || door.type;
@@ -2004,6 +2003,18 @@ function editColOff(i) { const rec = PUTREC[i], q = PUTLOG[i]; let tr = 0;
   for (let k = camCols.length - 1; k >= 0; k--) if (Math.abs(camCols[k].x - q[1]) < 0.05 && Math.abs(camCols[k].z - q[3]) < 0.05) camCols.splice(k, 1);
   return tr; }
 function editColOn(name, p, sc, tr) { if (p[1] < 2.5 && PROP_COL.test(name)) propCollider(name, p[0], p[2], p[3], sc); if (tr) treeCol(p[0], p[2], tr); }
+// Dec 2026 (« plus un seul pot vide dans les rues ») : none of the pot models of the pack holds a plant (flat green top or bare soil), so every pot the city
+// builder has placed outdoors, in every town, is taken away with its collision. Done once everything else stands (same map, same doors, same terraces as before)
+// and before the map edits: a pot placed by hand in the editor stays. Interiors and the furniture shop are not concerned (they do not go through put()).
+const EMPTY_POT = /^(PlantPot|BushPot|FlowerPot|FlowerPlacet)_/;
+function clearPots() { let n = 0, nc = 0; const K = (c) => c[0].toFixed(3) + ',' + c[1].toFixed(3) + ',' + c[2].toFixed(3) + ',' + c[3].toFixed(3), cols = new Map();
+  for (let i = 0; i < PUTLOG.length; i++) { const q = PUTLOG[i], rec = PUTREC[i]; if (!EMPTY_POT.test(q[0]) || !rec || rec.keep) continue; const b = buckets.get(rec.key), m = b && b.mats[rec.idx]; if (!m) continue;
+    const e = m.elements; if (Math.hypot(e[12] - q[1], e[14] - q[3]) > 0.05) { console.warn('pot index', q[0], q[1], q[3]); continue; }
+    if (q[2] < 2.5 && PROP_COL.test(q[0])) { const l0 = propCols.length; propCollider(q[0], q[1], q[3], q[4], q[5]); for (const c of propCols.splice(l0)) cols.set(K(c), (cols.get(K(c)) || 0) + 1); }
+    m.makeScale(0, 0, 0); PUTLOG[i] = ['__gone', 0, 0, 0, 0, 1]; rec.key = null; n++; }
+  for (const [k, b] of [...buckets]) if (EMPTY_POT.test(b.name) && b.mats.every(m => m.elements[0] === 0 && m.elements[5] === 0)) buckets.delete(k); // nothing left in it: no empty batch is drawn for it
+  if (cols.size) for (let i = 0; i < propCols.length; i++) { const k = K(propCols[i]), c = cols.get(k); if (c) { cols.set(k, c - 1); propCols[i] = [1e9, 1e9, 1e9, 1e9]; nc++; } }
+  console.log('POTS removed ' + n + ' colliders ' + nc + ' left ' + PUTLOG.reduce((k, q) => k + (EMPTY_POT.test(q[0]) ? 1 : 0), 0)); return n; }
 // while the city loads (before the merge and the colliders): shared edits, then this browser's
 async function editApplyAtLoad() { const S = await Promise.race([editFetchShared(), new Promise(r => setTimeout(() => r(null), 5000))]);
   EDIT.shared = S && S.ops ? S : null; EDIT.data = editLocal();
@@ -3280,7 +3291,7 @@ function spawnPeds(perBlock) {
     const ch = makeChar(models[mi++ % models.length]);
     const off = rr(21, 23.2);
     const walking = chance(0.8);
-    const p = { ...ch, cx: L.cx, cz: L.cz, off, s: rr(0, 4), dir: chance(0.5) ? 1 : -1, speed: rr(1.0, 1.5), walking, _a: 0, lt: rr(0, 20), away: false, benched: false, nightHome: undefined };
+    const p = { ...ch, cx: L.cx, cz: L.cz, off, s: rr(0, 4), dir: chance(0.5) ? 1 : -1, speed: rr(1.0, 1.5), walking, _a: 0, lt: rr(0, 20), away: false, nightHome: undefined };
     const clip = walking ? (chance(0.12) ? 'Runing_A-loop' : pick(['Walk_A-loop', 'Walk_B-loop', 'Walk_C-loop'])) : pick(['Idle_A-loop', 'Idle_B-loop', 'LookingAround-loop']);
     play(ch, clip);
     if (/Runing/.test(clip)) p.speed *= 2.2;
@@ -3496,7 +3507,7 @@ async function main() {
   await assignServices(); prof('services'); await tick(90.5, 'Rues et trottoirs'); // farm and quarry are now in the countryside zones (buildZones)
   for (const s of UPSTAT.filter(s => s[1] > 0.3)) console.log('UPS ' + JSON.stringify(s));
   if (Q.get('near')) { const [nx, nz] = Q.get('near').split(',').map(Number); const seen = {}; for (const [n, x, y, z] of PUTLOG) { if (Math.hypot(x - nx, z - nz) < 30 && proto[n]) { const s = proto[n].bb.getSize(new THREE.Vector3()); if (s.y > 2 && !seen[n]) { seen[n] = 1; console.log('NEAR ' + n + ' ' + [x, y, z].map(v => v.toFixed(1)) + ' size ' + [s.x, s.y, s.z].map(v => v.toFixed(1))); } } } }
-  clearDoorways(); console.log('DOORWAYS cleared ' + DOORWAY_CLEARED); try { console.log('KITS greenery cleared ' + clearKits()); } catch (e) { console.log('KITS clear err ' + e.message); } try { await editApplyAtLoad(); } catch (e) { console.log('EDITS err ' + e.message); } prof('doorways'); await tick(91, 'Assemblage des quartiers');
+  clearDoorways(); console.log('DOORWAYS cleared ' + DOORWAY_CLEARED); try { console.log('KITS greenery cleared ' + clearKits()); } catch (e) { console.log('KITS clear err ' + e.message); } try { clearPots(); } catch (e) { console.log('POTS err ' + e.message); } try { await editApplyAtLoad(); } catch (e) { console.log('EDITS err ' + e.message); } prof('doorways'); await tick(91, 'Assemblage des quartiers');
   const draws = buildInstances(); prof('instances'); console.log('MATLIST ' + compactMats()); // C2: object matrices into typed tables (the merge was their last bulk reader) await tick(91.5, 'Circulation et habitants');
   buildColliders(); initSignals(); initDoorMarks(); prof('colliders');
   initSmoke(); initFlyers();
@@ -8645,14 +8656,13 @@ const APPART_POINTS = [
   { x: 8.4, z: 8.15, face: Math.PI, sit: true }, { x: 2.0, z: 3.0, face: Math.PI, clip: 'LookingAround-loop' }, { x: 11.0, z: 8.3, face: Math.PI / 2 }, { x: 0.9, z: 7.6, face: -Math.PI / 2, clip: 'Idle_B-loop' },
 ];
 function hallPoints(n, room) { const hb = room && room.hallBox || [4.2, 10.8, 7.4, 8.8]; const r = []; for (let k = 0; k < n; k++) r.push({ x: rr(hb[0], hb[1]), z: rr(hb[2], hb[3]), face: rr(-3, 3), clip: pick(['Idle_A-loop', 'LookingAround-loop', 'Idle_B-loop']) }); return r; }
-// outdoor: errands into shops, benches, fewer people at night
-const benchSpots = [];
+// outdoor: errands into shops, fewer people at night. Passers-by no longer sit on the public benches (Dec 2026: badly seated); the player still can.
+// People seated in rooms (actors) and at the café / restaurant terraces (sitters) are handled elsewhere.
 function updatePedLife(dt) {
   const night = GT.min < 6 * 60 || GT.min > 22 * 60;
   for (const p of peds) {
     p.lt = (p.lt ?? rr(0, 20)) - dt;
     if (p.away) { if (p.lt <= 0 && !(night && p.nightHome)) { p.away = false; p.o.visible = true; pedAttach(p); p.walking = true; play(p, pick(['Walk_A-loop', 'Walk_B-loop'])); } continue; }
-    if (p.benched) { seatPose(p); if (p.lt <= 0) { p.benched = false; standPose(p); p.o.position.x += Math.sin(p.o.rotation.y) * 0.8; p.o.position.z += Math.cos(p.o.rotation.y) * 0.8; p.walking = true; play(p, 'Walk_A-loop'); } continue; }
     if (night && p.nightHome === undefined) p.nightHome = chance(0.6);
     if (!night) p.nightHome = undefined;
     if (p.lt > 0) continue;
@@ -8661,8 +8671,6 @@ function updatePedLife(dt) {
     if (night && p.nightHome) { p.away = true; p.o.visible = false; pedAttach(p); p.lt = 30; continue; }
     const d = doors.find(d => (d.service || d.type === 'resto') && Math.hypot(d.x - x, d.z - z) < 6);
     if (d && chance(0.5)) { p.away = true; p.o.visible = false; pedAttach(p); p.lt = rr(15, 45); continue; } // goes into the shop
-    const b = benchSpots.find(b => !b.used && Math.hypot(b.x - x, b.z - z) < 8);
-    if (b && chance(0.6)) { b.used = true; p.benched = true; p.walking = false; p.o.position.set(b.x, SW + sitDrop(p, b.y || 0.45), b.z); p.o.rotation.y = b.rot; play(p, 'Idle_A-loop'); p.lt = rr(20, 60); setTimeout(() => b.used = false, p.lt * 1000); continue; }
     if (!p.walking) { p.walking = true; play(p, pick(['Walk_A-loop', 'Walk_B-loop', 'Walk_C-loop'])); }
   }
 }
@@ -11382,6 +11390,12 @@ function start() {
           Object.assign(L.inv, { eau: 2, pain: 1, medicament: 1, cafe: 1 }); ipackDone = true; try { await loadInteriorPack(); } catch (e) {}
           const UB = { L, M, J, GT, ECO, WH, FAC, PH, UI, VCAT, THREE, depots, doors, player, proto, menu, closeMenu, openMenu, warehouseMenu, vehiclePanel, garageMenu, openFactory, closeFactory, facRender, depotMenu, depotStore, airCargoMenu, airDepots, railDepots, comptoirRows, comptoirMenu, serviceMenu, dealerUI2, togglePhone, phoneGo, phoneHome, phoneNotify, wevStart, wevState, wxState, finInit, finEvent, myWh, myCompany, usineDeskMenu, facSpots, cargoOf, step, serviceMenu, gymMenu, tableUI, restoCounterMenu, counterMenu, hotelMenu, hospitalMenu, financeMenu, GAR, farmOfficeMenu, farmSeedMenu, recruitMenu, lobbyUnitsMenu, stageTick, STG, PX, JR, jrState, jrAdd, journalBig, dealerView, bankPanel, finSession, marketTick, updateWeather, resOffers, saveGame, loadGame, loadVeh, updateWorldEvents, wevEnd, usineIdx, tableUI2: 0, openPossessions, openInventory, closeInv, flightMenu, airfields, enterDoor, openLoans, ecoState, dlvEcoTick, useItem };
           window.__ui = (code) => new Function(...Object.keys(UB), 'return (' + code + ')')(...Object.values(UB)); window.__UB = UB; window.LOOKREADY = 1; })();
+      } else if (auto === 'wbench') { /* world bench: the town as it is built, read and photographed from outside with window.__ui(code) */
+        game.on = true; window.PENDING = (async () => {
+          for (const e of document.body.children) if (e !== renderer.domElement && e.tagName !== 'SCRIPT') e.style.visibility = 'hidden'; setFreeCam(true);
+          const T = { say: 0 }; const shot = async (px, py, pz, tx, ty, tz) => { camera.position.set(px, py, pz); controls.target.set(tx, ty, tz); controls.update(); camera.updateMatrixWorld(); await new Promise(r => setTimeout(r, 50)); };
+          const UB = { THREE, scene, camera, controls, renderer, proto, buckets, PUTLOG, PUTREC, doors, peds, actors, sitters, benches, TOWNS, HALF, SW, WORLD, GT, player, makeObject, textPlaque, cityGrids, cityAt, updatePedLife, updateActors, CHUNKS, INSTC, L, shot, skinned, makeChar, propCols, lots, T, LAZY, lazyMesh, mergeSlab, cullCity };
+          window.__ui = (code) => new Function(...Object.keys(UB), 'return (' + code + ')')(...Object.values(UB)); window.LOOKREADY = 1; })();
       } else if (auto === 'multilook') { game.on = true; window.PENDING = (async () => { const sleep = (ms) => new Promise(r => setTimeout(r, ms));
           try { addAdSites(); placeAdBoards(); } catch (e) { console.log('ads err ' + e.message); }
           for (const e of document.body.children) if (e !== renderer.domElement && e.tagName !== 'SCRIPT') e.style.visibility = 'hidden';
@@ -11732,7 +11746,7 @@ function start() {
         if (w === 'sign') { const d = doors.filter(d => d.service)[n]; P = [d.x + d.out[0] * 12, 4, d.z + d.out[1] * 12]; T = [d.x, 3, d.z]; }
         if (w === 'gate') { const g = gates[n]; P = [g.x - 8, 4, g.z - 6]; T = [g.x, 1, g.z + 1.5]; }
         if (w === 'fence') { const l = gates[n * 8].lot; P = [l.x - 34, 7, l.z + 14]; T = [l.x - 20, 1, l.z]; }
-        if (w === 'bench') { const b = benchSpots[n]; const p = peds.find(p => p.benched) ; const s = p ? p.o.position : b; P = [s.x + 3, 2.2, s.z + 3]; T = [s.x, 0.7, s.z]; }
+        if (w === 'bench') { const s = benches[n]; P = [s.x + 3, 2.2, s.z + 3]; T = [s.x, 0.7, s.z]; }
         camera.position.set(...P); controls.target.set(...T); controls.update();
       } else if (auto === 'mall') {
         game.on = true; const out = {};
