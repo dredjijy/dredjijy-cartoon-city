@@ -159,6 +159,7 @@
   .qact .qem{font-style:normal;font-size:18px;width:24px;text-align:center;flex:0 0 auto}
   .qtx{flex:1;min-width:0}.qtx b{display:block;font-size:11.5px;line-height:1.2}.qtx small{display:block;font-size:10px;color:#5b6b8c;line-height:1.25}
   .qact>em{font-style:normal;font-weight:800;font-size:10px;background:var(--ac);color:#fff;border-radius:10px;padding:2px 7px;white-space:nowrap;flex:0 0 auto}
+  .qact .qtx small{white-space:pre-line}.qact .qpp{width:30px;height:30px;object-fit:contain;flex:0 0 auto}.qact .qmini{display:block;height:5px;border-radius:3px;background:#dbe3f1;overflow:hidden;margin-top:4px}.qact .qmini u{display:block;height:100%;background:#2e9e5b;border-radius:3px}
   .qact.pri{background:#ffd54f;border:2px solid #1d2740;box-shadow:0 2px 0 #1d2740}.qact.pri>em{background:#1d2740}
   .qact.warn{background:#fff0ee;border-color:#ffc9c2}.qact.warn>em{background:#e53935}
   .qact:disabled,.qbtn:disabled{opacity:.45;cursor:default}
@@ -177,6 +178,11 @@
   #phBody .pgrid{margin-bottom:8px}
   #phBody .pmap{border:0;border-radius:14px;box-shadow:0 2px 6px rgba(29,39,64,.15)}
   #phBody .pgps{border:0;border-radius:14px;box-shadow:0 2px 6px rgba(29,39,64,.12)}
+  /* game phone on a real phone held sideways: its screen is only 145 px wide, so the price goes under the text and icons shrink (Dec 2026) */
+  @media(max-height:500px){#phBody{padding:4px}#phBody .phead{padding:4px 6px;margin-bottom:5px;border-radius:10px}#phBody .phead img{width:20px;height:20px}#phBody .phead b{font-size:12px;letter-spacing:0}
+    .qhero{padding:7px 8px;gap:6px;border-radius:12px}.qhero .qi{width:24px;height:24px}.qht b{font-size:14px}.qhero.home b{font-size:22px}.qcard{padding:5px;border-radius:11px}.qct em{padding-left:0}
+    #phBody .qact{flex-wrap:wrap;gap:3px 6px;padding:5px 6px;border-radius:9px}#phBody .qact .qi,#phBody .qact .qpp{width:20px;height:20px}#phBody .qact .qem{width:20px;font-size:15px}#phBody .qact .qtx{flex:1 1 calc(100% - 26px)}#phBody .qact>em{margin-left:26px}
+    #phStatus{font-size:8.5px!important;gap:3px;padding-left:4px!important;padding-right:4px!important}#phStatus span{white-space:nowrap}}
   #phOpen{position:fixed;right:14px;bottom:84px;z-index:39;width:54px;height:54px;border-radius:16px;border:3px solid #1d2740;background:#ffd54f;cursor:pointer;box-shadow:0 4px 0 #1d2740;font-size:26px}
   #phBadge{position:absolute;top:-6px;right:-6px;background:#e53935;color:#fff;border-radius:10px;padding:0 6px;font-size:12px;display:none}
 
@@ -928,6 +934,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261223e" defer></script>
+<script src="city.js?v=20261224b" defer></script>
 </body>
 </html>
