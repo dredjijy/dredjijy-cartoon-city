@@ -731,7 +731,7 @@ function buildInstances() {
       for (let i = 0; i < b.mats.length; i++) { _m.multiplyMatrices(b.mats[i], part.mtx); im.setMatrixAt(i, _m); }
       im.castShadow = QUAL !== 'bas' && !/Tile|Road|Grass|Base_Basket|Court|Kerb|Pebles|ParkRoad|KF_Hill|Flower|Bush|Pot|Bollard|Trashbin|Pebble|D_Grass|D_Bone|Rock_\d|Lights_|PostBox|Hydrant|Cone/.test(b.name);
       im.receiveShadow = true;
-      im.computeBoundingSphere(); if (b.inst) { im.userData.small = /^(Grass|Flower|Flowers|D_Grass|D_Pebble|D_Bone|Bush|KF_Grass|KF_Bush)/.test(b.name); im.userData.near = /^(KF_|N_Conifer|N_Big|N_Poplar)/.test(b.name); INSTC.push(im); }
+      im.computeBoundingSphere(); if (b.inst) { im.userData.small = /^(Grass|Flower|Flowers|D_Grass|D_Pebble|D_Bone|Bush|KF_Grass|KF_Bush|KF_Rock|Reed|Duck)/.test(b.name); im.userData.near = /^(KF_|BE_Palm|N_Conifer|N_Big|N_Poplar)/.test(b.name); INSTC.push(im); }
       scene.add(im); draws++;
     }
   }
@@ -1143,9 +1143,13 @@ function blockTower(cx, cz, bi, bj, nm) {
   if (free > 6) put('Fountain_1_A', cx, SW, cz + 20 - free / 2, 0);
 }
 
-function blockPark(cx, cz, bi, bj, statue) {
-  blockBase(cx, cz, { interior: 'grass' });
+// 24 Dec 2026 (« je ne veux plus les parcs collés » → « rien ou la gare ») : the blocks left over once every building is placed used to become 60 parks side by side. They stay plain lawns
+// (gone = 1); one of them, beside the railway, holds the station (gone = 2, built by buildRail2). The same random numbers are drawn, so the rest of the city does not move.
+const STATION_BLOCK = '0,12', LAWNS = [];
+function blockPark(cx, cz, bi, bj, statue, gone = 0) {
+  if (gone === 2) { for (let k = 0; k < 100; k++) chance(0.5); blockBase(cx, cz, {}); } else blockBase(cx, cz, { interior: 'grass' });
   sidewalkProps(cx, cz, bi, bj, { green: true, excl: busExcl(bi, bj) });
+  put._skip = !!gone; if (gone) LAWNS.push([cx, cz]);
   // paths
   for (let t = -19; t <= 19; t += 4) { put('ParkRoad_1_A', cx, SW, cz + t, 0, 1); put('ParkRoad_1_A', cx + t, SW, cz, Math.PI / 2, 1); }
   if (statue) put('Mayor_Statue_A', cx, SW, cz, Math.PI * 0.25, 0.6); // stands on the ground (the plain grey block drawn under it by the code is gone, Dec 2026)
@@ -1163,7 +1167,8 @@ function blockPark(cx, cz, bi, bj, statue) {
   }
   put('RockFormation_1', cx + 13, SW, cz - 13, 0.7, 1.2);
   for (const t of [-14, -8, 8, 14]) { put('Bench_1_A', cx + 1.8, SW, cz + t, Math.PI); put('Bench_1_A', cx + t, SW, cz - 1.8, -Math.PI / 2); put('StreetLamp_3_A', cx - 1.6, SW, cz + t + 3, 0); }
-  for (let i = 0; i < 6; i++) ducks.push({ c: new THREE.Vector3(cx + 10, SW, cz + 12), r: rr(1.5, 4), a: rr(0, 6.28), s: rr(0.2, 0.5) });
+  put._skip = false;
+  for (let i = 0; i < 6; i++) ducks.push({ c: new THREE.Vector3(cx + 10, SW, cz + 12), r: rr(1.5, 4), a: rr(0, 6.28), s: rr(0.2, 0.5), gone });
 }
 
 function blockBasket(cx, cz, bi, bj) {
@@ -1192,7 +1197,7 @@ function lotSurface(map, a0, a1, w0, w1, bays, yOf) { // bays: [[w centre, a fir
   if (yOf) lotDraw(map, a0, a1, w0, w1, bays, yOf); else LOTDEF.push([map, a0, a1, w0, w1, bays]); }
 const LOTDEF = []; // car parks outside the towns wait for buildSurf(): their service road was not known yet when they were drawn, so its bank came up through the asphalt (24 Dec 2026)
 function lotDraw(map, a0, a1, w0, w1, bays, yOf) {
-  const Y = yOf || ((x, z) => Math.max(worldH(x, z), meshH(x, z)) + 0.05), up = (g) => { g.computeVertexNormals(); if (g.attributes.normal.getY(0) < 0) { const n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); } return g; };
+  const Y = yOf || ((x, z) => Math.max(worldH(x, z), meshH(x, z), surfAt(x, z)) + 0.05), up = (g) => { g.computeVertexNormals(); if (g.attributes.normal.getY(0) < 0) { const n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); } return g; };
   const quad = (pos, a, b, c, d, dy) => { for (const q of [a, b, c, a, c, d]) pos.push(q[0], Y(q[0], q[1]) + dy, q[1]); }, st1 = yOf ? 1e9 : 2.4, na = Math.max(1, Math.ceil((a1 - a0) / st1)), nw = Math.max(1, Math.ceil((w1 - w0) / st1)), A = (i) => a0 + (a1 - a0) * i / na, W = (j) => w0 + (w1 - w0) * j / nw;
   const P = []; for (let i = 0; i < na; i++) for (let j = 0; j < nw; j++) quad(P, map(A(i), W(j)), map(A(i), W(j + 1)), map(A(i + 1), W(j + 1)), map(A(i + 1), W(j)), 0); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); up(g);
   if (!yOf) for (let k = 0; k < P.length; k += 9) surfTri(P.slice(k, k + 3), P.slice(k + 3, k + 6), P.slice(k + 6, k + 9));
@@ -1376,11 +1381,11 @@ const WORLD = { R: 2700, play: 2400, seaZ: 1900, beachZ: 1820, /* Dec 2026: Vill
   // the same airport (user airport pack) for every city: runway centre rx, rz; a = layout angle (0: runway along X, terminal to the south);
   // gate = point of the city road grid where its access road starts, via = access road to the entrance of the car park (each town airport moved with its town)
   airports: [
-    { c: 'Ville Principale', rx: 480, rz: -620, a: 0, gate: [420, -364], via: [[480, -364], [480, -452]] },
-    { c: 'Ville Nord', rx: 500, rz: -1460, a: 0, gate: [196, -1332], via: [[196, -1224], [500, -1224], [500, -1236]] },
-    { c: 'Ville Ouest', rx: -1450, rz: -520, a: Math.PI / 2, gate: [-1332, -140], via: [[-1332, -176], [-1270, -176], [-1270, -520], [-1282, -520]] },
-    { c: 'Ville Est', rx: 1310, rz: 530, a: Math.PI / 2, gate: [1500, 196], via: [[1500, 530], [1478, 530]], road: [[1496, 530], [1478, 530]] },
-    { c: 'Ville Portuaire', rx: 430, rz: 1150, a: 0, gate: [196, 1432], via: [[196, 1330], [430, 1330], [430, 1318]] }],
+    { c: 'Ville Principale', rx: 480, rz: -620, a: 0, gate: [420, -364], via: [[480, -364], [480, -456]] },
+    { c: 'Ville Nord', rx: 500, rz: -1460, a: 0, gate: [196, -1332], via: [[196, -1224], [500, -1224], [500, -1296]] },
+    { c: 'Ville Ouest', rx: -1450, rz: -520, a: Math.PI / 2, gate: [-1332, -140], via: [[-1332, -176], [-1270, -176], [-1270, -520], [-1286, -520]] },
+    { c: 'Ville Est', rx: 1310, rz: 530, a: Math.PI / 2, gate: [1500, 196], via: [[1500, 530], [1474, 530]], road: [[1496, 530], [1474, 530]] },
+    { c: 'Ville Portuaire', rx: 430, rz: 1150, a: 0, gate: [196, 1432], via: [[196, 1330], [430, 1330], [430, 1314]] }],
   quarries: [{ n: 'Carrière d’argile', res: ['argile', 'or'], rect: [-1380, 388, -1220, 548], road: [[-1496, 468], [-1380, 468]], ground: 0xb07a52 },
     { n: 'Carrière de sable', res: ['sable', 'cuivre', 'argent'], rect: [-1380, 726, -1220, 886], road: [[-1496, 806], [-1380, 806]], ground: 0xe3cc8f },
     { n: 'Carrière de pierre', res: ['pierre', 'fer'], rect: [1305, -886, 1445, -726], road: [[1500, -806], [1445, -806]], ground: 0xbcaaa4 }],
@@ -1396,24 +1401,34 @@ function railLoop() { const { x0, x1, z0, z1 } = railBox(), r = 140, P2 = [], ar
   { const { xw, xe, zN } = portDetour(), R2 = 30, arc2 = (cx, cz, a0, a1) => { for (let k = 0; k <= 8; k++) { const a = a0 + (a1 - a0) * k / 8; P2.push([cx + Math.cos(a) * R2, cz + Math.sin(a) * R2]); } }; // westward along the coast: up the east side of the town, behind it, down its west side
     arc2(xe + R2, z1 - R2, Math.PI / 2, Math.PI); arc2(xe - R2, zN + R2, 0, -Math.PI / 2); arc2(xw + R2, zN + R2, -Math.PI / 2, -Math.PI); arc2(xw - R2, z1 - R2, 0, Math.PI / 2); }
   arc(x0 + r, z1 - r, Math.PI / 2); return P2; }
+// one piece of track cut to the length it covers (in the bends, whole 20 m pieces used to stick out of the curve one over the other)
+// — and with its sleepers at their own spacing: a short piece is a cut of the pack's track (k sleepers out of 17), not the whole piece squeezed
+const TIE = 0.4803; function railCut(k) { const n = 'RW_rails_01', P = proto[n]; if (k >= 17) return n; const nm = 'RW_rails_01x' + k; if (proto[nm]) return nm; const c0 = k % 2 ? 0 : TIE / 2, h = k * TIE / 2, parts = [], V = [0, 1, 2].map(() => new THREE.Vector3()), N = new THREE.Vector3(), nm3 = new THREE.Matrix3();
+  for (const p of P.parts) { const g = p.geo, ps = g.attributes.position, no = g.attributes.normal, uv = g.attributes.uv, ix = g.index, m = ix ? ix.count : ps.count, A = [], B = [], C = []; nm3.getNormalMatrix(p.mtx); for (let t = 0; t + 2 < m; t += 3) { const I = [0, 1, 2].map(q => ix ? ix.getX(t + q) : t + q); I.forEach((q, e) => { V[e].fromBufferAttribute(ps, q).applyMatrix4(p.mtx); V[e].z = Math.max(-h, Math.min(h, V[e].z - c0)); }); if (V[0].z === V[1].z && V[1].z === V[2].z && Math.abs(V[0].z) === h) { continue; }
+      I.forEach((q, e) => { A.push(V[e].x, V[e].y, V[e].z); if (no) { N.fromBufferAttribute(no, q).applyMatrix3(nm3).normalize(); B.push(N.x, N.y, N.z); } if (uv) C.push(uv.getX(q), uv.getY(q)); }); }
+    const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(A, 3)); if (no) o.setAttribute('normal', new THREE.Float32BufferAttribute(B, 3)); if (uv) o.setAttribute('uv', new THREE.Float32BufferAttribute(C, 2)); o.setIndex([...Array(A.length / 3).keys()]); parts.push({ geo: o, mat: p.mat, mtx: new THREE.Matrix4() }); }
+  proto[nm] = { parts, bb: new THREE.Box3(new THREE.Vector3(P.bb.min.x, P.bb.min.y, -h), new THREE.Vector3(P.bb.max.x, P.bb.max.y, h)) }; return nm; }
+function railPiece(x, z, rot, len) { const k = Math.max(1, Math.min(17, Math.round(len / (TIE * RWS)))), n = railCut(k), b = proto[n].bb; put._raw = 1; put._inst = 1; put._sx = RWS; put._sz = len * 1.015 / (b.max.z - b.min.z); put(n, x, 0.06, z, rot, 1, RWS); put._sx = 0; put._sz = 0; put._inst = 0; put._raw = 0; }
+function levelCrossing(q) { put._raw = 1; const along = q.t === 'x'; // level crossings (Dec 2026): the rails across the asphalt, a crossing signal on each side of the road
+    if (proto.RW_rails_01) { put._sx = RWS; put._sz = 8.6 / (proto.RW_rails_01.bb.max.z - proto.RW_rails_01.bb.min.z); put('RW_rails_01', q.x, RT + 0.004, q.z, along ? Math.PI / 2 : 0, 1, RWS * 0.35); put._sx = 0; put._sz = 0; }
+    if (proto.RW_railway_traffic_light_01) for (const sd of [-1, 1]) { const px = along ? q.x + sd * 5.6 : q.x - sd * 6.5, pz = along ? q.z - sd * 6.5 : q.z - sd * 5.6; put('RW_railway_traffic_light_01', px, 0.05, pz, along ? (sd > 0 ? 0 : Math.PI) : (sd > 0 ? Math.PI / 2 : -Math.PI / 2), RWS); propCols.push([px - 0.3, pz - 0.3, px + 0.3, pz + 0.3]); } put._raw = 0; }
 function buildRailway() {
-  const P2 = railLoop(), ballast = new THREE.MeshStandardMaterial({ color: 0x8b8178, roughness: 1 }); ribbon(P2, 7, ballast, 0.04, true); WORLD_ROADS.push({ pts: P2, closed: true, w: 9, rail: true });
+  const P2 = railLoop(), ballast = new THREE.MeshStandardMaterial({ color: 0x8b8178, roughness: 1 }); (WORLD.ballast = WORLD.ballast || []).push({ me: ribbon(P2, 7, ballast, 0.04, true), pts: P2, closed: true }); WORLD_ROADS.push({ pts: P2, closed: true, w: 9, rail: true });
   const L2 = P2.concat([P2[0]]), RL = proto.RW_rails_01 ? 'RW_rails_01' : null, seg = proto.RW_rails_01 ? (proto.RW_rails_01.bb.max.z - proto.RW_rails_01.bb.min.z) * RWS : 20; let acc = 0;
   for (let i = 0; i + 1 < L2.length; i++) { const [ax, az] = L2[i], [bx, bz] = L2[i + 1], L = Math.hypot(bx - ax, bz - az), rot = Math.atan2(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / seg)); // pieces overlap a little: no gap
     RAIL.pts.push(new THREE.Vector3(ax, 0, az)); RAIL.len.push(acc); acc += L;
-    if (RL) for (let k = 0; k < n; k++) { const s = (k + 0.5) / n; put._raw = 1; put(RL, ax + (bx - ax) * s, 0.06, az + (bz - az) * s, rot, RWS, RWS * (L / n) / seg > 0 ? RWS : RWS); put._raw = 0; }
+    if (RL) for (let k = 0; k < n; k++) { const s = (k + 0.5) / n; railPiece(ax + (bx - ax) * s, az + (bz - az) * s, rot, L / n); }
     if (proto.RW_electric_pole_01) for (let s = 30; s < L - 10; s += 70) { const ux = (bx - ax) / L, uz = (bz - az) / L, px = ax + ux * s - uz * 4.5, pz = az + uz * s + ux * 4.5; if ((WORLD.lxing || []).some(q => Math.hypot(px - q.x, pz - q.z) < 14)) continue; put('RW_electric_pole_01', px, 0.05, pz, rot + Math.PI / 2, RWS); } }
-  for (const q of WORLD.lxing || []) { put._raw = 1; const along = q.t === 'x'; // level crossings (Dec 2026): the rails across the asphalt, a crossing signal on each side of the road
-    if (proto.RW_rails_01) { put._sx = RWS; put._sz = 8.6 / (proto.RW_rails_01.bb.max.z - proto.RW_rails_01.bb.min.z); put('RW_rails_01', q.x, RT + 0.004, q.z, along ? Math.PI / 2 : 0, 1, RWS * 0.35); put._sx = 0; put._sz = 0; }
-    if (proto.RW_railway_traffic_light_01) for (const sd of [-1, 1]) { const px = along ? q.x + sd * 5.6 : q.x - sd * 6.5, pz = along ? q.z - sd * 6.5 : q.z - sd * 5.6; put('RW_railway_traffic_light_01', px, 0.05, pz, along ? (sd > 0 ? 0 : Math.PI) : (sd > 0 ? Math.PI / 2 : -Math.PI / 2), RWS); propCols.push([px - 0.3, pz - 0.3, px + 0.3, pz + 0.3]); } put._raw = 0; }
+  for (const q of WORLD.lxing || []) levelCrossing(q);
   RAIL.total = acc; 
 }
 const PARK_ENDS = []; // road ends that open onto a car park (allowed dead ends)
-function railStation(c, x, z, rot) { // freight station of an industrial zone: station building, platform, signal, cargo depot (same depot as the other depots) on the town side
+const RAILST = []; // the passenger stations: { c, x, z (track, middle of the platform), rot (layout of railStation), dir (+1 / -1: way the trains run along a) }
+function railStation(c, x, z, rot) { RAILST.push({ c, x, z, rot, dir: c === 'Ville Portuaire' ? -1 : 1, by: -6, a0: 38, a1: 78 }); // freight station of an industrial zone: station building, platform, signal, cargo depot (same depot as the other depots) on the town side
   const s = Math.sin(rot), co = Math.cos(rot), at = (a, w) => [x + co * a + s * w, z - s * a + co * w]; // a along the track, w toward the town
   { const [px, pz] = at(0, 16); if (proto.RW_railway_station_01) { put._raw = 1; put('RW_railway_station_01', px, 0.05, pz + 0, rot, 1.4); put._raw = 0; propCollider('RW_railway_station_01', px, pz, rot, 1.4); } }
   if (proto.RW_platform) for (let a = -24; a <= 24; a += 5) { const [px, pz] = at(a, 5); put._raw = 1; put('RW_platform', px, 0.05, pz, rot, RWS); put._raw = 0; }
-  if (proto.RW_railway_traffic_light_01) for (const a of [-34, 34]) { const [px, pz] = at(a, -6); put('RW_railway_traffic_light_01', px, 0.05, pz, rot, RWS); }
+  if (proto.RW_railway_traffic_light_01) for (const a of [-34, 34]) { const [px, pz] = at(a, -9.5); /* beyond the through track (24 Dec 2026) */ put('RW_railway_traffic_light_01', px, 0.05, pz, rot, RWS); }
   { const [px, pz] = at(32, 24); airCargo(c, px, pz, rot, 'rail'); }
   // station forecourt: car park in front of the station, a service road along the track joined to the town grid, the town's reserved dealership model with its own car park
   const T0 = Object.values(WORLD.cities).reduce((b, q) => Math.hypot(q[0] - x, q[1] - z) < Math.hypot(b[0] - x, b[1] - z) ? q : b), TH0 = WORLD.townN * P / 2;
@@ -1432,13 +1447,83 @@ function railStation(c, x, z, rot) { // freight station of an industrial zone: s
 }
 function buildRailStations() { const H = WORLD.townN * P / 2, C = WORLD.cities;
   const RB = railBox(); railStation('Ville Nord', C.nord[0] + 28, RB.z0, 0); railStation('Ville Ouest', RB.x0, C.ouest[1] + 28, Math.PI / 2); railStation('Ville Est', RB.x1, C.est[1] - 28, -Math.PI / 2); railStation('Ville Portuaire', C.port[0] - 84, portDetour().zN, 0); /* behind the town now (Dec 2026) */
-  // the freight train: locomotive + 5 wagons (pack models), running round the loop
-  const parts = ['RW_freight_train_01', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01'].filter(n => proto[n]);
-  let off = 0; for (const n of parts) { const o = makeObject(n); o.scale.setScalar(RWS); scene.add(o); const len = (proto[n].bb.max.z - proto[n].bb.min.z) * RWS + 0.8; RAIL.train.push({ o, off: off + len / 2 }); off += len; }
-  RAIL.s = 0;
 }
-function railAt(s) { const T = RAIL.total, P2 = RAIL.pts; s = ((s % T) + T) % T; let i = 0; while (i + 1 < P2.length && RAIL.len[i + 1] <= s) i++; const a = P2[i], b = P2[(i + 1) % P2.length], L = a.distanceTo(b), k = (s - RAIL.len[i]) / L; return { p: a.clone().lerp(b, k), rot: Math.atan2(b.x - a.x, b.z - a.z) }; }
-function updateTrain(dt) { if (!RAIL.train.length || !RAIL.total) return; RAIL.s += dt * 25; for (const c of RAIL.train) { const q = railAt(RAIL.s - c.off); c.o.position.set(q.p.x, 0.32, q.p.z); c.o.rotation.y = q.rot; } }
+function railAt(s, R = RAIL) { const T = R.total, P2 = R.pts, N = P2.length; s = ((s % T) + T) % T; let lo = 0, hi = N - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (R.len[m] <= s) lo = m; else hi = m - 1; } const a = P2[lo], b = P2[(lo + 1) % N], L = a.distanceTo(b) || 1, k = (s - R.len[lo]) / L; return { p: a.clone().lerp(b, k), rot: Math.atan2(b.x - a.x, b.z - a.z) }; }
+// ---- passenger railway (24 Dec 2026): a line Ville Portuaire – Ville Principale – Ville Nord is added to the loop, with a station on one of the former parks of the west side; every station has a
+// through track beside its platform track, where a suburban train of the RailwayDepot pack waits. Two trains (freight, suburban) run on the network: they follow the same closed route
+// (the whole loop once, then the loop's east half and the new line), at the same speed and half a route apart, so they can never meet.
+const TRK = { pts: [], len: [], total: 0, sets: [] }, LXC = { list: [], shut: 0 }, TRAIN_V = 25, TRAIN_FARE = 25; // $ per trip (a flight: 80 $)
+const SUBURB = ['RW_suburban_electric_train_01', 'RW_suburban_electric_train_02', 'RW_suburban_electric_train_02', 'RW_suburban_electric_train_01'];
+const stAt = (S) => { const s = Math.sin(S.rot), c = Math.cos(S.rot); return (a, w) => [S.x + c * a + s * w, S.z - s * a + c * w]; }; // a along the track, w toward the town
+const byOff = (S, u) => { const a = Math.abs(u); return a >= S.a1 ? 0 : a <= S.a0 ? S.by : S.by * (0.5 + 0.5 * Math.cos((a - S.a0) / (S.a1 - S.a0) * Math.PI)); }; // through track: distance from the platform track
+function byPts(S) { const at = stAt(S), o = []; for (let u = -S.a1; u <= S.a1 + 0.01; u += 4) if (Math.abs(u) >= S.a0 || Math.abs(Math.abs(u) - S.a0) < 4) o.push(at(S.dir * u, byOff(S, u))); return o; } // in the direction of travel
+function clearLawns() { const inL = (x, z) => LAWNS.some(([a, b]) => Math.abs(x - a) < 19.9 && Math.abs(z - b) < 19.9), g = dropPlaced((q) => inL(q[1], q[3]), /^(Tree_|Bush_|Rock|Flower|Plant_|Reed|Pebles|Grass_)/); // the belt of trees around the city also reached into these blocks
+  for (const [k, a] of TREECOL) { const keep = []; for (let i = 0; i < a.length; i += 3) if (!inL(a[i], a[i + 1])) keep.push(a[i], a[i + 1], a[i + 2]); if (keep.length !== a.length) TREECOL.set(k, keep); } console.log('LAWNS ' + LAWNS.length + ' ' + JSON.stringify(g.by)); }
+function buildRail2() {
+  if (!proto.RW_rails_01 || !RAIL.total) return; const XT = -HALF - 18.5, [bi, bj] = STATION_BLOCK.split(',').map(Number), cx = blockC(bi), cz = blockC(bj), zN = portDetour().zN, zT = railBox().z0;
+  const M = { c: 'Ville Principale', x: XT, z: cz, rot: Math.PI / 2, dir: 1, by: -10, a0: 34, a1: 114, main: true }; RAILST.push(M);
+  const nearS = (x, z) => { let b = 1e9, s = 0; for (let d = 0; d < RAIL.total; d += 1) { const p = railAt(d).p, h = (p.x - x) ** 2 + (p.z - z) ** 2; if (h < b) { b = h; s = d; } } return s; };
+  const XL = -352, JN = nearS(XL + 140, zT), /* XL: the line passes between the Lac Nord and the Village des Pins */ JP = nearS(portDetour().xw + 30, zN); for (const S of RAILST) if (!S.main) S.s = nearS(S.x, S.z);
+  // the new line, in the direction of travel: straight on behind Ville Portuaire, right turn to the north, past Ville Principale, right turn into the northern line
+  const NL = [[portDetour().xw + 30, zN]]; for (let k = 0; k <= 16; k++) { const a = Math.PI / 2 + k / 16 * Math.PI / 2; NL.push([XT + 200 + Math.cos(a) * 200, zN - 200 + Math.sin(a) * 200]); }
+  NL.push(...byPts(M)); { const R = 200, w = XL - XT, th = Math.acos(1 - w / 2 / R), z0 = -480, zl = 2 * R * Math.sin(th); for (let k = 0; k <= 8; k++) { const a = th * k / 8; NL.push([XT + R * (1 - Math.cos(a)), z0 - R * Math.sin(a)]); } for (let k = 7; k >= 0; k--) { const a = th * k / 8; NL.push([XL - R * (1 - Math.cos(a)), z0 - zl + R * Math.sin(a)]); } } for (let k = 0; k <= 12; k++) { const a = Math.PI + k / 12 * Math.PI / 2; NL.push([XL + 140 + Math.cos(a) * 140, zT + 140 + Math.sin(a) * 140]); }
+  // route of the trains: from the northern junction, the loop with its through tracks
+  const loop = (s0, s1) => { const o = [], ev = []; RAIL.pts.forEach((p, i) => { for (const T of [0, RAIL.total]) { const s = RAIL.len[i] + T; if (s > s0 + 0.5 && s < s1 - 0.5) ev.push([s, [p.x, p.z]]); } });
+    for (const S of RAILST) if (!S.main) for (const T of [0, RAIL.total]) if (S.s + T > s0 && S.s + T < s1) { const at = stAt(S); for (let u = -S.a1; u <= S.a1 + 0.01; u += 4) ev.push([S.s + T + u, at(S.dir * u, byOff(S, u))]); }
+    const a = railAt(s0).p; o.push([a.x, a.z]); ev.sort((p, q) => p[0] - q[0]); for (const e of ev) o.push(e[1]); return o; };
+  const R = [...loop(JN, JN + RAIL.total), ...loop(JN, JP), ...NL.slice(0, -1)]; let acc = 0; R.forEach(([x, z], i) => { TRK.pts.push(new THREE.Vector3(x, 0, z)); TRK.len.push(acc); const n = R[(i + 1) % R.length]; acc += Math.hypot(n[0] - x, n[1] - z); }); TRK.total = acc;
+  // what stands on the new tracks goes: trees, bushes, rocks, guard rails, poles
+  const NEW = [NL, [stAt(M)(-M.a1, 0), stAt(M)(M.a1, 0)], ...RAILST.filter(S => !S.main).map(byPts)], dTo = (x, z, P2) => { let d = 1e9; for (let i = 0; i + 1 < P2.length; i++) { const [ax, az] = P2[i], vx = P2[i + 1][0] - ax, vz = P2[i + 1][1] - az, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1))); d = Math.min(d, Math.hypot(x - ax - vx * t, z - az - vz * t)); } return d; }, dNew = (x, z) => Math.min(...NEW.map(P2 => dTo(x, z, P2)));
+  const wide = (q) => { const b = proto[q[0]] && proto[q[0]].bb; return b ? Math.min(6, Math.max(b.max.x - b.min.x, b.max.z - b.min.z) * (q[5] || 1) / 2) : 1; };
+  const gone = dropPlaced((q) => dNew(q[1], q[3]) < 3.4 + wide(q) * 0.8 || (Math.abs(q[1] - XT - 5) < 5 + wide(q) * 0.8 && Math.abs(q[3] - cz) < 40), /^(Tree_|Bush_|N_|KF_|D_|Rock|Grass_|Flower|Reed|Plant_|Pebles|RoadBarier|RW_electric_pole|BE_)/);
+  for (const [k, a] of TREECOL) { const keep = []; for (let i = 0; i < a.length; i += 3) if (dNew(a[i], a[i + 1]) > 3.4 && !(Math.abs(a[i] - XT - 5) < 6 && Math.abs(a[i + 1] - cz) < 40)) keep.push(a[i], a[i + 1], a[i + 2]); if (keep.length !== a.length) TREECOL.set(k, keep); }
+  // ballast, track, poles, level crossings
+  const ballast = new THREE.MeshStandardMaterial({ color: 0x8b8178, roughness: 1 }), lay = (P2) => { WORLD.ballast.push({ me: ribbon(P2, 7, ballast, 0.045), pts: P2, closed: false }); WORLD_ROADS.push({ pts: P2, closed: false, w: 9, rail: true }); for (let i = 0; i + 1 < P2.length; i++) { const [ax, az] = P2[i], [bx, bz] = P2[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 20.01)), rot = Math.atan2(bx - ax, bz - az); for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; railPiece(ax + (bx - ax) * t, az + (bz - az) * t, rot, L / n); } } };
+  for (const P2 of NEW) lay(P2);
+  const LX = []; for (const r of WORLD_ROADS) { if (r.rail || !r.w) continue; const Q2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let i = 0; i + 1 < Q2.length; i++) { const [ax, az] = Q2[i], [bx, bz] = Q2[i + 1]; for (let k = 0; k + 1 < NL.length; k++) { const [cx2, cz2] = NL[k], [dx, dz] = NL[k + 1], ex = bx - ax, ez = bz - az, fx = dx - cx2, fz = dz - cz2, den = ex * fz - ez * fx; if (!den) continue; const t = ((cx2 - ax) * fz - (cz2 - az) * fx) / den, u = ((cx2 - ax) * ez - (cz2 - az) * ex) / den; if (t >= 0 && t <= 1 && u >= 0 && u < 1) LX.push({ x: ax + ex * t, z: az + ez * t, t: Math.abs(fz) > Math.abs(fx) ? 'z' : 'x' }); } } }
+  dropPlaced((q) => LX.some(l => Math.hypot(q[1] - l.x, q[3] - l.z) < 9), /^RoadBarier/); LX.forEach(levelCrossing); LXC.list = [...(WORLD.lxing || []), ...LX].map(q => ({ x: q.x, z: q.z, s: [], shut: false }));
+  for (const q of LXC.list) { let was = 1e9, down = false; for (let d = 0; d < TRK.total; d += 2) { const p = railAt(d, TRK).p, h = Math.hypot(p.x - q.x, p.z - q.z); if (h > was && down && was < 6) { q.s.push(d - 2); } down = h < was; was = h; } }
+  if (proto.RW_electric_pole_01) for (let i = 0, run = 0, nx = 40; i + 1 < NL.length; i++) { const [ax, az] = NL[i], [bx, bz] = NL[i + 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L; for (; nx < run + L; nx += 70) { const s = nx - run, px = ax + ux * s + uz * 4.5, pz = az + uz * s - ux * 4.5; if (LX.some(q => Math.hypot(px - q.x, pz - q.z) < 14) || dNew(px, pz) < 3.6) continue; put._raw = 1; put('RW_electric_pole_01', px, 0.05, pz, Math.atan2(ux, uz) + Math.PI / 2, RWS); put._raw = 0; } run += L; }
+  // the station of Ville Principale: platform and glass-house beside the track, the building across the avenue on the former park, its car park in front
+  { const at = stAt(M); put._raw = 1; for (let a = -24; a <= 24; a += 5) { const [x, z] = at(a, 5); put('RW_platform', x, 0.05, z, M.rot, RWS); } if (proto.RW_station) for (const a of [-24, 6]) { const [x, z] = at(a, 1.4); /* the head of the train stands out of the hall */ put('RW_station', x, 0.05, z, M.rot + Math.PI / 2, RWS); }
+    if (proto.RW_railway_traffic_light_01) for (const a of [-34, 34]) { const [x, z] = at(a, -14); put('RW_railway_traffic_light_01', x, 0.05, z, M.rot, RWS); }
+    const bx = cx - 11; if (proto.RW_railway_station_01) { put('RW_railway_station_01', bx, SW, cz, M.rot, 1.4); propCollider('RW_railway_station_01', bx, cz, M.rot, 1.4); } put._raw = 0;
+    dropPlaced((q) => q[1] > cx + 19 && q[1] < cx + 25 && Math.abs(q[3] - cz) < 4.6 + wide(q) * 0.5, /^(Tree_|Bush_|Bench_|StreetLamp|Lamp_|Trashbin|BinB|BinG|Hydrant|PostBox|Parkomat|BikePlace|Bilboard|SignHolder|Kiosk|FoodCart|Grass_|GrassBed|Flower|Fence|Bollard|RoadSign)/); driveway(cx, cz, 'E', 0, 7);
+    flat(18, 40, cx + 11, SW + 0.015, cz); lotsParking.push({ x: cx, z: cz }); const s0 = seed; seed = 24122026; // own random sequence: the rest of the city is unchanged
+    const PRIV = CARS.filter(n => !/Police|Ambul|Taxi|SWAT|SMAT|S_M_A_T|Fire|Truck|Post|Van|Bus|Tow|Garbage|Army|Tractor|Ice|Food|Mail/i.test(n)), POOL = PRIV.length ? PRIV : CARS;
+    for (const [x, rot] of [[cx + 4.6, Math.PI / 2], [cx + 17.4, -Math.PI / 2]]) { for (let z = -19.5; z <= 19.51; z += 3) if (Math.abs(z) > 4.4) flat(4.8, 0.12, x, SW + 0.03, cz + z, paintMat); for (let z = -18; z <= 18.01; z += 3) if (Math.abs(z) > 5.9 && chance(0.55)) parkCar(pick(POOL), x, cz + z, rot); } // two rows of bays, open in front of the doors and of the entrance
+    seed = s0; M.front = [cx - 1.4, cz]; }
+  for (const S of RAILST) if (!S.main) S.front = stAt(S)(0, 25.2);
+  // the waiting trains (one per station), the ticket spots, and the two running trains
+  const len = (n) => (proto[n].bb.max.z - proto[n].bb.min.z) * RWS + 0.5, L4 = SUBURB.reduce((a, n) => a + len(n), 0);
+  for (const S of RAILST) { const at = stAt(S), g = new THREE.Group(), [x, z] = at(0, 0), [fx, fz] = at(S.dir, 0); let o = L4 / 2; SUBURB.forEach((n, k) => { const c = makeObject(n), l = len(n); c.scale.setScalar(RWS); c.position.z = o - l / 2; if (k === 3) c.rotation.y = Math.PI; o -= l; g.add(c); });
+    g.position.set(x, 0.32, z); g.rotation.y = Math.atan2(fx - x, fz - z); scene.add(g); S.g = g; S.home = g.position.clone(); S.fwd = new THREE.Vector3(fx - x, 0, fz - z).normalize(); S.L = L4;
+    const hx = Math.abs(S.fwd.x) > 0.5 ? L4 / 2 : 2.1, hz = Math.abs(S.fwd.x) > 0.5 ? 2.1 : L4 / 2; propCols.push([x - hx, z - hz, x + hx, z + hz]);
+    const y = S.main ? SW : 0, pos = new THREE.Vector3(S.front[0], y, S.front[1]), mk = makeMarker(0x26a69a, 6); mk.position.copy(pos); S.pos = pos; S.mk = mk; jobSpots.push({ kind: 'train', def: { label: '🚆 Gare · ' + S.c }, pos, mk, st: S }); }
+  const setOf = (names, off, suburb) => { const T = { off, suburb, cars: [], len: 0 }; names.forEach((n, k) => { const o = makeObject(n), l = len(n) + 0.3; o.scale.setScalar(RWS); scene.add(o); T.cars.push({ o, off: T.len + l / 2, flip: suburb && k === names.length - 1 }); T.len += l; }); TRK.sets.push(T); };
+  setOf(['RW_freight_train_01', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01', 'RW_railway_carriage_02', 'RW_railway_carriage_01'].filter(n => proto[n]), 0, false); setOf(SUBURB, TRK.total / 2, true);
+  RAIL.train = TRK.sets[0].cars; RAIL.s = 0; console.log('RAIL2 ' + JSON.stringify({ line: Math.round(NL.reduce((a, p, i) => i ? a + Math.hypot(p[0] - NL[i - 1][0], p[1] - NL[i - 1][1]) : 0, 0)), route: Math.round(TRK.total), gone: gone.by, cols: gone.nc, crossings: LXC.list.map(q => [Math.round(q.x), Math.round(q.z), q.s.length]) }));
+}
+function updateTrain(dt) { if (!TRK.sets.length || !TRK.total) return; const strike = wevOn('greve'), cx = camera.position.x, cz = camera.position.z, far = 900 * 900; RAIL.s = (RAIL.s + dt * TRAIN_V) % TRK.total;
+  for (const T of TRK.sets) { const hide = strike && T.suburb; for (const c of T.cars) { const q = railAt(RAIL.s + T.off - c.off, TRK); c.o.position.set(q.p.x, 0.32, q.p.z); c.o.rotation.y = q.rot + (c.flip ? Math.PI : 0); c.o.visible = !hide && (q.p.x - cx) ** 2 + (q.p.z - cz) ** 2 < far; } }
+  for (const S of RAILST) if (S.g) S.g.visible = (S.g.position.x - cx) ** 2 + (S.g.position.z - cz) ** 2 < 600 * 600;
+  LXC.shut = 0; for (const q of LXC.list) { q.shut = false; for (const T of TRK.sets) { if (strike && T.suburb) continue; for (const s of q.s) { const d = ((s - RAIL.s - T.off) % TRK.total + TRK.total) % TRK.total; if (d < 100 || d > TRK.total - T.len - 8) q.shut = true; } } if (q.shut) LXC.shut++; } }
+function lxWait(c) { const p = c.obj.position; for (const q of LXC.list) { if (!q.shut) continue; const d = Math.hypot(p.x - q.x, p.z - q.z); if (d > 18 || d < 7) continue; if (c.lxq === q) return true; const was = c.lxn === q ? c.lxd : 1e9; c.lxn = q; c.lxd = d; if (was < 1e8 && d < was - 1e-3) { c.lxq = q; return true; } return false; } c.lxq = c.lxn = null; return false; } // only the cars that come nearer stop; those leaving the crossing go on
+// ---- travel by train: ticket at the station, the waiting train leaves with the player, direct arrival at the other station (like the plane)
+let TRIP = null;
+const tripMin = (a, b) => Math.round((30 + Math.hypot(a.x - b.x, a.z - b.z) / 35) / 5) * 5; // game minutes
+const fmtTrip = (m) => m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : '') : m + ' min';
+const trainNear = (S) => { for (const T of TRK.sets) { for (const c of T.cars) if (Math.hypot(c.o.position.x - S.x, c.o.position.z - S.z) < 150) return true; } return false; };
+function trainMenu(S) { const st = wevOn('greve');
+  openMenu('🚆 Gare · ' + S.c, RAILST.filter(b => b !== S).sort((a, b) => tripMin(S, a) - tripMin(S, b)).map(b => ({ t: '🚆 ' + b.c + ' (' + fmtTrip(tripMin(S, b)) + ') — ' + TRAIN_FARE + ' $', dis: st, fn: () => trainGo(S, b), keep: false })),
+    st ? 'Grève des transports : aucun train ne part pour le moment.' : 'Les trains relient les cinq villes. Ton véhicule reste ici.'); }
+function trainGo(S, to) { if (TRIP) return; if (wevOn('greve')) { banner('Grève : aucun train', 1600); return; } if (!payMoney(TRAIN_FARE)) return; closeMenu(); TRIP = { from: S, to, t: 0, wait: 0, pitch: cam.pitch, eye: new THREE.Object3D() }; TRIP.eye.rotation.y = S.g.rotation.y; tripEye(); player.onBus = { obj: TRIP.eye, taxi: true }; player.ch.o.visible = false; S.g.visible = true;
+  { const at = stAt(S), o = at(0, 0), w = at(0, -1), f = 0.62; cam.yaw = Math.atan2(S.fwd.x * f + (w[0] - o[0]) * (1 - f), S.fwd.z * f + (w[1] - o[1]) * (1 - f)); cam.pitch = 0.24; } /* seen from the front, on the open side of the tracks */ banner('🚆 En voiture pour ' + to.c, 1600); }
+const tripEye = () => { const S = TRIP.from; TRIP.eye.position.copy(S.g.position).addScaledVector(S.fwd, S.L / 2 - 5); }; // the camera follows the head of the train
+function updateTrip(dt) { if (!TRIP) return; const { from: S, to } = TRIP; if (TRIP.t === 0 && TRIP.wait < 12 && trainNear(S)) { TRIP.wait += dt; return; } // another train is passing on the through track: it goes first
+  TRIP.t += dt; const k = Math.min(1, TRIP.t / 4); S.g.position.copy(S.home).addScaledVector(S.fwd, 46 * k * k); tripEye();
+  if (TRIP.t > 4) { S.g.position.copy(S.home); cam.pitch = TRIP.pitch; TRIP = null; player.onBus = null; player.ch.o.visible = true; const v = new THREE.Vector3(to.pos.x, 0, to.pos.z); collide(v, 0.6); player.pos.set(v.x, groundY(v.x, v.z), v.z); { const at = stAt(to), o = at(0, 0), w = at(0, 1); cam.yaw = Math.atan2(w[0] - o[0], w[1] - o[1]); } /* the camera on the town side, not in the station */
+    GT.min += tripMin(S, to); while (GT.min >= 1440) { GT.min -= 1440; GT.day++; } banner('🚆 Arrivé : ' + to.c, 1800); phoneNotify('🚆 Train', 'Tu es à la gare de ' + to.c); } }
 const RWY = 135; // one pack runway piece once scaled
 const AP_TILES = 4; // runway = 4 pack pieces = 540 m
 const apW = (A, u, w) => [A.rx + u * Math.cos(A.a) + w * Math.sin(A.a), A.rz - u * Math.sin(A.a) + w * Math.cos(A.a)]; // airport layout (u along the runway, w toward the terminal) -> world
@@ -1637,7 +1722,9 @@ function junctionPiece(x, z, angs, y = TILE_Y, fam) { // angs: world angles (ata
   const want = [...loc].map(k => { const a = th + k * Math.PI / 2; return [Math.sin(a), Math.cos(a)]; }), base = cnt === 3 ? (MRF ? ['N', 'W', 'E'] : ['N', 'S', 'E']) : (MRF ? ['N', 'E'] : ['W', 'S']);
   for (let k = 0; k < 4; k++) { const r = k * Math.PI / 2 + th; // rotate the base arms of the piece by r (three.js y rotation of a local (x,z) vector: (x cos r + z sin r, -x sin r + z cos r))
     const got = base.map(d => { const [lx, lz] = DIRS[d]; return [lx * Math.cos(r) + lz * Math.sin(r), -lx * Math.sin(r) + lz * Math.cos(r)]; });
-    if (got.every(g => want.some(w => Math.abs(w[0] - g[0]) < 0.3 && Math.abs(w[1] - g[1]) < 0.3))) { put._raw = 1; put(piece, x, y, z, r); put._raw = 0; return; } } }
+    if (got.every(g => want.some(w => Math.abs(w[0] - g[0]) < 0.3 && Math.abs(w[1] - g[1]) < 0.3))) { put._raw = 1;
+      if (piece === 'Road_A_5' && proto.Road_A_6) { if (!proto.Road_A_6.sm) { proto.Road_A_6.sm = 1; for (const q of proto.Road_A_6.parts) if (/^City.Atlas$/.test(q.mat.name)) q.mat = proto.Road_A_5.parts[0].mat; } /* same atlas, 10 % darker in its own file */ put('Road_A_6', x + 4 * Math.sin(r), y, z + 4 * Math.cos(r), r + Math.PI); } // 24 Dec 2026: the T of the pack whose side arm is a full 8 m road (corner kerbs, stop line); the kerbs of Road_A_5 stuck out 2 m on each side of the side road. Its square runs from z 0 to 8 and it opens to -x: half a turn and 4 m
+      else put(piece, x, y, z, r); put._raw = 0; return; } } }
 // sub-polyline of pts between arc lengths a and b
 function polySlice(pts, a, b) { const out = []; let acc = 0; for (let i = 0; i + 1 < pts.length; i++) { const [x0, z0] = pts[i], [x1, z1] = pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0); if (L < 1e-6) continue;
     const s0 = Math.max(a, acc), s1 = Math.min(b, acc + L); if (s1 > s0) { const p0 = [x0 + (x1 - x0) * (s0 - acc) / L, z0 + (z1 - z0) * (s0 - acc) / L], p1 = [x0 + (x1 - x0) * (s1 - acc) / L, z0 + (z1 - z0) * (s1 - acc) / L]; if (!out.length || Math.hypot(out[out.length - 1][0] - p0[0], out[out.length - 1][1] - p0[1]) > 0.01) out.push(p0); out.push(p1); }
@@ -2018,14 +2105,16 @@ function editColOn(name, p, sc, tr) { if (p[1] < 2.5 && PROP_COL.test(name)) pro
 // 24 Dec 2026 (« enlève les panneaux et modèles sans texture ») : same treatment for the sign holders without a sign (cart, bus pole), the blank white rack
 // (NewspaperH) and the desert grass, which the pack delivers plain white. The advertising billboards and gantries stay: they carry posters (placeAdBoards).
 const EMPTY_POT = /^(PlantPot|BushPot|FlowerPot|FlowerPlacet|SignHolder_1|SignHolder_3|NewspaperH|D_Grass)(_|$)/;
-function clearPots() { let n = 0, nc = 0; const K = (c) => c[0].toFixed(3) + ',' + c[1].toFixed(3) + ',' + c[2].toFixed(3) + ',' + c[3].toFixed(3), cols = new Map(), by = {};
-  for (let i = 0; i < PUTLOG.length; i++) { const q = PUTLOG[i], rec = PUTREC[i]; if (!EMPTY_POT.test(q[0]) || !rec || rec.keep) continue; const b = buckets.get(rec.key);
+function dropPlaced(ok, names) { let n = 0, nc = 0; const K = (c) => c[0].toFixed(3) + ',' + c[1].toFixed(3) + ',' + c[2].toFixed(3) + ',' + c[3].toFixed(3), cols = new Map(), by = {}, BK = new Set(); // takes placed objects away with their collision; ok(q) decides
+  for (let i = 0; i < PUTLOG.length; i++) { const q = PUTLOG[i], rec = PUTREC[i]; if (!names.test(q[0]) || !rec || rec.keep || !ok(q)) continue; const b = buckets.get(rec.key);
     const at = (m) => m && m.elements[0] + m.elements[2] !== 0 && Math.hypot(m.elements[12] - q[1], m.elements[14] - q[3]) < 0.05; // found by its place: the index is out of date once clearDoorways has filtered the list
-    const m = b && (at(b.mats[rec.idx]) ? b.mats[rec.idx] : b.mats.find(at)); if (m) m.makeScale(0, 0, 0);
+    const m = b && (at(b.mats[rec.idx]) ? b.mats[rec.idx] : b.mats.find(at)); if (m) { m.makeScale(0, 0, 0); BK.add(rec.key); }
     if (q[2] < 2.5 && PROP_COL.test(q[0])) { const l0 = propCols.length; propCollider(q[0], q[1], q[3], q[4], q[5]); for (const c of propCols.splice(l0)) cols.set(K(c), (cols.get(K(c)) || 0) + 1); }
     const f = q[0].replace(/_.*/, ''); by[f] = (by[f] || 0) + 1; PUTLOG[i] = ['__gone', 0, 0, 0, 0, 1]; rec.key = null; n++; }
-  for (const [k, b] of [...buckets]) if (EMPTY_POT.test(b.name) && b.mats.every(m => m.elements[0] === 0 && m.elements[5] === 0)) buckets.delete(k); // nothing left in it: no empty batch is drawn for it
+  for (const k of BK) { const b = buckets.get(k); if (b && b.mats.every(m => m.elements[0] === 0 && m.elements[5] === 0)) buckets.delete(k); } // nothing left in it: no empty batch is drawn for it
   if (cols.size) for (let i = 0; i < propCols.length; i++) { const k = K(propCols[i]), c = cols.get(k); if (c) { cols.set(k, c - 1); propCols[i] = [1e9, 1e9, 1e9, 1e9]; nc++; } }
+  return { n, nc, by }; }
+function clearPots() { const { n, nc, by } = dropPlaced(() => true, EMPTY_POT);
   let left = 0; for (const q of PUTLOG) if (EMPTY_POT.test(q[0])) left++; for (const b of buckets.values()) if (EMPTY_POT.test(b.name)) left += b.mats.filter(m => m.elements[5] !== 0).length;
   console.log('POTS removed ' + n + ' ' + JSON.stringify(by) + ' colliders ' + nc + ' left ' + left); return n; }
 // while the city loads (before the merge and the colliders): shared edits, then this browser's
@@ -2534,7 +2623,7 @@ function buildValleyFarm() { // GDD §12: 12 plots, personal farm, house, office
     const DH = ['Building_3_2_A', 'Building_3_2_C', 'Building_3_2_E'].find(n => proto[n]); FARM.dep = { kind: 'ferme', name: F.n || 'Valley Farm', pos: null };
     FARM.dep.pos = spot('depot', x1 - 30, z1 - 48 + (DH ? front(DH, DEPOT_S) : 8) + 2, 0x6d4c41, '📦 Dépôt de la ferme', { dep: FARM.dep });
     F.zones = [{ k: 'A', x: x1 - 50, z: z1 - 22, hw: 4.5, hd: 6 }, { k: 'B', x: x1 - 38, z: z1 - 22, hw: 4.5, hd: 6 }]; }
-  paveRect(xc, z1 - 12, 36, 16, 0.085); for (let i = 0; i <= 7; i++) if (i !== 3 && i !== 4) for (const zz of [z1 - 16.5, z1 - 7.5]) flat(0.12, 5, xc - 17.5 + i * 5, 0.09, zz, paintMat);
+  lotSurface((a, w) => [xc + a, z1 - 12 + w], -18, 18, -8, 8, [[-4.5, -15, -10, 5], [-4.5, 10, 15, 5], [4.5, -15, -10, 5], [4.5, 10, 15, 5]]); // drawn on the yard's ramp by buildSurf (24 Dec 2026: flat tiles, half hidden by the ramp)
   // farm stand (job + selling vegetables) in front of the office
   const mpos = new THREE.Vector3(x0 + 70, 0, z1 - 30); if (proto.MarketSign_1_A) put('MarketSign_1_A', mpos.x, 0, mpos.z - 2.5, 0);
   for (const [n, dx] of [['K_Food_Crate_Large_Apples', 2], ['K_Food_Basket_A_Berries', -2]]) if (proto[n]) put(n, mpos.x + dx, 0, mpos.z - 2, 0, 1.6);
@@ -2707,16 +2796,16 @@ float wh21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 float wvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh21(i), wh21(i + vec2(1.0, 0.0)), f.x), mix(wh21(i + vec2(0.0, 1.0)), wh21(i + vec2(1.0, 1.0)), f.x), f.y); }
 float wH(vec2 p) { float h = wvn(p * 0.16 + uT * vec2(0.09, 0.05)); ${LITE ? '' : 'h += 0.55 * wvn(p * 0.43 - uT * vec2(0.06, 0.11));'} return h; }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ vec2 P = ${kind === 'river' ? 'vec2(vAw.x * 9.0, vAw.y - uT * 2.2)' : 'vWP.xz'}; float e = 0.5, h0 = wH(P); vec3 nW = normalize(vec3(-(wH(P + vec2(e, 0.0)) - h0) / e * ${kind === 'sea' ? '0.55' : '0.35'}, 1.0, -(wH(P + vec2(0.0, e)) - h0) / e * ${kind === 'sea' ? '0.55' : '0.35'})); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz); }`)
+{ vec2 P = ${kind === 'river' ? 'vec2(vAw.x * 9.0, vAw.y - uT * 2.2)' : 'vWP.xz'}; float e = 0.5, h0 = wH(P); vec3 nW = normalize(vec3(-(wH(P + vec2(e, 0.0)) - h0) / e * ${kind === 'sea' ? '0.55' : '0.35'}, 1.0, -(wH(P + vec2(0.0, e)) - h0) / e * ${kind === 'sea' ? '0.55' : '0.35'})); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz); float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.34, 0.58), 0.55 * fr); }`).replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor *= ${kind === 'sea' ? '0.22' : '0.09'}; material.specularF90 = ${kind === 'sea' ? '0.35' : kind === 'lake' ? '0.22' : '0.07'};`) // seen at a low angle the water takes the colour of the sky (it went almost white)
       .replace('#include <color_fragment>', `#include <color_fragment>
-{ vec3 col; float foam = 0.0; vec2 P = vWP.xz;
-${kind === 'sea' ? `float d = max(0.0, vWP.z - uSea); col = mix(vec3(0.16, 0.72, 0.78), vec3(0.04, 0.31, 0.68), smoothstep(2.0, 70.0, d));
+{ vec3 col; float foam = 0.0; vec2 P = vWP.xz; float dap = wvn(P * 0.11 + uT * 0.04) * 0.5 + wvn(P * 0.31 - uT * vec2(0.07, 0.03)) * 0.5; // light playing on the bottom
+${kind === 'sea' ? `float d = max(0.0, vWP.z - uSea); col = mix(vec3(0.10, 0.60, 0.56), vec3(0.010, 0.33, 0.47), smoothstep(1.0, 34.0, d)); col = mix(col, vec3(0.004, 0.115, 0.32), smoothstep(30.0, 150.0, d)); col *= 0.84 + 0.34 * dap;
   float edge = d + 0.9 * sin(vWP.x * 0.11 + uT * 1.1) + 1.2 * wvn(vec2(vWP.x * 0.07, uT * 0.35));
   foam = smoothstep(3.2, 0.4, edge) * (0.65 + 0.35 * wvn(P * 0.9 + uT));
-  float ph = fract(d * 0.075 + uT * 0.16 + 0.35 * wvn(vec2(vWP.x * 0.015, 3.0))); foam = max(foam, smoothstep(0.93, 0.995, ph) * smoothstep(42.0, 5.0, d) * smoothstep(0.35, 0.6, wvn(vec2(vWP.x * 0.045 - uT * 0.12, d * 0.05))));` : kind === 'lake' ? `float r = length(vAw - 0.5) * 2.0, a = atan(vAw.y - 0.5, vAw.x - 0.5); col = mix(vec3(0.09, 0.42, 0.74), vec3(0.32, 0.78, 0.80), smoothstep(0.25, 0.97, r));
-  foam = smoothstep(0.935, 0.985, r + 0.012 * sin(a * 11.0 + uT * 1.4) + 0.01 * sin(a * 23.0 - uT * 2.1)) * 0.85;` : `float u = vAw.x; col = mix(vec3(0.27, 0.70, 0.80), vec3(0.12, 0.46, 0.74), 1.0 - abs(u - 0.5) * 2.0);
-  float s = wvn(vec2(u * 7.0, vAw.y * 0.11 - uT * 0.9)) * wvn(vec2(u * 3.0 + 7.0, vAw.y * 0.045 - uT * 0.55)); foam = smoothstep(0.42, 0.75, s) * 0.55 + smoothstep(0.1, 0.0, min(u, 1.0 - u)) * 0.6;`}
-  col += step(0.992, wvn(P * 1.7 + uT * vec2(0.6, -0.4))) * 0.35; diffuseColor.rgb = mix(col, vec3(0.97, 0.99, 1.0), clamp(foam, 0.0, 1.0)); }`)
+  float ph = fract(d * 0.075 + uT * 0.16 + 0.35 * wvn(vec2(vWP.x * 0.015, 3.0))); foam = max(foam, smoothstep(0.93, 0.995, ph) * smoothstep(42.0, 5.0, d) * smoothstep(0.35, 0.6, wvn(vec2(vWP.x * 0.045 - uT * 0.12, d * 0.05))));` : kind === 'lake' ? `float r = length(vAw - 0.5) * 2.0, a = atan(vAw.y - 0.5, vAw.x - 0.5); col = mix(vec3(0.004, 0.135, 0.33), vec3(0.012, 0.37, 0.47), smoothstep(0.35, 0.86, r)); col = mix(col, vec3(0.16, 0.62, 0.52), smoothstep(0.86, 0.99, r)); col *= 0.84 + 0.34 * dap;
+  foam = smoothstep(0.978, 0.996, r + 0.006 * sin(a * 11.0 + uT * 1.4) + 0.005 * sin(a * 23.0 - uT * 2.1)) * 0.75;` : `float u = clamp(vAw.x, 0.0, 1.0), m = 1.0 - abs(u - 0.5) * 2.0; col = mix(vec3(0.12, 0.56, 0.50), vec3(0.010, 0.33, 0.45), smoothstep(0.03, 0.34, m)); col = mix(col, vec3(0.005, 0.18, 0.36), smoothstep(0.40, 0.95, m)); col *= 0.84 + 0.34 * dap;
+  float s = wvn(vec2(u * 13.0, vAw.y * 0.16 - uT * 0.9)) * wvn(vec2(u * 5.0 + 7.0, vAw.y * 0.07 - uT * 0.55)) * 1.25; foam = smoothstep(0.50, 0.85, s) * 0.16 * smoothstep(0.28, 0.5, m) + smoothstep(0.075, 0.02, m + 0.03 * sin(vAw.y * 0.7 - uT * 1.6)) * 0.55;`}
+  col *= 0.8; col += step(0.992, wvn(P * 1.7 + uT * vec2(0.6, -0.4))) * 0.35; diffuseColor.rgb = mix(col, vec3(0.97, 0.99, 1.0), clamp(foam, 0.0, 1.0)); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, clamp(diffuseColor.r * 1.2 - 0.55, 0.0, 1.0)); /* foam is matt */'); };
   return m; }
 // ---- Ville Portuaire by the sea (Dec 2026 « une vraie ville bord de mer, plage, sable fin, cocotiers et palmiers ») : the seafront road leaves the town's two south corners,
@@ -2730,7 +2819,7 @@ function buildSeaside(W) {
   const zO = zs + 4, zB = W.beachZ - 15; W.seafront = { xw, xe, z: zs, park: [zO, zB] }; // Ocean Drive = the town's sea-side street; a palm park, then the sand
   NOGREEN.push([xw - 60, zO, xe + 60, zB + 4]);
   // fine sand over the whole beach, damp and darker near the water (the sea's foam runs onto it)
-  { const tx = texLoader.load(BASE + 'tex/beach_sand.jpg'), z0 = zB, L = SZ + 4 - z0; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; tx.repeat.set(2 * W.play / 6, L / 6); tx.anisotropy = 4;
+  { const tx = texLoader.load(BASE + 'tex/beach_sand.jpg'), z0 = zB, L = SZ + 4 - z0; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; tx.repeat.set(2 * W.play / 6, L / 6); tx.anisotropy = 4; W.sandTx = tx;
     const m = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.96, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); m.customProgramCacheKey = () => 'beachsand';
     m.onBeforeCompile = (sh) => { sh.uniforms.uSea = { value: SZ };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -2779,9 +2868,8 @@ function buildWorld() {
   // sea (south) and lakes, river from Lac Nord to the sea
   const water = waterMat('river'), lakeW = waterMat('lake');
   const sea = new THREE.Mesh(awFrom(new THREE.PlaneGeometry(S, 900)), waterMat('sea')); sea.rotation.x = -Math.PI / 2; sea.position.set(0, 0.02, W.seaZ + 450); sea.userData.dyn = 1; scene.add(sea); // dyn: kept out of the static merges (they drop the water coordinates)
-  for (const [, x, z, r] of W.lakes) { const l = new THREE.Mesh(awFrom(new THREE.CircleGeometry(r, 48)), lakeW); l.userData.dyn = 1; l.rotation.x = -Math.PI / 2; l.position.set(x, 0.16, z); l.scale.set(1, 0.75, 1); scene.add(l);
-    const sh = new THREE.Mesh(new THREE.CircleGeometry(r + 6, 48), new THREE.MeshStandardMaterial({ color: 0xe9d9a8, roughness: 1 })); sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.1, z); sh.material.polygonOffset = true; sh.material.polygonOffsetFactor = -2; sh.material.polygonOffsetUnits = -2; sh.scale.set(1, 0.75, 1); scene.add(sh); }
-  W.river = curve([[-494, -830], [-640, -500], [-700, -100], [-740, 260], [-800, 450], [-750, 645], [-728, 910], [-560, 1150], [-429, 1274], [-221, W.seaZ + 40]], 10); ribbon(W.river, 16, water, 0.05).userData.dyn = 1;
+  for (const [, x, z, r] of W.lakes) { const l = new THREE.Mesh(awFrom(new THREE.CircleGeometry(r, 48)), lakeW); l.userData.dyn = 1; l.rotation.x = -Math.PI / 2; l.position.set(x, 0.16, z); l.scale.set(1, 0.75, 1); scene.add(l); (W.lakeM = W.lakeM || []).push({ me: l, def: W.lakes.find(q => q[1] === x && q[2] === z) }); } // final outline and sandy shore: buildWater()
+  W.river = curve([[-494, -830], [-640, -500], [-700, -100], [-740, 260], [-800, 450], [-750, 645], [-728, 910], [-560, 1150], [-429, 1274], [-221, W.seaZ + 40]], 10); W.riverMesh = ribbon(W.river, 16, water, 0.05); W.riverMesh.userData.dyn = 1; W.riverMesh.castShadow = false;
   // main roads: ring around the central city with 4 exits (roundabouts) and 4 axes to the cities, outer road through the villages
   const R0 = W.ringR; // (no ring road any more: each city avenue runs straight into its motorway)
   const ax = lineX(8); // city avenue continuing outside
@@ -2975,7 +3063,7 @@ function buildWorld() {
   }
   put._inst = 0;
   // boats moored on the lakes
-  if (proto.I_Boat) for (const [, lx, lz, lr] of W.lakes) for (let i = 0; i < 2; i++) { const a = rr(0, 6.28); put('I_Boat', lx + Math.cos(a) * lr * 0.8, 0.16, lz + Math.sin(a) * lr * 0.75 * 0.8, a, 2); }
+  if (proto.I_Boat) for (const [, lx, lz, lr] of W.lakes) for (let i = 0; i < 2; i++) { const a = rr(0, 6.28); put._skip = true; put('I_Boat', 0, 0, 0, a, 2); put._skip = false; } // (33 cm long, and the model comes from the library after the start: never seen; the sailing boats are made by buildBoats)
   prof('scatter-end'); cnt.thinned = thinned; console.log('SCEN ' + JSON.stringify(cnt));
 }
 function environment() {
@@ -3097,187 +3185,231 @@ function laneEnds(a, b) { // start/end points of lane going a->b
   const rx = -dz, rz = dx; // right-hand side
   return { s: new THREE.Vector3(ax + dx * STOP + rx * LANE, RT + 0.24, az + dz * STOP + rz * LANE), e: new THREE.Vector3(bx - dx * STOP + rx * LANE, RT + 0.24, bz - dz * STOP + rz * LANE), d: [dx, dz] };
 }
-function spawnCars(n) {
-  for (let k = 0; k < n; k++) {
-    const a = [Math.floor(rr(0, N + 1)), Math.floor(rr(0, N + 1))];
-    const nb = neighbors(...a); const b = pick(nb);
-    const CITYV = CARS.filter(n => !/^Truck|Semi|Lorry/i.test(n)); // heavy trucks stay out of the town centres (they run on the motorways / outer roads)
-    const name = k % 9 === 0 ? pick(['Taxi_1', 'Taxi_2', 'Taxi_3']) : pick(CITYV);
-    const obj = makeObject(name); scene.add(obj);
-    const car = { obj, a, b, seg: laneEnds(a, b), t: rnd(), mode: 'lane', speed: rr(7, 11), v: 0, curve: null, blk: null, pblk: null, _ib: null, _inter: null, uid: 0, _wt: 0, free: 0, pull: 0, pullW: 0, _a: 0, _i: 0, nx: null, waitLock: false, lockKey: null, ct: 0 }; /* every field the traffic code writes exists from the start, in the same order: one object shape for all cars (fast property access, no number boxing) */ cars.push(car); if (/^Van_\d+|^PostCar/.test(name)) NPC_VANS.push(obj); // delivery vans of NPC companies (logo added once the logos are ready)
-    if (isTwo(obj)) addRider(car);
-  }
-}
 const _v = new THREE.Vector3();
 const obstacles = [];
 
-// ================================================================ ROUTE TRAFFIC: trucks + cars on the motorways and outer roads, cars in the 4 towns
-// each vehicle follows one lane of one road (right-hand traffic), keeps its distance, stops at the toll arm of its lane (the arm opens for it, closes behind it)
-const RVEH = [], RROUTES = []; let RVIC = [];
-function routeLane(pts, off) { // polyline shifted to the right of the travel direction by `off`, with cumulative lengths
-  const out = []; for (let i = 0; i < pts.length; i++) { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L; out.push([pts[i][0] - uz * off, pts[i][1] + ux * off]); }
-  const cum = [0]; for (let i = 1; i < out.length; i++) cum.push(cum[i - 1] + Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1])); return { p: out, cum, len: cum[cum.length - 1] }; }
-const _RA = [0, 0, 0]; // shared result: every caller destructures it at once (no array per vehicle per frame)
-function routeAt(r, s) { const C = r.cum; let lo = 1, hi = C.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (C[m] < s) lo = m + 1; else hi = m; } const i = lo; /* same index as the old linear scan: first i >= 1 with cum[i] >= s (or the last one) */ const a = r.p[i - 1], b = r.p[i], seg = C[i] - C[i - 1] || 1, t = Math.max(0, Math.min(1, (s - C[i - 1]) / seg)); _RA[0] = a[0] + (b[0] - a[0]) * t; _RA[1] = a[1] + (b[1] - a[1]) * t; _RA[2] = Math.atan2(b[0] - a[0], b[1] - a[1]); return _RA; }
-async function initRouteTraffic() {
-  const MOBQ = MOBILE ? 0.5 : 1, Y_OUT = RT + 0.24, Y_TOWN = RT + 0.24;
-  const add = (pts, off, kind, y, n) => { for (const dir of [1, -1]) { const P2 = dir > 0 ? pts : pts.slice().reverse(); const r = routeLane(P2, off); r.kind = kind; r.y = y; r.n = Math.max(1, Math.round(n * MOBQ)); r.gates = []; r.sigs = []; RROUTES.push(r); } };
-  for (const W2 of WORLD_ROADS) { if (W2.rail || W2.ic) continue; const L = W2.pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - W2.pts[i - 1][0], p[1] - W2.pts[i - 1][1]) : 0, 0);
-    if (W2.hw) add(polySlice(W2.pts, 6, L - 6), LANE, 'hw', Y_OUT, L / 380); /* one lane each way (Dec 2026), the whole length */ else if (L > 60) add(W2.pts, LANE, 'road', Y_OUT, L / 550); }
-  // interchange routes (one way, right-hand traffic): U-turn by the bridge, motorway → village, village → motorway (both sides)
-  for (const ic of ICS) { const vr = WORLD_ROADS.find(r => r.icName === ic.n && !r.ic); if (!vr) continue; const far = vr.pts.filter(p => Math.hypot(p[0] - ic.x, p[1] - ic.z) > IC.ROW + 6).sort((a, b) => Math.hypot(a[0] - ic.x, a[1] - ic.z) - Math.hypot(b[0] - ic.x, b[1] - ic.z));
-    const lin = (a, b, st = 4) => { const out = []; const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / st)); for (let k = 1; k <= n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); return out; };
-    const rp = icRamps(), L2 = LANE, HR0 = RROUTES.filter(r => r.kind === 'hw');
-    for (const q of [1, -1]) { const P = (pts, qq = q) => icPath(ic, qq, pts), sv = q === ic.sv;
-      const exitP = P([[-420, HW.lanes[1]], [-240, HW.lanes[1]], ...rp.exit.slice(0, -1), [-6, IC.ROW]]); // ends just before the junction, in the row
-      const cross = P([[L2, IC.ROW], ...lin([L2, IC.ROW], [L2, -IC.ROW])]); // over the bridge, right-hand lane (travel −w → right = +t)
-      const entryOther = P([[4 + L2, IC.ROW], ...rp.entry.slice(1), [240, HW.lanes[1]], [420, HW.lanes[1]]], -q); // entry ramp of the other side
-      const entryMine = P([[4 + L2, IC.ROW], ...rp.entry.slice(1), [240, HW.lanes[1]], [420, HW.lanes[1]]]);
-      const outV = sv ? far.map(p => { const L = Math.hypot(p[0] - ic.x, p[1] - ic.z), ux = (p[0] - ic.x) / L, uz = (p[1] - ic.z) / L; return p; }) : null;
-      // village road lane: shift right of the travel direction
-      const lane = (pts) => routeLane(pts, LANE).p;
-      const vOut = lane([P([[0, IC.ROW]], ic.sv)[0], ...far]), vIn = lane([...far].reverse().concat([P([[0, IC.ROW]], ic.sv)[0]]));
-      const mk = (pts, n) => { const r = routeLane(pts, 0); r.kind = 'ic'; r.y = RT + 0.24; r.n = Math.max(1, Math.round(n * MOBQ)); r.gates = []; r.sigs = []; r.ys = r.p.map(([x, z]) => { ICY = 99; const h = icHeight(x, z); ICY = -1; return (h === null ? RT : h) + 0.24; }); r.vm = r.p.map((p, i) => { let a = 0; for (let j = Math.max(1, i - 3); j < Math.min(r.p.length - 1, i + 6); j++) { const h1 = Math.atan2(r.p[j][0] - r.p[j - 1][0], r.p[j][1] - r.p[j - 1][1]), h2 = Math.atan2(r.p[j + 1][0] - r.p[j][0], r.p[j + 1][1] - r.p[j][1]); a = Math.max(a, Math.abs(Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)))); } const onHw = HR0.some(hr => hr.p.some((q2, k) => k && distSeg(p[0], p[1], [hr.p[k - 1][0], hr.p[k - 1][1], q2[0], q2[1]]) < 1.5)); return onHw ? 26 : a > 0.05 ? 11 : 17; }); RROUTES.push(r); };
-      mk([...exitP, ...cross, ...entryOther], 2); // U-turn
-      if (sv) { mk([...exitP, ...vOut], 2); mk([...vIn.slice(0, -1), ...P([[4 + L2, IC.ROW]]), ...entryMine.slice(1)], 2); } // motorway → village, village → same-side entry
-      else { mk([...exitP, ...cross, ...vOut.slice(1)], 1); mk([...vIn.slice(0, -1), ...P([[-L2, -IC.ROW]]), ...lin(P([[-L2, -IC.ROW]])[0], P([[-L2, IC.ROW]])[0]), ...entryMine], 1); } } } // far side: over the bridge both ways
-  const nT = WORLD.townN; for (const T of TOWNS) for (let i = 0; i <= nT; i++) { const c = T.x - T.h + i * P, c2 = T.z - T.h + i * P; add([[c, T.z - T.h + 4], [c, T.z + T.h - 4]], LANE, 'town', Y_TOWN, 1.2); add([[T.x - T.h + 4, c2], [T.x + T.h - 4, c2]], LANE, 'town', Y_TOWN, 1.2); }
-  // traffic lights of the 2x2 road junctions: the main road stops 2 m before the junction piece, the side road at its end of the arm
-  for (const W2 of WORLD_ROADS) if (W2.hw && W2.junctions) for (const J of W2.junctions) for (const r of RROUTES) {
-    if (r.kind === 'hw') { let best = 1e9, bs = 0; for (let s2 = 0; s2 < r.len; s2 += 2) { const RA = routeAt(r, s2), d = Math.hypot(RA[0] - J.x, RA[1] - J.z); if (d < best) { best = d; bs = s2; } } if (best < 10 && bs > HW.half + 4) r.sigs.push({ s: bs - HW.half - 2, inter: J.inter, axis: 'x' }); }
-    else if (r.kind === 'road') { const e = r.p[r.p.length - 1]; if (Math.hypot(e[0] - J.x, e[1] - J.z) < HW.arm + 6) r.sigs.push({ s: r.len - 2.5, inter: J.inter, axis: 'z' }); } }
-  // toll arms crossed by each motorway lane
-  for (const r of RROUTES) if (r.kind === 'hw') for (const gt of gates) { if (!gt.lot.toll) continue; const sg = gateSeg(gt), mx = (sg[0] + sg[2]) / 2, mz = (sg[1] + sg[3]) / 2; let best = 1e9, bs = 0; for (let s2 = 0; s2 < r.len; s2 += 2) { const [x, z] = routeAt(r, s2), d = Math.hypot(x - mx, z - mz); if (d < best) { best = d; bs = s2; } } if (best < 1.6) r.gates.push({ s: bs, gt }); }
+// ================================================================ TRAFFIC (rewritten 24 Dec 2026: « les véhicules doivent être prudents, se débloquer en reculant, éviter les accidents »)
+// One network for the whole map: streets of the 5 towns, motorways, national roads. Lane = straight piece between two junctions, on the right-hand side. Every vehicle keeps a braking distance,
+// stops before the pedestrian crossing, enters a junction only when its way is free AND there is room behind it on the other side, and never drives through anybody.
+// Blocked: it chooses another street, backs up, goes round the obstacle on the free side, or turns round.
+// cars = vehicles of the main city (and the buses), RVEH = the towns and the roads between them. The latter really travel from town to town (they used to vanish at the end of each road).
+const RVEH = [], RROUTES = [], FREEN = { c: 0, r: 0 };
+const NETW = { on: false, nodes: [], lanes: [], city: new Map(), evt: '' }, TRS = { recule: 0, contourne: 0, demiTour: 0, autreRue: 0 };
+const T_B = 2.6 /* comfortable braking */, T_HARD = 7, T_GAP = 2, T_GATE = 3.4 /* front bumper 8.4 m from the centre of the junction: before the zebra crossing */;
+const lnKey = (a, b) => ((a[0] * 16 + a[1]) * 16 + b[0]) * 16 + b[1];
+function buildNet() { if (NETW.on) return NETW; NETW.on = true; const W = NETW, nodes = W.nodes, E = [];
+  const node = (x, z, kind, zone) => { const n = { id: nodes.length, x, z, kind, zone, out: [], hold: [], wait: [], inter: null, ij: null, E: 0 }; nodes.push(n); return n; };
+  const edge = (a, b, kind, zone, hw, wt) => { E.push({ a, b, kind, zone, hw, wt }); a.E++; b.E++; };
+  const CN = []; for (let i = 0; i <= N; i++) { CN.push([]); for (let j = 0; j <= N; j++) { const n = node(lineX(i), lineX(j), 'city', 'c'); n.ij = [i, j]; n.inter = intersections.get(i + ',' + j) || null; CN[i].push(n); } }
+  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) { if (i < N) edge(CN[i][j], CN[i + 1][j], 'city', 'c', false, 1); if (j < N) edge(CN[i][j], CN[i][j + 1], 'city', 'c', false, 1); }
+  TOWNS.forEach((T, k) => { const nT = Math.round(T.h * 2 / P), G = []; for (let i = 0; i <= nT; i++) { G.push([]); for (let j = 0; j <= nT; j++) G[i].push(node(T.x - T.h + i * P, T.z - T.h + j * P, 'town', 't' + k)); }
+    for (let i = 0; i <= nT; i++) for (let j = 0; j <= nT; j++) { if (i < nT) edge(G[i][j], G[i + 1][j], 'town', 't' + k, false, 1); if (j < nT) edge(G[i][j], G[i][j + 1], 'town', 't' + k, false, 1); } });
+  // roads outside the towns: every end is tied to the street, the road or the bend it meets
+  const grid = nodes.slice(), RD = WORLD_ROADS.filter(r => !r.rail && !r.ic).map(r => ({ r, p: (r.closed ? r.pts.concat([r.pts[0]]) : r.pts).map(q => q.slice()), end: [null, null] })), RN = [];
+  const at = (x, z) => { let n = RN.find(n => Math.hypot(n.x - x, n.z - z) < 1.5); if (!n) RN.push(n = node(x, z, 'road', 'o')); return n; };
+  for (const q of RD) if (!q.r.closed) for (const k of [0, 1]) { const L = q.p.length, e = k ? q.p[L - 1] : q.p[0], f = k ? q.p[L - 2] : q.p[1], l = Math.hypot(e[0] - f[0], e[1] - f[1]) || 1, ux = (e[0] - f[0]) / l, uz = (e[1] - f[1]) / l;
+    let n = grid.find(n => Math.abs((n.x - e[0]) * uz - (n.z - e[1]) * ux) < 1.5 && Math.abs((n.x - e[0]) * ux + (n.z - e[1]) * uz) < 9);
+    if (!n) { let bd = 9.5, X = null; for (const o of RD) { if (o === q) continue; for (let i = 0; i + 1 < o.p.length; i++) { const [ax, az] = o.p[i], [bx, bz] = o.p[i + 1], m = Math.hypot(bx - ax, bz - az) || 1, vx = (bx - ax) / m, vz = (bz - az) / m; if (Math.abs(vx * ux + vz * uz) > 0.3) continue;
+        const t = (e[0] - ax) * vx + (e[1] - az) * vz, d = Math.abs((e[0] - ax) * vz - (e[1] - az) * vx); if (t < -6 || t > m + 6 || d > bd) continue; bd = d; X = [ax + vx * t, az + vz * t]; } }
+      if (!X) for (const o of RD) if (o !== q) for (const g of [o.p[0], o.p[o.p.length - 1]]) if (Math.hypot(g[0] - e[0], g[1] - e[1]) < 9) X = [(g[0] + e[0]) / 2, (g[1] + e[1]) / 2];
+      n = X ? at(X[0], X[1]) : null; }
+    if (!n) { n = at(e[0], e[1]); n.dead = true; } q.end[k] = n; }
+  for (const q of RD) for (let i = 1; i + 1 < q.p.length; i++) { const [a, b, c] = [q.p[i - 1], q.p[i], q.p[i + 1]]; if (Math.abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) > 1) at(b[0], b[1]); }
+  for (const q of RD) for (const J of q.r.junctions || []) if (J.inter) at(J.x, J.z).inter = J.inter;
+  for (const q of RD) { const r = q.r, tot = q.p.reduce((s, p, i) => i ? s + Math.hypot(p[0] - q.p[i - 1][0], p[1] - q.p[i - 1][1]) : 0, 0), wt = r.hw ? 1 : tot > 1500 ? 1 : /Village/.test(r.icName || '') ? 0.3 : tot < 130 ? 0.6 : 0.12;
+    const K = []; let acc = 0; for (let i = 0; i + 1 < q.p.length; i++) { const [ax, az] = q.p[i], [bx, bz] = q.p[i + 1], m = Math.hypot(bx - ax, bz - az) || 1, vx = (bx - ax) / m, vz = (bz - az) / m; for (const n of RN) { const t = (n.x - ax) * vx + (n.z - az) * vz, d = Math.abs((n.x - ax) * vz - (n.z - az) * vx); if (d < 1.5 && t > -6 && t < m + 6 && (t > -0.5 || i === 0) && (t < m + 0.5 || i === q.p.length - 2)) K.push([acc + t, n]); } acc += m; }
+    if (q.end[0]) K.push([-5, q.end[0]]); if (q.end[1]) K.push([acc + 5, q.end[1]]); K.sort((a, b) => a[0] - b[0]); let last = null; for (const [, n] of K) { if (last && n !== last && !E.some(e => (e.a === last && e.b === n) || (e.a === n && e.b === last))) edge(last, n, r.hw ? 'hw' : 'road', 'o', !!r.hw, wt); if (n !== last) last = n; } }
+  // two pieces in line without a junction: one road; pieces too short for a vehicle or cut off from the network: no traffic
+  for (const n of nodes) { if (n.kind !== 'road' || n.inter || n.dead) continue; const L = E.filter(e => e.a === n || e.b === n); if (L.length !== 2) continue; const o = L.map(e => e.a === n ? e.b : e.a); if (Math.abs((n.x - o[0].x) * (o[1].z - n.z) - (n.z - o[0].z) * (o[1].x - n.x)) > 60) continue; if ((n.x - o[0].x) * (o[1].x - n.x) + (n.z - o[0].z) * (o[1].z - n.z) < 0) continue;
+    for (const e of L) E.splice(E.indexOf(e), 1); const hw = L.some(e => e.hw); E.push({ a: o[0], b: o[1], kind: hw ? 'hw' : 'road', zone: 'o', hw, wt: Math.max(L[0].wt, L[1].wt) }); }
+  for (let i = E.length - 1; i >= 0; i--) if (Math.hypot(E[i].a.x - E[i].b.x, E[i].a.z - E[i].b.z) < 34) E.splice(i, 1);
+  { const seen = new Set([CN[0][0]]), st = [CN[0][0]], adj = new Map(); for (const e of E) for (const [a, b] of [[e.a, e.b], [e.b, e.a]]) { let l = adj.get(a); if (!l) adj.set(a, l = []); l.push(b); } while (st.length) for (const m of adj.get(st.pop()) || []) if (!seen.has(m)) { seen.add(m); st.push(m); } for (let i = E.length - 1; i >= 0; i--) if (!seen.has(E[i].a)) E.splice(i, 1); }
+  const lane = (e, a, b) => { const l = Math.hypot(b.x - a.x, b.z - a.z), dx = Math.round((b.x - a.x) / l), dz = Math.round((b.z - a.z) / l), rx = -dz, rz = dx, t0 = a.dead ? 9 : STOP, t1 = b.dead ? 9 : STOP;
+    const q = { id: W.lanes.length, a, b, kind: e.kind, zone: e.zone, hw: e.hw, wt: e.wt, dx, dz, rx, rz, x0: a.x + dx * t0 + rx * LANE, z0: a.z + dz * t0 + rz * LANE, len: l - t0 - t1, h: Math.atan2(dx, dz) + Math.PI, rev: null, list: [], cn: new Map(), gates: [], lx: [], evt: null, ax: b.inter && b.inter.hw ? (e.hw ? 'x' : 'z') : dx !== 0 ? 'x' : 'z' /* phase of the lights at its end */, seg: null, ka: a.ij, kb: b.ij }; W.lanes.push(q); a.out.push(q); if (q.kind === 'city') { q.seg = laneEnds(a.ij, b.ij); W.city.set(lnKey(a.ij, b.ij), q); } return q; };
+  for (const e of E) { const p = lane(e, e.a, e.b), q = lane(e, e.b, e.a); p.rev = q; q.rev = p; }
+  for (const L of W.lanes) { if (L.kind === 'city' || L.kind === 'town') continue; const on = (x, z) => { const s = (x - L.x0) * L.dx + (z - L.z0) * L.dz, w = (x - L.x0) * L.rx + (z - L.z0) * L.rz; return s > 0 && s < L.len ? [s, w] : null; };
+    for (const gt of gates) if (gt.lot.toll) { const g = gateSeg(gt), q = on((g[0] + g[2]) / 2, (g[1] + g[3]) / 2); if (q && Math.abs(q[1]) < 1.6) L.gates.push({ s: q[0], gt }); }
+    for (const c of LXC.list) { const q = on(c.x, c.z); if (q && Math.abs(q[1]) < 5) L.lx.push({ s: q[0], q: c }); } }
+  for (const n of nodes) n.free = n.out.length <= 2 && !n.inter; // bend or road end: nobody to give way to
+  console.log('NET ' + JSON.stringify({ noeuds: nodes.filter(n => n.out.length).length, voies: W.lanes.length, hors: W.lanes.filter(l => l.zone === 'o').length, impasses: nodes.filter(n => n.dead && n.out.length).length, peages: W.lanes.reduce((a, l) => a + l.gates.length, 0), pn: W.lanes.reduce((a, l) => a + l.lx.length, 0), feux: nodes.filter(n => n.inter).length })); return W; }
+// way through a junction from one lane to another (or half-turn at the end of a road / in the middle of a lane)
+function bez(x0, z0, x1, z1, x2, z2, x3, z3, vm) { const K = 16, c = { x: [], z: [], h: [], s: [0], len: 0, vm }; for (let i = 0; i <= K; i++) { const t = i / K, u = 1 - t, a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t; c.x.push(a * x0 + b * x1 + d * x2 + e * x3); c.z.push(a * z0 + b * z1 + d * z2 + e * z3); const vx = 3 * u * u * (x1 - x0) + 6 * u * t * (x2 - x1) + 3 * t * t * (x3 - x2), vz = 3 * u * u * (z1 - z0) + 6 * u * t * (z2 - z1) + 3 * t * t * (z3 - z2); c.h.push(Math.atan2(vx, vz) + Math.PI); if (i) c.s.push(c.s[i - 1] + Math.hypot(c.x[i] - c.x[i - 1], c.z[i] - c.z[i - 1])); }
+  c.len = c.s[K]; return c; }
+function connOf(A, B) { let c = A.cn.get(B.id); if (c) return c; const x0 = A.x0 + A.dx * A.len, z0 = A.z0 + A.dz * A.len, x3 = B.x0, z3 = B.z0;
+  if (B === A.rev) c = bez(x0, z0, x0 + A.dx * 7, z0 + A.dz * 7, x3 + A.dx * 7, z3 + A.dz * 7, x3, z3, 2.6);
+  else { const str = A.dx === B.dx && A.dz === B.dz, cx = str ? (x0 + x3) / 2 : A.dx !== 0 ? x3 : x0, cz = str ? (z0 + z3) / 2 : A.dz !== 0 ? z3 : z0, rgt = A.rx === B.dx && A.rz === B.dz; c = bez(x0, z0, x0 + (cx - x0) * 2 / 3, z0 + (cz - z0) * 2 / 3, x3 + (cx - x3) * 2 / 3, z3 + (cz - z3) * 2 / 3, x3, z3, str ? 99 : rgt ? 4.6 : 6); }
+  c.A = A; c.B = B; c.id = A.id * 4096 + B.id; A.cn.set(B.id, c); return c; }
+const CONF = new Map();
+function connHit(p, q) { if (p.A === q.A) return false; if (p.B === q.B) return true; const k = p.id < q.id ? p.id * 16777216 + q.id : q.id * 16777216 + p.id; let r = CONF.get(k); if (r === undefined) { r = false; for (let i = 0; i < 17 && !r; i++) for (let j = 0; j < 17; j++) if ((p.x[i] - q.x[j]) ** 2 + (p.z[i] - q.z[j]) ** 2 < 9.6) { r = true; break; } CONF.set(k, r); } return r; }
+// size of a vehicle: distance of its bumpers from its reference point, half width
+const VDIM = new Map();
+function vDim(c) { const o = c.obj, k = o.userData.name; let d = VDIM.get(k); if (!d) { const b = proto[k] && proto[k].bb; d = b ? [-b.min.z, b.max.z, Math.max(-b.min.x, b.max.x) * 0.96] : [2.2, 2.2, 0.95]; VDIM.set(k, d); } const s = o.scale.z || 1, off = c.route ? 3 : 0; c.f = d[0] * s + off; c.r = d[1] * s - off; c.w = Math.min(1.35, d[2] * s); c.off = off; }
+// every field from the start, in the same order: one object shape for all vehicles
+function vehicle(obj, grp, cruise, extra) { const c = Object.assign({ obj, grp, cruise, speed: cruise, v: 0, mode: 'lane', ln: null, s: 0, nl: null, cn: null, cs: 0, ol: null, hn: null, hp: null, path: null, f: 2, r: 2, w: 1, off: 0, uid: ++vehicle.n, why: '', wt: 0, arr: 0, wn: null, sh: 0, shT: 0, pass: 0, rev: 0, rq: 0, man: 0, cool: 0, pull: 0, _a: 0, a: null, b: null, seg: null, t: 0, route: null, stay: 0, yaw: 0, hc: null, us: 0, truck: false, wait: 0, fr: 0, full: false }, extra || {}); vDim(c); return c; }
+vehicle.n = 0;
+function laneList(L, c) { const l = L.list; let i = l.length; while (i > 0 && l[i - 1].s > c.s) i--; l.splice(i, 0, c); }
+function putOnLane(c, L, s) { c.ln = L; c.s = s; c.mode = 'lane'; if (L.ka && L.kb) { c.a = L.ka; c.b = L.kb; c.seg = L.seg; c.t = s / L.len; } vPlace(c); }
+function freeSlot(c, L, tries = 6) { for (let k = 0; k < tries; k++) { const lo = c.r + 0.5, hi = L.len - T_GATE - c.f - 1; if (hi <= lo) return -1; const s = lo + trnd() * (hi - lo); if (!L.list.some(o => o !== c && s - c.r - 2.5 < o.s + o.f && s + c.f + 2.5 > o.s - o.r)) return s; } return -1; }
+function spawnOn(c, lanes) { for (let k = 0; k < 60; k++) { const L = tpick(lanes), s = freeSlot(c, L); if (s >= 0) { c.s = s; laneList(L, c); putOnLane(c, L, s); return true; } } return false; }
+const trnd = srand(keyHash('circulation')); // the traffic has its own random sequence
+const tpick = (a) => a[Math.floor(trnd() * a.length)], trr = (a, b) => a + (b - a) * trnd();
+function spawnCars(n) { const W = buildNet(), CL = W.lanes.filter(l => l.kind === 'city'), CITYV = CARS.filter(n => !/^Truck|Semi|Lorry/i.test(n)); // heavy trucks stay out of the town centres (they run on the motorways / outer roads)
+  for (let k = 0; k < n; k++) { for (let q = 0; q < 6; q++) rnd(); /* the draws of the former code: what is drawn after the cars stays the same */ const name = k % 9 === 0 ? tpick(['Taxi_1', 'Taxi_2', 'Taxi_3']) : tpick(CITYV), obj = makeObject(name), c = vehicle(obj, 'c', trr(7, 11));
+    if (!spawnOn(c, CL)) continue; scene.add(obj); cars.push(c); if (/^Van_\d+|^PostCar/.test(name)) NPC_VANS.push(obj); // delivery vans of NPC companies (logo added once the logos are ready)
+    if (isTwo(obj)) addRider(c); } }
+async function initRouteTraffic() { const W = buildNet(), MOBQ = MOBILE ? 0.5 : 1;
   const CITYV = CARS.filter(n => !/^Truck|Semi|Lorry|Police|Ambul|SMAT|Post|Ice/i.test(n)), TR = ['Truck_A', 'ConcrateTruck'].filter(n => proto[n]);
   try { const [info] = await Promise.all([fetch(BASE + 'vmp/info.json').then(r => r.json()), loadVFix()]); const tk = shuffleS(info.filter(i => i.cat === 'truck' && (VFIX[i.n] || {}).t !== 'rem').map(i => i.n), keyHash('trucks')).slice(0, MOBQ < 1 ? 4 : 8); await Promise.all(tk.map(n => loadVeh(n).then(() => TR.push('V_' + n)).catch(() => {}))); } catch (e) {}
-  for (const r of RROUTES) for (let k = 0; k < r.n; k++) { const truck = r.kind !== 'town' && TR.length && rnd() < (r.kind === 'hw' ? 0.45 : 0.35), name = truck ? pick(TR) : pick(CITYV); const o = makeObject(name); scene.add(o);
-    RVEH.push({ o, r, s: (k + rnd() * 0.6) * r.len / r.n, v: 0, cruise: r.kind === 'hw' ? (truck ? rr(19, 23) : rr(25, 31)) : r.kind === 'ic' ? 26 : r.kind === 'road' ? rr(13, 17) : rr(8, 11), truck, uid: RVEH.length + 1, lead: null, _acc: 0, _wt: 0, free: 0, wait: 0 }); } // all fields present from the start: one object shape
-  console.log('ROUTE traffic routes=' + RROUTES.length + ' vehicles=' + RVEH.length + ' trucks=' + RVEH.filter(v => v.truck).length + ' tollLanes=' + RROUTES.filter(r => r.gates.length).length);
-}
-let RTF = 0;
-const bySPos = (a, b) => a.s - b.s;
-function updateRouteTraffic(dt) {
-  if (!RVEH.length) return; const pc = player.inCar && player.inCar.obj, PX = player.pos.x, PZ = player.pos.z;
-  const RT_ = updateRouteTraffic, PCARS = RT_.pc || (RT_.pc = []); PCARS.length = 0; let pcIn = false; for (const c of parkedPlayerCars) { if (c.owned) PCARS.push(c.obj.position); if (c.obj === pc) pcIn = true; } if (pc && !pcIn) PCARS.push(pc.position);
-  RVIC = RT_.ic || (RT_.ic = []); RVIC.length = 0; const RTOWN = RT_.tw || (RT_.tw = []); RTOWN.length = 0; const byR = RT_.byR || (RT_.byR = new Map()); for (const l of byR.values()) l.length = 0; // lists reused every frame (no new arrays)
-  for (const v of RVEH) { if (v.r.kind === 'ic') RVIC.push(v); else if (v.r.kind === 'town') RTOWN.push(v); let l = byR.get(v.r); if (!l) byR.set(v.r, l = []); l.push(v); }
-  // neighbour cells of 42 m: small integer keys (the old keys were above the small-integer range: every key was a boxed number), cleared each frame, lists taken from a pool
-  const RH = RT_.h || (RT_.h = new Map()), POOL = RT_.pool || (RT_.pool = []); RH.clear(); let pi = 0; for (const v of RVEH) { const k = (Math.floor(v.o.position.x / 42) + 2048) * 4096 + Math.floor(v.o.position.z / 42) + 2048; let l = RH.get(k); if (!l) { l = POOL[pi] || (POOL[pi] = []); pi++; l.length = 0; RH.set(k, l); } l.push(v); }
-  const NB = RT_.nb || (RT_.nb = []); const nbOf = (p) => { NB.length = 0; const i0 = Math.floor(p.x / 42), j0 = Math.floor(p.z / 42); for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) { const l = RH.get((i + 2048) * 4096 + j + 2048); if (l) for (let q = 0; q < l.length; q++) NB.push(l[q]); } return NB; };
-  for (const l of byR.values()) { l.sort(bySPos); for (let i = 0; i < l.length; i++) l[i].lead = l[i + 1] || null; }
-  const DT0 = dt, FAR2 = (((QS.fog && QS.fog[1]) || 600) + 60) ** 2, CX = camera.position.x, CZ = camera.position.z; RTF = (RTF + 1) % 3;
-  const vStep = (v) => { // one vehicle per call of a small function (optimisable). Vehicles beyond the fog: simulated one frame out of three with the accumulated time (same movement, a third of the work)
-    v._acc = (v._acc || 0) + DT0; const fx0 = v.o.position.x - CX, fz0 = v.o.position.z - CZ; if (v.r.kind !== 'ic' && fx0 * fx0 + fz0 * fz0 > FAR2 && (v.uid % 3) !== RTF) return; const dt = Math.min(0.5, v._acc); v._acc = 0; const r = v.r; let target = v.cruise; v._wt = v.v < 0.3 && v.s >= 0 ? (v._wt || 0) + dt : 0; if (v._wt > 8 && !(v.free > 0)) { v.free = 2.5; v._wt = 0; FREEN.r++; } if (v.free > 0) v.free -= dt; // stuck 8 s by a crossing vehicle that waits too (deadlock): it moves off for 2.5 s
-    if (v.lead) { const gap = v.lead.s - v.s; if (gap < 40) target = Math.min(target, Math.max(0, (gap - (v.truck ? 12 : 8)) * 0.9)); } // safety distance, progressive if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('// safety di' + ':' + target);
-    for (const g of r.gates) { const d = g.s - v.s; if (g.gt.npcBy === v && (d < -5 || d > 40)) g.gt.npcBy = null; // through (or gone): the arm comes down behind it
-      if (d > -6 && d < 30) { if (d > 0 && !g.gt.npcBy && !g.gt.paid) { if (d < 5.5) { v.wait = (v.wait || 0) + dt; target = 0; if (v.wait > 1.5) { g.gt.npcBy = v; v.wait = 0; } } else target = Math.min(target, Math.max(0, (d - 5) * 0.8)); } else if (g.gt.npcBy && g.gt.npcBy !== v && d > 0) target = Math.min(target, Math.max(0, (d - 5.5) * 0.8)); if (g.gt.npcBy === v && d < -5) g.gt.npcBy = null; } }
-    if (r.sigs.length) for (const g of r.sigs) { const d = g.s - v.s; if (d > -1 && d < 50) { const st = lightState(g.inter, g.axis); if (st === 'r' || (st === 'y' && d > 8)) target = Math.min(target, Math.max(0, (d - 1) * 0.7)); } } // red light at a junction of the 2x2 road
-    if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('gates:' + target);
-    if (v === window.DBGV) { const [x0, z0] = routeAt(r, v.s); window.DBGS.push('kind:' + r.kind + ' pcars20=' + PCARS.filter(q => Math.hypot(q.x - x0, q.z - z0) < 20).length + ' at ' + x0.toFixed(0) + ',' + z0.toFixed(0) + ' vpos ' + v.o.position.x.toFixed(0) + ',' + v.o.position.z.toFixed(0)); }
-    const RA = routeAt(r, v.s), x = RA[0], z = RA[1], h = RA[2];
-    for (const q of PCARS) { const rx = q.x - x, rz = q.z - z; if (rx * rx + rz * rz > 400) continue; const fx = Math.sin(h), fz = Math.cos(h), al = rx * fx + rz * fz, lat = Math.abs(rx * fz - rz * fx); if (al > 0 && al < 18 && lat < 2.4) target = Math.min(target, Math.max(0, (al - 7) * 1.1)); } // the player's cars, driven or left on the road if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('// the playe' + ':' + target); (the impound tows a parked one away after 2 minutes)
-    if (r.kind === 'ic' || r.kind === 'hw' || r.kind === 'road') for (const o of nbOf(v.o.position)) if (r.kind === 'ic' || o.r.kind === 'ic') { if (o === v || o.r === r || o.s < 0 || o.o.position.distanceToSquared(v.o.position) > 1700 || Math.abs(o.o.position.y - v.o.position.y) > 2.5) continue; const fx = Math.sin(h), fz = Math.cos(h), ox = o.o.position.x - x, oz = o.o.position.z - z, al = ox * fx + oz * fz, lat = Math.abs(ox * fz - oz * fx), dh = Math.abs(Math.atan2(Math.sin(h - o.o.rotation.y + Math.PI), Math.cos(h - o.o.rotation.y + Math.PI)));
-      if (dh < 0.5) { if (al > 0 && al < 40 && lat < 2.6) target = Math.min(target, Math.max(0, (al - 8) * 0.9)); } /* same direction, ahead in my lane: keep the distance */
-      else if (dh < 2.6 && !(v.free > 0) && Math.hypot(ox, oz) < 11 && al > -1 && v.uid > o.uid) target = 0; } /* oncoming traffic in the other lane is no conflict */ /* paths crossing / merging at an angle: the newer vehicle waits, the older one goes */ if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('/* paths cro' + ':' + target);
-    if (r.kind === 'town') for (const o of nbOf(v.o.position)) if (o.r.kind === 'town') { if (o === v || o.r === r) continue; const ox = o.o.position.x - x, oz = o.o.position.z - z; if (ox * ox + oz * oz > 260) continue; const fx = Math.sin(h), fz = Math.cos(h), al = ox * fx + oz * fz, lat = Math.abs(ox * fz - oz * fx); if (al > 0 && al < 14 && lat < 2.4 && !(v.uid < o.uid && al > 2.5) && !(v.free > 0 && o.r !== r)) target = Math.min(target, Math.max(0, (al - 6) * 1.1)); } // crossing streets: priority to the older car if (v === window.DBGV) (window.DBGS = window.DBGS || []).push('// crossing ' + ':' + target);
-    if (r.vm) { let i = 1; while (i < r.cum.length - 1 && r.cum[i] < v.s + 25) i++; let m = 99; for (let j = Math.max(0, i - 4); j <= i; j++) m = Math.min(m, r.vm[j]); target = Math.min(target * 0 + Math.min(target === v.cruise ? 99 : target, m), m); }
-    if (v === window.DBGV) console.log('DBGV stages=' + (window.DBGS || []).join(' ') + ' target=' + target + ' v=' + v.v + ' s=' + v.s + ' lead=' + (v.lead ? (v.lead.s - v.s).toFixed(1) : '-') + ' r.len=' + r.len + ' n=' + RVEH.filter(o => o.r === r).length);
-    v.v += (target - v.v) * Math.min(1, dt * (target < v.v ? 3 : 0.8)); v.s += v.v * dt;
-    if (v.s > r.len - 2) { for (const g of r.gates) if (g.gt.npcBy === v) g.gt.npcBy = null; v.s = 0; v.r = r; if (v.lead && v.lead.s < 20) v.s = -10; if (r.kind === 'ic') { const [sx, sz] = r.p[0]; if (RVEH.some(o => o !== v && o.s >= 0 && Math.hypot(o.o.position.x - sx, o.o.position.z - sz) < 30)) v.s = -15; } } // end of the road (town grid / site): the vehicle comes back from the other end
-    const RB = routeAt(v.r, Math.max(0, v.s)), x2 = RB[0], z2 = RB[1], h2 = RB[2]; let y2 = r.y; if (v.r.ys) { const R = v.r, ss = Math.max(0, v.s); let i = 1; while (i < R.cum.length - 1 && R.cum[i] < ss) i++; const f = Math.max(0, Math.min(1, (ss - R.cum[i - 1]) / ((R.cum[i] - R.cum[i - 1]) || 1))); y2 = R.ys[i - 1] + (R.ys[i] - R.ys[i - 1]) * f; } v.o.position.set(x2, y2, z2); v.o.rotation.y = h2 + Math.PI; v.o.visible = Math.abs(x2 - PX) < 700 && Math.abs(z2 - PZ) < 700 && v.s >= 0;
-  };
-  for (let i = 0; i < RVEH.length; i++) vStep(RVEH[i]);
-}
-const INTLOCK = new Map(), FREEN = { c: 0, r: 0 };
-const _PCE = { obj: null, uid: -1, player: true }, _CP = new THREE.Vector3(), _CT = new THREE.Vector3();
-function updateCars(dt) {
-  // emergency vehicle with siren (player on duty, or a called tow truck / ambulance): traffic ahead of it pulls over to the right and stops
-  const em = []; try { if (sirenOn()) em.push(player.inCar.obj); for (const k of (typeof callouts !== 'undefined' ? callouts : [])) if (k.o && k.o.parent) em.push(k.o); } catch (e) {} if (window.EMTEST) em.push(window.EMTEST);
-  // spatial hash of all moving vehicles (16 m cells): each car only looks at its neighbours instead of all 300+
-  const CGc = 16, grid = updateCars.g || (updateCars.g = new Map()); grid.clear();
-  for (const o of cars) { const k = Math.floor(o.obj.position.x / CGc) * 4096 + Math.floor(o.obj.position.z / CGc); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(o); }
-  const near = (c) => { const gx = Math.floor(c.obj.position.x / CGc), gz = Math.floor(c.obj.position.z / CGc), out = near.o || (near.o = []); out.length = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const a = grid.get((gx + i) * 4096 + gz + j); if (a) for (const o of a) out.push(o); } return out; };
-  const fr2 = ((QS.view || 400) * 0.8) ** 2, cx0 = camera.position.x, cz0 = camera.position.z;
-  const TG = updateCars.tg || (updateCars.tg = { t: 0.5, c: null }); const T0 = (t, w) => { if (t < TG.t) { TG.t = t; TG.c.blk = w; } }; // target speed kept in an object field (a number in a closure variable is re-boxed at every write) // one closure per frame (was one per car)
-  // one car per call of a small function: the browser can optimise it (the big loop body inside updateCars was never optimised and boxed every number)
-  const carStep = (c) => {
-    if (EVB.length && evBlocked(c.obj.position, 25)) return; // road event: traffic stops and waits
-    // far cars (not drawn): simulated 4x less often with the accumulated time
-    let dtc = dt; if ((c.obj.position.x - cx0) ** 2 + (c.obj.position.z - cz0) ** 2 > fr2 && !c.route) { c._a = (c._a || 0) + dt; c._i = (c._i || 0) + 1; if (c._i % 12) return; dtc = Math.min(0.6, c._a); c._a = 0; }
-    // simple following: slow down if a car ahead on same lane
-    TG.t = c.speed; TG.c = c; const nb = near(c); c.pblk = c.blk; c.blk = null;
-    if (c.mode === 'lane') {
-      for (const o of nb) if (o !== c && o.mode === 'lane' && o.a[0] === c.a[0] && o.a[1] === c.a[1] && o.b[0] === c.b[0] && o.b[1] === c.b[1]) {
-        const gap = (o.t - c.t) * c.seg.s.distanceTo(c.seg.e);
-        if (gap > 0 && gap < 16) T0(Math.max(0, (gap - 5.5) * 1.1), o); // keeps ~5.5 m, slows down progressively from 16 m
-      }
-    }
-    if (c.mode === 'lane') {
-      if (c._ib !== c.b) { c._ib = c.b; c._inter = intersections.get(c.b[0] + ',' + c.b[1]); } const inter = c._inter; // looked up once per segment
-      if (inter) {
-        const rem = c.seg.s.distanceTo(c.seg.e) * (1 - c.t);
-        const st = lightState(inter, c.seg.d[0] !== 0 ? 'x' : 'z');
-        if (st === 'r' || (st === 'y' && rem > 3.5)) if (rem < 12) T0(Math.max(0, (rem - 0.8) * 1.3), 'feu');
-      }
-    }
-    if (obstacles.length) {
-      const ry = c.obj.rotation.y, fx = -Math.sin(ry), fz = -Math.cos(ry);
-      for (const o of obstacles) {
-        const rx = o.x - c.obj.position.x, rz = o.z - c.obj.position.z;
-        const along = rx * fx + rz * fz, lat = Math.abs(rx * fz - rz * fx);
-        if (along > 0 && along < 10 && lat < 2.3) T0(Math.max(0, (along - 4.2) * 1.6), 'obstacle');
-      }
-    }
-    // any other moving vehicle in front (turning cars, buses, cross traffic): brake instead of driving through it
-    { const ry = c.obj.rotation.y, fx = -Math.sin(ry), fz = -Math.cos(ry), px = c.obj.position.x, pz = c.obj.position.z;
-      c.uid = c.uid || (updateCars.uid = (updateCars.uid || 0) + 1);
-      const pc = player.inCar && player.inCar.obj; if (pc) { _PCE.obj = pc; nb.push(_PCE); } const others = nb; // the player's car is an obstacle too (nb is this car's own scratch list)
-      c._wt = c.v < 0.2 ? (c._wt || 0) + dtc : 0; if (c._wt > 8 && c.pblk && typeof c.pblk === 'object' && !(c.free > 0)) { c.free = 2.5; c._wt = 0; FREEN.c++; } if (c.free > 0) c.free -= dtc;
-      for (const o of others) { if (o === c || ((o.waitLock || o.blk === 'sortie') && c.mode === 'turn') || (c.free > 0 && !o.player && !(o.mode === 'lane' && c.mode === 'lane' && o.a === c.a && o.b === c.b))) continue; const rx = o.obj.position.x - px, rz = o.obj.position.z - pz; if (rx * rx + rz * rz > 300) continue;
-        const along = rx * fx + rz * fz, lat = Math.abs(rx * fz - rz * fx); if (!(along > 0 && along < 16 && lat < 2.2)) continue;
-        if (!o.player) { const oy = o.obj.rotation.y, ofx = -Math.sin(oy), ofz = -Math.cos(oy), a2 = -rx * ofx - rz * ofz, l2 = Math.abs(-rx * ofz + rz * ofx);
-          if (a2 > 0 && a2 < 16 && l2 < 2.2 && c.uid < o.uid && along > 2.5) continue; } // two cars waiting for each other (crossing / turning): the older one has priority, the other waits — nobody drives through anybody
-        T0(Math.max(0, (along - 6) * 1.1), o.player ? 'joueur' : o); }
-      let pull = 0;
-      for (const e of em) { const rx = px - e.position.x, rz = pz - e.position.z, d2 = rx * rx + rz * rz; if (d2 > 900 || d2 < 1) continue; const er = e.rotation.y, efx = -Math.sin(er), efz = -Math.cos(er);
-        if (rx * efx + rz * efz > 0 && fx * efx + fz * efz > 0.5) pull = 1; else if (Math.sqrt(d2) < 14 && fx * efx + fz * efz < -0.5) TG.t = Math.min(TG.t, 1.5); }
-      c.pull = (c.pull || 0) + (pull - (c.pull || 0)) * Math.min(1, dtc * 1.5); if (pull) TG.t = Math.min(TG.t, 0.3); }
-    if (c.route) TG.t = busTarget(c, TG.t, dtc);
-    c.v += (TG.t - c.v) * Math.min(1, dtc * (TG.t < c.v ? 3.5 : 1.2)); // brakes firmly, speeds up gently
-    if (c.mode === 'lane') {
-      const len = c.seg.s.distanceTo(c.seg.e);
-      c.t += c.v * dtc / len;
-      if (c.t >= 1 && !c.route && !(c.free > 0)) { const nbs0 = neighbors(...c.b).filter(n => !(n[0] === c.a[0] && n[1] === c.a[1])); if (!c.nx || !nbs0.some(n => n[0] === c.nx[0] && n[1] === c.nx[1])) c.nx = pick(nbs0.length ? nbs0 : [c.a]);
-        const L2 = laneEnds(c.b, c.nx), ll = L2.s.distanceTo(L2.e); if (cars.some(o => o !== c && ((o.mode === 'lane' && o.a[0] === c.b[0] && o.a[1] === c.b[1] && o.b[0] === c.nx[0] && o.b[1] === c.nx[1] && o.t * ll < 9) || (o.mode === 'turn' && o.b[0] === c.nx[0] && o.b[1] === c.nx[1] && o.a[0] === c.b[0] && o.a[1] === c.b[1])))) { c.t = 0.9999; c.v = 0; c.blk = 'sortie'; } } // exit lane full: waits before the crossing instead of blocking it
-      if (c.t >= 1) { const lkKey = c.b[0] + ',' + c.b[1], lk = INTLOCK.get(lkKey); // one car at a time through a crossing: the others wait at their stop line
-        if (lk && lk !== c && lk.mode === 'turn' && lk.lockKey === lkKey) { c.t = 0.9999; c.v = 0; c.waitLock = true; c.blk = lk; } else { c.waitLock = false; INTLOCK.set(lkKey, c); c.lockKey = lkKey;
-        const nbs = neighbors(...c.b).filter(n => !(n[0] === c.a[0] && n[1] === c.a[1]));
-        const nxt = c.route ? c.route[(c.ri + 2) % c.route.length] : (c.nx && nbs.some(n => n[0] === c.nx[0] && n[1] === c.nx[1]) ? c.nx : pick(nbs.length ? nbs : [c.a])); c.nx = null;
-        const nseg = laneEnds(c.b, nxt);
-        const p0 = c.seg.e.clone(), p2 = nseg.s.clone();
-        const ctrl = new THREE.Vector3(c.seg.d[0] !== 0 ? p2.x : p0.x, RT + 0.24, c.seg.d[1] !== 0 ? p2.z : p0.z);
-        if (c.seg.d[0] === nseg.d[0] && c.seg.d[1] === nseg.d[1]) ctrl.lerpVectors(p0, p2, 0.5);
-        c.curve = new THREE.QuadraticBezierCurve3(p0, ctrl, p2); c.ct = 0; c.mode = 'turn';
-        c.a = c.b; c.b = nxt; c.seg = nseg; c.t = 0;
-        if (c.route) { c.ri = (c.ri + 1) % c.route.length; c.served = false; } }
-      } else {
-        _v.lerpVectors(c.seg.s, c.seg.e, c.t); c.obj.position.copy(_v);
-        c.obj.rotation.y = Math.atan2(c.seg.d[0], c.seg.d[1]) + Math.PI;
-        { const fx = -Math.sin(c.obj.rotation.y), fz = -Math.cos(c.obj.rotation.y), off = c.route ? 3 : 0; // buses: the rear axle follows the lane, the body is ahead of it (no swinging rear)
-          if (off) { c.obj.position.x += fx * off; c.obj.position.z += fz * off; }
-          if (c.pull > 0.01 || c.pullW) { const lat = 1.7 * (c.pull || 0), dl = lat - (c.pullW || 0); c.pullW = lat; c.obj.position.x += -fz * lat; c.obj.position.z += fx * lat; // pulling over: the vehicle steers to the side instead of sliding sideways
-            const adv = Math.max(0.3, c.v * dtc); if (Math.abs(dl) > 1e-4) { const hx = fx * adv + -fz * dl, hz = fz * adv + fx * dl; c.obj.rotation.y = Math.atan2(-hx, -hz); } } }
-      }
-    }
-    if (c.mode === 'turn') {
-      const len = c.curve.getLength();
-      c.ct += c.v * dtc / len;
-      if (c.ct >= 1) { c.mode = 'lane'; c.t = 0; if (INTLOCK.get(c.lockKey) === c) INTLOCK.delete(c.lockKey); }
-      else { const p = c.curve.getPoint(c.ct, _CP), tg = c.curve.getTangent(c.ct, _CT); c.obj.position.copy(p); c.obj.rotation.y = Math.atan2(tg.x, tg.z) + Math.PI; if (c.route) c.obj.position.addScaledVector(tg.normalize(), 3); }
-    }
-  };
-  for (let i = 0; i < cars.length; i++) carStep(cars[i]);
-}
+  for (let i = TR.length - 1; i >= 0; i--) { const b = proto[TR[i]].bb; if (b.max.x - b.min.x > 0.5 * (b.max.z - b.min.z)) TR.splice(i, 1); } // Truck_001 (a coach) is warped in its file: 6 m wide, it overflowed onto the other side of the road
+  const add = (grp, lanes, n, truck, cruise) => { for (let k = 0; k < n; k++) { const tr = truck && TR.length && trnd() < truck, o = makeObject(tr ? tpick(TR) : tpick(CITYV)), v = vehicle(o, grp, tr ? trr(18, 22) : cruise(), { truck: !!tr, o, uidr: k }); if (!spawnOn(v, lanes)) continue; v.r0 = lanes[0].kind; scene.add(o); RVEH.push(v); } };
+  const HW = W.lanes.filter(l => l.hw && !l.b.dead), RO = W.lanes.filter(l => l.kind === 'road' && l.wt > 0.1), T = (L) => L.reduce((a, l) => a + l.len, 0);
+  add('o', HW, Math.max(4, Math.round(T(HW) / 330 * MOBQ)), 0.45, () => trr(23, 28)); add('o', RO, Math.max(6, Math.round(T(RO) / 420 * MOBQ)), 0.35, () => trr(20, 26));
+  TOWNS.forEach((_, k) => { const L = W.lanes.filter(l => l.zone === 't' + k); add('t' + k, L, Math.round((WORLD.townN + 1) * 4 * (MOBQ < 1 ? 0.6 : 1)), 0, () => trr(8, 11)); });
+  console.log('ROUTE traffic vehicles=' + RVEH.length + ' trucks=' + RVEH.filter(v => v.truck).length + ' city=' + cars.length); }
+// ---- choice of the way
+const laneMax = (c, L) => L.kind === 'city' || L.kind === 'town' ? Math.min(c.cruise, 11) : L.hw ? c.cruise : Math.min(c.cruise, 17);
+function roomIn(L, c) { let used = 0; for (const h of L.a.hold) if (h !== c && h.nl === L && h.mode === 'turn' || (h !== c && h.nl === L && h.hn === L.a)) used += h.f + h.r + T_GAP; const l = L.list[0]; return (l ? l.s - l.r + Math.max(0, l.v - 1) * 0.8 : Math.max(60, L.len)) - used; }
+const okLane = (c, l) => c.grp === 'c' ? l.kind === 'city' : c.grp === 'o' ? true : l.zone === c.grp;
+function gridPath(L, exit) { // way through a town for a vehicle in transit: short and with few turns
+  const k = L.id + '>' + exit.id, M = gridPath.m || (gridPath.m = new Map()); if (M.has(k)) return M.get(k); const Z = L.b.zone, D = new Map([[L, 0]]), F = new Map(), open = [L]; let end = null;
+  while (open.length) { let bi = 0; for (let i = 1; i < open.length; i++) if (D.get(open[i]) < D.get(open[bi])) bi = i; const l = open.splice(bi, 1)[0]; if (l === exit) { end = l; break; }
+    for (const m of l.b.out) { if (m === l.rev || (m !== exit && m.zone !== Z)) continue; const d = D.get(l) + (m === exit ? 0 : m.len) + (m.dx === l.dx && m.dz === l.dz ? 0 : 45); if (d < (D.get(m) ?? 1e9)) { if (!D.has(m)) open.push(m); D.set(m, d); F.set(m, l); } } }
+  const out = []; for (let l = end; l && l !== L; l = F.get(l)) out.unshift(l); M.set(k, out.length ? out : null); return M.get(k); }
+function pickW(A, w) { let T = 0; for (const a of A) T += w(a); let r = trnd() * T; for (const a of A) if ((r -= w(a)) <= 0) return a; return A[A.length - 1]; }
+function nextLane(c, L, avoid) { const n = L.b;
+  if (c.route) return NETW.city.get(lnKey(c.route[(c.ri + 1) % c.route.length], c.route[(c.ri + 2) % c.route.length]));
+  if (c.grp === 'o' && n.zone !== 'o') { // in transit through a town: way to another exit
+    if (c.path && c.path.length && c.path[0].a === n && c.path[0] !== avoid && !c.path[0].evt) return c.path[0];
+    const X = NETW.lanes.filter(l => l.zone === 'o' && l.a.zone === n.zone && l !== L.rev && l !== avoid && !l.evt); if (X.length) { const e = pickW(X, l => l.wt); const p = gridPath(L, e); if (p && p[0] !== avoid) { c.path = p.slice(); return p[0]; } } }
+  let O = n.out.filter(l => l !== L.rev && l !== avoid && okLane(c, l) && !l.evt); if (!O.length) return n.out.length === 1 || !avoid ? L.rev : avoid; if (avoid) { const C2 = O.filter(l => wayClear(c, connOf(L, l), n)); if (!C2.length) return avoid; const Q = C2.filter(l => roomIn(l, c) > c.f + c.r + T_GAP + 1); O = Q.length ? Q : C2; }
+  return pickW(O, l => l.wt * (l.zone === 'o' && l.wt < 0.1 ? 0.6 : 1)); }
+function setNext(c, l) { c.nl = l; c.cn = l ? connOf(c.ln, l) : null; }
+// ---- people and vehicles that do not belong to the traffic (the player, his cars, a taxi on call, vehicles going round something): circles on the ground, with their speed
+const OBS = [], OBP = new Map(); let OBF = 0;
+function obsCar(o, id, kind, dt, c) { const b = proto[o.userData.name] && proto[o.userData.name].bb, s = o.scale.z || 1, f = b ? -b.min.z * s : 2.2, r = b ? b.max.z * s : 2.2, w = b ? Math.min(1.35, Math.max(-b.min.x, b.max.x) * s) : 1, h = o.rotation.y, fx = -Math.sin(h), fz = -Math.cos(h), p = o.position; let vx = 0, vz = 0; if (c) { const v = c.v || 0; vx = fx * v; vz = fz * v; } else { const q = OBP.get(id); if (q && dt > 0) { const k = Math.min(1, 6 * dt); vx = q[2] + ((p.x - q[0]) / dt - q[2]) * k; vz = q[3] + ((p.z - q[1]) / dt - q[3]) * k; if (Math.hypot(vx, vz) > 70) vx = vz = 0; } OBP.set(id, [p.x, p.z, vx, vz]); }
+  const n = Math.max(2, Math.round((f + r) / (w * 1.6))), a = f - w, e = r - w; const P2 = []; for (let i = 0; i < n; i++) { const t = a - (a + e) * i / (n - 1); P2.push(p.x + fx * t, p.z + fz * t); } OBS.push({ x: p.x, z: p.z, R: Math.max(f, r) + 0.5, w, P: P2, vx, vz, kind, id, c: c || null, obj: o }); }
+function gatherObs(dt) { OBS.length = 0; if (!inside && player.pos.x < 5000) { const pc = player.inCar && player.inCar.obj; if (pc) obsCar(pc, 'moi', 'joueur', dt); else if (!player.onBus) { const p = player.pos, q = OBP.get('pied'), k = Math.min(1, 6 * dt); let vx = 0, vz = 0; if (q && dt > 0) { vx = q[2] + ((p.x - q[0]) / dt - q[2]) * k; vz = q[3] + ((p.z - q[1]) / dt - q[3]) * k; if (Math.hypot(vx, vz) > 20) vx = vz = 0; } OBP.set('pied', [p.x, p.z, vx, vz]); OBS.push({ x: p.x, z: p.z, R: 0.6, w: 0.55, P: [p.x, p.z], vx, vz, kind: 'pieton', id: 'pied', c: null, obj: null }); } }
+  const pc = player.inCar && player.inCar.obj; for (const c of parkedPlayerCars) if (c.obj !== pc && c.obj.parent) obsCar(c.obj, c.obj.id, 'gare', 0);
+  if (typeof TX !== 'undefined' && TX && TX.obj) obsCar(TX.obj, 'taxi', 'taxi', dt); for (const k of callouts) if (k.o && k.o.parent) obsCar(k.o, 'appel' + k.o.id, 'appel', dt); if (window.EMTEST) obsCar(window.EMTEST, 'em', 'appel', dt);
+  for (const L of [cars, RVEH]) for (const c of L) if (c.mode === 'uturn' || Math.abs(c.sh) > 0.25) obsCar(c.obj, 'v' + c.uid, 'ecart', 0, c); }
+// free distance (from the front bumper) to an obstacle standing on my way; 1e9: not on my way
+function wayGap(c, ob, reach) { const L = c.ln, sh = c.sh; let best = 1e9; const m = c.w + ob.w + (ob.kind === 'gare' ? (ob.obj.position.y > RT + 0.34 ? -0.15 : 0.12) : 0.35); // parked on the pavement along the road: passes beside it
+  const test = (px, pz) => { if (c.mode === 'lane') { const al = (px - L.x0) * L.dx + (pz - L.z0) * L.dz - c.s + c.off, lat = (px - L.x0) * L.rx + (pz - L.z0) * L.rz; const shA = c.shT > 0 ? Math.min(c.shT, sh + Math.max(0, al - c.f - 0.4) * 0.44) : sh; if (al > 0.4 && Math.abs(lat + shA) < m && c.s + al < L.len + 1) best = Math.min(best, al - c.f - ob.w); }
+    if (c.cn && (c.mode !== 'lane' || c.hn === L.b || L.b.free || L.len - c.s < reach)) { const q = c.cn, base = c.mode === 'lane' ? L.len - c.s : -c.cs; for (let i = 0; i < 17; i++) { const d = base + q.s[i]; if (d < 0.4 - c.off || d > reach + c.f) continue; if ((q.x[i] - px) ** 2 + (q.z[i] - pz) ** 2 < m * m) { best = Math.min(best, d - c.f + c.off - ob.w * 0.6); break; } }
+      if (c.nl) { const B = c.nl, al = (px - B.x0) * B.dx + (pz - B.z0) * B.dz, lat = (px - B.x0) * B.rx + (pz - B.z0) * B.rz; if (al > 0 && al < 30 && Math.abs(lat) < m) best = Math.min(best, base + q.len + al - c.f - ob.w); } } };
+  for (let i = 0; i < ob.P.length; i += 2) test(ob.P[i], ob.P[i + 1]); return best; }
+function willCross(c, ob, reach) { // a moving vehicle or person about to cut my way in the next 1.8 s: distance to that place
+  const sp = Math.hypot(ob.vx, ob.vz); if (sp < 0.8) return 1e9; const h = c.obj.rotation.y, al = -(ob.vx * Math.sin(h) + ob.vz * Math.cos(h)); if (al > 0.75 * sp) return 1e9; let b = 1e9; const G = { w: ob.w, P: [0, 0] }; for (const t of [0.6, 1.2, 1.8]) { G.P[0] = ob.x + ob.vx * t; G.P[1] = ob.z + ob.vz * t; b = Math.min(b, wayGap(c, G, reach)); } return b; }
+// nothing standing on that way through the junction (a car left in the middle of it)
+function wayClear(c, q, n) { for (const ob of OBS) if (ob.c !== c && ob.kind !== 'pieton' && (ob.x - n.x) ** 2 + (ob.z - n.z) ** 2 < 400) { const m = (c.w + ob.w + 0.45) ** 2; for (let i = 0; i < ob.P.length; i += 2) for (let k = 0; k < 17; k++) if ((q.x[k] - ob.P[i]) ** 2 + (q.z[k] - ob.P[i + 1]) ** 2 < m) return false; } return true; }
+// ---- may I enter the junction?
+function canEnter(c, L, n, G) { c.full = false; const st = n.inter ? lightState(n.inter, L.ax) : 'g'; const past = G < -1.2; // already on the zebra crossing: it clears the way
+  if (st !== 'g' && !past && !(st === 'y' && G < c.v * c.v / 11)) return 'feu';
+  if (!c.nl || c.nl.evt && !c.route) setNext(c, nextLane(c, L)); const q = c.cn;
+  for (const h of n.hold) { if (h === c) continue; const k = h.hp === n ? h.hc : h.cn; if (k && connHit(q, k)) return 'priorite'; } // somebody on it, or its rear is not clear of it yet
+  if (roomIn(c.nl, c) < c.f + c.r + T_GAP + 0.6) { c.full = true; return 'sortie'; }
+  for (const w of n.wait) if (w !== c && w.wn === n && w.full && w.nl === c.nl && w.wt > 8 && w.wt > c.wt && w.fr >= TFR - 6) { c.full = true; return 'sortie'; } // a longer one (bus, truck) has been waiting for room in that street: the place is left to it
+  for (const w of n.wait) if (w !== c && w.wn === n && w.fr >= TFR - 6 && w.cn && !w.full && w.why === 'priorite' && (w.arr < c.arr || (w.arr === c.arr && w.uid < c.uid)) && connHit(q, w.cn)) return 'priorite'; // first come, first served
+  if (!wayClear(c, q, n)) return 'obst';
+  return ''; }
+function leaveWait(c) { if (c.wn) { const i = c.wn.wait.indexOf(c); if (i >= 0) c.wn.wait.splice(i, 1); c.wn = null; } }
+function drop(c, k) { const n = c[k]; if (n) { const i = n.hold.indexOf(c); if (i >= 0) n.hold.splice(i, 1); c[k] = null; } }
+let TFR = 0;
+const _TL = { tgt: 0, lim: 0, why: '' };
+const brakeTo = (gap, vl, why) => { const g = gap > 0 ? gap : 0, t = Math.sqrt(vl * vl + 2 * T_B * g), l = g + vl * c_dt.v; if (t < _TL.tgt) { _TL.tgt = t; _TL.why = why; } if (l < _TL.lim) _TL.lim = l; }; // speed that still allows to stop there; lim: distance that is never exceeded in this step
+const c_dt = { v: 0.05 };
+const follow = (c, gap, vl0) => { const vl = Math.max(0, vl0), g = gap - T_GAP, t = Math.min(Math.sqrt(vl * vl + 2 * T_B * Math.max(0, g)), Math.max(vl * 0.7, g / 1.05)), l = Math.max(0, gap - 0.8 + vl * c_dt.v * 0.8); if (t < _TL.tgt) { _TL.tgt = t; _TL.why = 'file'; } if (l < _TL.lim) _TL.lim = l; }; // about one second behind the vehicle in front, 2 m when stopped
+function vPlace(c) { const o = c.obj; let x, z, h; if (c.mode === 'lane') { const L = c.ln, w = -c.sh + 1.7 * c.pull; x = L.x0 + L.dx * c.s + L.rx * w; z = L.z0 + L.dz * c.s + L.rz * w; h = L.h + (c.yaw || 0); }
+  else { const q = c.cn, s = Math.max(0, Math.min(q.len, c.cs)); let i = 1; while (i < 16 && q.s[i] < s) i++; const t = (s - q.s[i - 1]) / (q.s[i] - q.s[i - 1] || 1), d = Math.atan2(Math.sin(q.h[i] - q.h[i - 1]), Math.cos(q.h[i] - q.h[i - 1])); x = q.x[i - 1] + (q.x[i] - q.x[i - 1]) * t; z = q.z[i - 1] + (q.z[i] - q.z[i - 1]) * t; h = q.h[i - 1] + d * t; }
+  if (c.off) { x -= Math.sin(h) * c.off; z -= Math.cos(h) * c.off; } o.position.set(x, RT + 0.24, z); o.rotation.y = h; } // buses: the rear axle follows the lane, the body is ahead of it
+// free distance behind the rear bumper on my lane (another vehicle, the player, the start of the lane)
+function rearGap(c) { const L = c.ln, l = L.list, i = l.indexOf(c), o = i > 0 ? l[i - 1] : null; let g = c.s - c.r - 0.4; if (o) g = Math.min(g, c.s - c.r - (o.s + o.f) - 0.9); for (const h of L.a.hold) if (h !== c && h.nl === L && h.mode === 'turn') g = Math.min(g, c.s - c.r + (h.cn.len - h.cs) - h.f - 1.2);
+  for (const ob of OBS) if (ob.c !== c) for (let k = 0; k < ob.P.length; k += 2) { const al = c.s - ((ob.P[k] - L.x0) * L.dx + (ob.P[k + 1] - L.z0) * L.dz), lat = (ob.P[k] - L.x0) * L.rx + (ob.P[k + 1] - L.z0) * L.rz; if (al > 0 && Math.abs(lat + c.sh) < c.w + ob.w + 0.3) g = Math.min(g, al - c.r - ob.w - 0.8); } return g; }
+// is the other side of the road free between two places of my lane (nobody there, nobody coming)?
+function sideObs(c, s0, s1) { const L = c.ln; for (const ob of OBS) if (ob.c !== c) for (let k = 0; k < ob.P.length; k += 2) { const al = (ob.P[k] - L.x0) * L.dx + (ob.P[k + 1] - L.z0) * L.dz, lat = (ob.P[k] - L.x0) * L.rx + (ob.P[k + 1] - L.z0) * L.rz; if (al > s0 && al < s1 && lat < -1.9 && lat > -6.5) return true; } return false; }
+function sideFree(c, s0, s1, margin, om = 8) { const L = c.ln, B = L.rev; if (!B) return false; for (const o of B.list) { const p = L.len - o.s, front = p - o.f, back = p + o.r; if (back > s0 - 2 && front < s1 + margin + Math.max(0, o.v) * 4) return false; }
+  if (s0 < 12) for (const h of L.a.hold) if (h.nl === B || h.ln === B) return false; if (s1 + margin > L.len - 4) for (const h of L.b.hold) if (h.nl === B) return false;
+  return !sideObs(c, s0 - 3, s1 + om); }
+// blocked for a while: what now?
+function unblock(c, L, ob, gap) { const dt = c.dt; if (c.route && !ob) return;
+  if (c.why === 'obst' && ob && c.hn !== L.b && c.nl && !wayClear(c, c.cn, L.b)) c.why = 'obst2'; // it stands in the junction
+  if (c.why === 'sortie' || c.why === 'obst2') { if (!c.route && c.wt > (c.why === 'obst2' ? 2.5 : 5)) { const l = nextLane(c, L, c.nl); if (l && l !== c.nl && (l !== L.rev)) { setNext(c, l); if (c.path && c.path[0] !== l) c.path = null; TRS.autreRue++; c.wt = 1; return; } if (c.wt > (c.why === 'obst2' ? 9 : 26)) turnBack(c, L); } return; }
+  if (c.why === 'evt') { if (c.wt > 2 + (c.uid % 5) * 0.8) turnBack(c, L); return; }
+  if (c.why === 'file') { if (c.wt > 45 + (c.uid % 7) * 4 && !c.route) turnBack(c, L); return; } // a queue that does not move at all: the vehicle turns round when the other side is free
+  if (c.why !== 'obst' || !ob || c.wt < (ob.c ? 9 : 2.2)) return;
+  const fromL = (k) => (ob.P[k] - L.x0) * L.dx + (ob.P[k + 1] - L.z0) * L.dz; let far = -1e9; for (let k = 0; k < ob.P.length; k += 2) far = Math.max(far, fromL(k)); far += ob.w; // the far end of the obstacle on my lane
+  const back = far + c.r + 1.5; const room = back + 9 + c.f < L.len - T_GATE;
+  if (gap < 5.6 && rearGap(c) < 7 - gap) { const l = L.list, i = l.indexOf(c); if (i > 0 && l[i - 1].v < 0.3) l[i - 1].rq = 2.5; } // asks the one behind to back up too
+  if (gap < 5.6 && c.man < 2 && rearGap(c) > 0.7) { c.rev = Math.min(7 - gap, 5); c.man++; c.wt = 1; TRS.recule++; return; } // first a few metres back, to have room to steer
+  if (gap > 4.2 && room && Math.hypot(ob.vx, ob.vz) < 0.6 && (ob.kind !== 'pieton' || c.wt > 3) && sideFree(c, c.s - c.r, back, 34)) { c.shT = 2 * LANE - 0.1; c.pass = back; c.man = 0; c.wt = 0; TRS.contourne++; return; }
+  if (c.wt > 9 && !c.route && turnBack(c, L)) return; if (c.wt > 12) { c.man = 0; c.wt = 5; } }
+function turnBack(c, L) { const B = L.rev; if (!B || c.truck && c.f + c.r > 11 || c.sh > 0.2) return false; if (c.s < 9 || c.s > L.len - 12 && !L.b.dead) { if (c.s < 9) return false; }
+  const i = L.list.indexOf(c), o = L.list[i + 1]; let front = o ? o.s - o.r - c.s - c.f : 1e9; for (const ob of OBS) if (ob.c !== c) front = Math.min(front, wayGap(c, ob, 20)); if (L.evt) front = Math.min(front, L.evt[0] - c.s - c.f + 1.5);
+  const so = sideObs(c, c.s - c.r - 1, c.s + c.f + 5.5); if (!so && !sideFree(c, c.s - c.r - 5, c.s + c.f + 5, 30, 1)) return false; // looks before moving
+  if ((so || front < 4.6) && rearGap(c) < 3 && i > 0) L.list[i - 1].rq = 2.5; // the one behind backs up too
+  if (so || front < 4.6) { if (c.rev <= 0 && rearGap(c) > 0.7) { c.rev = so ? 4 : Math.min(5 - front, 5); c.stay = 6; c.wt = Math.max(0, c.wt - 2); TRS.recule++; } return false; } // backs up first to have room to turn
+  if (!sideFree(c, c.s - c.r - 1, c.s + c.f + 5, 26, 1)) return false; const x = L.x0 + L.dx * c.s, z = L.z0 + L.dz * c.s, x3 = x - L.rx * 2 * LANE, z3 = z - L.rz * 2 * LANE; const q = bez(x, z, x + L.dx * 5.6, z + L.dz * 5.6, x3 + L.dx * 5.6, z3 + L.dz * 5.6, x3, z3, 2.4); q.A = L; q.B = B; q.id = -1;
+  leaveWait(c); drop(c, 'hn'); c.cn = q; c.nl = B; c.cs = 0; c.mode = 'uturn'; c.path = null; c.wt = 0; c.rev = 0; c.man = 0; c.us = Math.max(0.1, L.len - c.s); L.list.splice(i, 1); TRS.demiTour++; return true; }
+// one vehicle, one step
+function tStep(c, dt) { const o = c.obj; c.dt = c_dt.v = dt; let L = c.ln; _TL.tgt = c.mode === 'lane' ? laneMax(c, L) : Math.min(laneMax(c, c.nl), c.cn.vm); _TL.lim = 1e9; _TL.why = ''; let ob0 = null, og = 1e9;
+  if (c.stay > 0) { c.stay -= dt; if (c.mode === 'lane') brakeTo(0, 0, c.why === 'evt' ? 'evt' : 'obst2'); } // backed up to turn round: stays there until the other side is free
+  if (c.rq > 0) c.rq -= dt; if (c.cool > 0) c.cool -= dt; const V = Math.max(0, c.v), reach = V * V / (2 * T_B) + 12 + V * 0.6;
+  if (c.mode === 'lane') { const n = L.b, l = L.list, i = l.indexOf(c), rem = L.len - c.s;
+    if (!c.nl && rem < Math.max(60, reach + 20)) setNext(c, nextLane(c, L)); else if (c.nl && c.nl.evt && !c.route && c.hn !== n) setNext(c, nextLane(c, L));
+    const ld = i >= 0 ? l[i + 1] : null; if (ld && !(c.shT > 0 && ld.s < c.pass)) follow(c, ld.s - ld.r - c.s - c.f, ld.v);
+    if (L.evt && c.s < L.evt[0]) brakeTo(L.evt[0] - 6 - c.s - c.f, 0, 'evt'); // road works, accident, flood
+    for (const g of L.gates) { const d = g.s - c.s - c.f; if (g.gt.npcBy === c && d + c.f + c.r < -1.5) g.gt.npcBy = null; if (d > -1 && d < reach + 6 && !(g.gt.npcBy === c)) { brakeTo(d - 2, 0, 'peage'); if (d < 4.2 && !g.gt.npcBy && !g.gt.paid) { c.wait += dt; if (c.wait > 1.5) { g.gt.npcBy = c; c.wait = 0; } } } else if (g.gt.npcBy === c && d > -1 && g.gt.lift < 0.7) brakeTo(d - 1.5, 0, 'peage'); } // toll: pays, waits for the arm to be up
+    for (const q of L.lx) { const d = q.s - c.s - c.f; if (d < 6 || d > reach + 14) continue; if (q.q.shut) brakeTo(d - 8.5, 0, 'pn'); else if (ld && ld.s - ld.r < q.s + 6 + c.f + c.r + T_GAP && ld.v < 3) brakeTo(d - 8.5, 0, 'pn'); } // level crossing: train coming, or no room yet on the other side: nobody stops on the rails
+    if (c.hn === n && !n.free && c.wt > 1.5 && rem > T_GATE + c.f + 0.2) drop(c, 'hn'); // stopped before the line: it gives its turn back
+    if (c.wn && ld && ld.hn !== n) leaveWait(c);
+    if (c.nl && c.hn !== n && !n.free) { const G = rem - T_GATE - c.f; // stop line
+      if (G < reach && (!ld || ld.hn === n)) { /* only the first of the queue asks, or the one that follows a vehicle already let through */ if (c.wn !== n) { leaveWait(c); c.wn = n; c.arr = simTime; n.wait.push(c); }
+        const why = canEnter(c, L, n, G); if (!why) { c.hn = n; n.hold.push(c); leaveWait(c); } else brakeTo(G - 0.3, 0, why); } }
+    if (c.nl && (c.hn === n || n.free)) { if (c.cn.vm < 90) { const t = Math.sqrt(c.cn.vm * c.cn.vm + 2 * T_B * 0.8 * Math.max(0, rem)); if (t < _TL.tgt) { _TL.tgt = t; } }
+      if (rem < reach + 8) { for (const h of n.hold) if (h !== c && h.mode === 'turn') { if (h.ln === L) follow(c, rem + h.cs - h.r - c.f, h.v); else if (h.nl === c.nl) follow(c, rem + c.cn.len - (h.cn.len - h.cs) - h.r - c.f, h.v); }
+        const x = c.nl.list[0]; if (x && x !== c) follow(c, rem + c.cn.len + x.s - x.r - c.f, x.v); } }
+  } else { const rem = c.cn.len - c.cs; if (c.mode === 'turn') for (const h of L.b.hold) if (h !== c && h.mode === 'turn') { if (h.ln === L && h.cs > c.cs) follow(c, h.cs - c.cs - h.r - c.f, h.v); else if (h.nl === c.nl && h.ln !== L && h.cn.len - h.cs < rem) follow(c, rem - (h.cn.len - h.cs) - h.r - c.f, h.v); }
+    const X = c.nl.list; let x = null; if (c.mode === 'turn') x = X[0]; else for (const y of X) if (y !== c && y.s > c.us) { x = y; break; } if (x && x !== c) follow(c, rem + (c.mode === 'turn' ? x.s : x.s - c.us) - x.r - c.f, x.v); }
+  // the player, his parked cars, a taxi, vehicles going round something
+  for (const ob of OBS) { if (ob.c === c) continue; const dx = ob.x - o.position.x, dz = ob.z - o.position.z, D = reach + ob.R + 16; if (dx * dx + dz * dz > D * D) continue;
+    let g = wayGap(c, ob, reach + 10); const h = o.rotation.y, al = -(ob.vx * Math.sin(h) + ob.vz * Math.cos(h));
+    if (g < 1e8) { const vl = al > 1 ? al : 0; const m = vl ? T_GAP + 0.5 : c.shT > 0 ? 0.6 : c.man ? 6.4 : ob.kind === 'pieton' ? 2.6 : 3; /* after backing up it keeps the room it needs to steer */ brakeTo(g - m, vl, 'obst'); if (g < og) { og = g; ob0 = ob; } }
+    const w = willCross(c, ob, reach + 6); if (w < 1e8) brakeTo(w - 2.5, 0, 'croise'); // it is about to cut my way: I let it pass
+    if (ob.kind === 'pieton' && c.mode === 'lane') { const a2 = (ob.x - L.x0) * L.dx + (ob.z - L.z0) * L.dz - c.s, lt = Math.abs((ob.x - L.x0) * L.rx + (ob.z - L.z0) * L.rz); if (a2 > 0 && a2 < 16 && lt < 3.4 && _TL.tgt > 4.5) _TL.tgt = 4.5; } } // somebody at the edge of the road: slowly
+  // siren behind or in front: to the right, almost stopped
+  let pull = 0; for (const e of TEM) { const rx = o.position.x - e.position.x, rz = o.position.z - e.position.z, d2 = rx * rx + rz * rz; if (d2 > 900 || d2 < 1) continue; const er = e.rotation.y, efx = -Math.sin(er), efz = -Math.cos(er), h = o.rotation.y, al = -(Math.sin(h) * efx + Math.cos(h) * efz); if (rx * efx + rz * efz > 0 && al > 0.5) pull = 1; else if (d2 < 196 && al < -0.5) _TL.tgt = Math.min(_TL.tgt, 1.5); }
+  if (c.mode === 'lane' && c.sh < 0.1) { const p0 = c.pull; c.pull += (pull - c.pull) * Math.min(1, dt * 1.5); if (Math.abs(c.pull) < 0.01) c.pull = 0; const dl = (c.pull - p0) * 1.7; c.yaw = Math.abs(dl) > 1e-4 ? -Math.atan2(dl, Math.max(0.3, c.v * dt)) * 0.8 : 0; if (pull) _TL.tgt = Math.min(_TL.tgt, 0.3); } else if (c.sh < 0.1) c.pull = Math.max(0, c.pull - dt);
+  if (c.route) { const t0 = _TL.tgt, t = busTarget(c, t0, dt); if (t < t0) { _TL.tgt = t; if (t < 0.5) _TL.why = 'arret'; } }
+  // ---- backing up
+  if (c.rq > 0 && c.rev <= 0 && c.v < 0.3 && c.mode === 'lane' && c.cool <= 0) { const g = rearGap(c); if (g > 1) { c.rev = Math.min(g, 3.4); c.rq = 0; c.cool = 6; TRS.recule++; } else { const i = L.list.indexOf(c); if (i > 0) L.list[i - 1].rq = Math.max(L.list[i - 1].rq, 2); } }
+  if (c.rev > 0) { let g; if (c.mode === 'lane') { if (c.hn === L.b && c.s < L.len - T_GATE - c.f) drop(c, 'hn'); g = rearGap(c); } else { const l = L.list, q = l[l.length - 1]; g = c.cs + L.len - c.r - (q ? q.s + q.f : 0) - 1; } 
+    const m = Math.min(1.9 * dt, c.rev, Math.max(0, g)); if (m < 1e-4) { c.rev = 0; c.v = 0; if (c.mode !== 'lane') { const l = L.list; if (l.length) l[l.length - 1].rq = 2.5; } } else { c.rev -= m; c.v = -m / dt; if (c.mode === 'lane') { c.s -= m; } else { c.cs -= m; if (c.cs <= 0) { if (c.mode === 'turn') { c.s = L.len + c.cs; c.mode = 'lane'; c.cs = 0; laneList(L, c); c.rev = Math.max(c.rev, T_GATE + c.f + 0.5); const bad = c.nl; setNext(c, nextLane(c, L, c.route ? null : bad)); c.path = null; } else { c.cs = 0; c.rev = 0; } } } if (c.seg) c.t = c.s / L.len; vPlace(c); if (c.rev <= 0) c.v = 0; return; } }
+  // ---- speed: firm brakes, gentle start
+  const tgt = _TL.tgt; let v = Math.max(0, c.v); v = tgt < v ? Math.max(tgt, v - T_HARD * dt) : Math.min(tgt, v + (c.truck ? 1.3 : 2.3) * dt); if (c.shT > 0 || c.sh > 0.2) v = Math.min(v, 4); let m = v * dt; if (m > _TL.lim) { m = Math.max(0, _TL.lim); v = m / dt; } c.v = v;
+  if (c.sh !== c.shT || (c.pull === 0 && c.yaw)) { const left = Math.abs(c.shT - c.sh), done = c.shT > 0 ? c.sh : 2 * LANE - c.sh, k = 0.5 * Math.min(1, (left + 0.3) / 1.2, (done + 0.6) / 1.2), d = Math.max(-k * m, Math.min(k * m, c.shT - c.sh)); c.sh += d; if (Math.abs(c.sh - c.shT) < 0.01) c.sh = c.shT; const y = m > 1e-4 && c.sh !== c.shT ? Math.atan2(d, m) : 0; c.yaw = (c.yaw || 0) + Math.max(-1.4 * dt, Math.min(1.4 * dt, y - (c.yaw || 0))); if (Math.abs(c.yaw) < 0.004 && c.sh === c.shT) c.yaw = 0; } // steers progressively
+  if (c.shT > 0 && c.s > c.pass) c.shT = 0; // past the obstacle: back to my side
+  c.why = _TL.why; c.og = og; if (v < 0.12) c.wt += dt; else { if (v > 1.5) c.wt = 0; if (v > 3 && c.why !== 'obst' && !(c.shT > 0)) c.man = 0; }
+  if (c.mode === 'lane') { c.s += m;
+    if (c.wt > 2 && c.sh < 0.1) { if (c.why === 'obst' && !ob0) c.why = 'obst2'; if (c.why !== 'feu' && c.why !== 'arret' && c.why !== 'peage' && c.why !== 'pn' && c.why !== 'priorite') unblock(c, L, ob0, og); if (c.mode !== 'lane') { vPlace(c); return; } }
+    if (c.s >= L.len) { if (!c.nl) setNext(c, nextLane(c, L)); if (c.hn !== L.b) { c.hn = L.b; L.b.hold.push(c); leaveWait(c); } c.mode = 'turn'; c.cs = c.s - L.len; const l = L.list, i = l.indexOf(c); if (i >= 0) l.splice(i, 1); if (c.hp) drop(c, 'hp'); if (c.route) { c.ri = (c.ri + 1) % c.route.length; c.served = false; c.a = c.nl.ka; c.b = c.nl.kb; } if (c.path && c.path[0] === c.nl) c.path.shift(); c.sh = c.shT = 0; c.yaw = 0; }
+    else { if (c.hp && c.s - c.r > 0.6) drop(c, 'hp'); if (c.seg) c.t = c.s / L.len; } }
+  else { c.cs += m; if (c.wt > 4 && c.why === 'obst' && c.rev <= 0 && c.mode === 'turn') { c.rev = c.cs + 0.1; c.wt = 0; TRS.recule++; } // somebody stands in the middle of the junction: it backs out and takes another street
+    if (c.cs >= c.cn.len) { const B = c.nl, ut = c.mode === 'uturn'; c.s = (ut ? c.us : 0) + c.cs - c.cn.len; if (!ut) { c.hp = c.hn; c.hc = c.cn; c.hn = null; } c.ln = B; c.mode = 'lane'; c.nl = null; c.cn = null; c.cs = 0; if (B.seg) { c.a = B.ka; c.b = B.kb; c.seg = B.seg; c.t = c.s / B.len; } else c.seg = null; laneList(B, c); } }
+  vPlace(c); }
+const TEM = [];
+function trafficStep(dt, list) { if (!NETW.on || !list.length) return; TFR++;
+  TEM.length = 0; try { if (sirenOn()) TEM.push(player.inCar.obj); for (const k of callouts) if (k.o && k.o.parent) TEM.push(k.o); } catch (e) {} if (window.EMTEST) TEM.push(window.EMTEST);
+  const sg = EVB.length ? EVB.map(b => b.join()).join('|') : ''; if (sg !== NETW.evt) { NETW.evt = sg; for (const L of NETW.lanes) { L.evt = null; for (const b of EVB) { const xs = [L.x0, L.x0 + L.dx * L.len], zs = [L.z0, L.z0 + L.dz * L.len]; if (Math.max(...xs) < b[0] || Math.min(...xs) > b[2] || Math.max(...zs) < b[1] || Math.min(...zs) > b[3]) continue; const t = L.dx ? [(b[0] - L.x0) * L.dx, (b[2] - L.x0) * L.dx] : [(b[1] - L.z0) * L.dz, (b[3] - L.z0) * L.dz]; L.evt = [Math.min(...t), Math.max(...t)]; } } }
+  gatherObs(list === cars ? dt : 0); for (const L of NETW.lanes) L.list.length = 0; for (const A of [cars, RVEH]) for (const c of A) { c.fr = TFR; if (c.mode === 'lane') c.ln.list.push(c); } for (const L of NETW.lanes) if (L.list.length > 1) L.list.sort(byLaneS);
+  if (TFR % 64 < 2) for (const n of NETW.nodes) { if (n.hold.length) n.hold = n.hold.filter(c => c.fr >= TFR - 3 && (c.hn === n || c.hp === n)); if (n.wait.length) n.wait = n.wait.filter(c => c.fr >= TFR - 3 && c.wn === n); } // a car taken by the player leaves its place
+  const fr2 = Math.min(((QS.view || 400) * 0.8) ** 2, (((QS.fog && QS.fog[1]) || 600) + 60) ** 2), CX = camera.position.x, CZ = camera.position.z, PX = player.pos.x, PZ = player.pos.z, far = list === RVEH, ph = (trafficStep.k = ((trafficStep.k || 0) + (far ? 1 : 0)) % 4);
+  for (let i = 0; i < list.length; i++) { const c = list[i], p = c.obj.position; c._a += dt; if ((p.x - CX) ** 2 + (p.z - CZ) ** 2 > fr2 && !c.route && (c.uid & 3) !== ph && c._a < 0.4) continue; const d = Math.min(0.5, c._a); c._a = 0; tStep(c, d); if (far) c.obj.visible = Math.abs(p.x - PX) < 700 && Math.abs(p.z - PZ) < 700; } }
+const byLaneS = (a, b) => a.s - b.s;
+function carefulSpeed(o, st, vmax, dt) { // speed of a vehicle that follows its own path (taxi, driver): keeps its distance from the traffic in front; after 6 s without moving it goes on at walking pace, so that a trip always ends
+  const h = o.rotation.y, fx = -Math.sin(h), fz = -Math.cos(h), p = o.position; let g = 1e9; for (const L of [cars, RVEH]) for (const c of L) { const q = c.obj.position, dx = q.x - p.x, dz = q.z - p.z; if (dx * dx + dz * dz > 1600) continue; const al = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx); if (al > 1.5 && lat < 1.7) g = Math.min(g, al - c.r - 2.2); }
+  let v = Math.min(vmax, Math.sqrt(2 * 4 * Math.max(0, g - 2.2))); st.cv = st.cv === undefined ? v : v < st.cv ? Math.max(v, st.cv - 9 * dt) : Math.min(v, st.cv + 5 * dt); st.cw = st.cv < 0.4 ? (st.cw || 0) + dt : st.cw > 6 && st.cw < 9 ? st.cw + dt : 0; return st.cw > 6 ? 2.5 : st.cv; }
+function updateCars(dt) { trafficStep(dt, cars); }
+function updateRouteTraffic(dt) { trafficStep(dt, RVEH); }
 
 // ---------------------------------------------------------------- pedestrians
 const peds = [], players = [], ducks = [];
@@ -3401,7 +3533,7 @@ function initFlyers() {
   ['Plane_2_A', 'Plane_1_B', 'Plane_3_B'].forEach((n, i) => { if (proto[n]) { const o = makeObject(n); scene.add(o); flyers.push({ o, r: 380 + i * 90, h: 100 + i * 25, sp: 0.07 - i * 0.015, a: i * 2 }); } });
   if (proto['Helicopter_1_A']) { const o = makeObject('Helicopter_1_A'); scene.add(o); flyers.push({ o, r: 120, h: 55, sp: -0.12, a: 2 }); }
   for (let i = 0; i < 14; i++) { const o = makeObject(pick(['Cloud_1', 'Cloud_2'])); o.scale.setScalar(rr(1.1, 1.8)); o.traverse(m => { if (m.isMesh) { m.castShadow = false; } }); scene.add(o); flyers.push({ o, cloud: true, x: rr(-500, 500), z: rr(-500, 500), h: rr(190, 260), sp: rr(1.5, 3) }); }
-  for (const d of ducks) { d.o = makeObject(pick(['Duck_1', 'Duck_2'])); scene.add(d.o); }
+  for (const d of ducks) { const n = pick(['Duck_1', 'Duck_2']); if (d.gone) continue; d.o = makeObject(n); scene.add(d.o); } for (let i = ducks.length - 1; i >= 0; i--) if (ducks[i].gone) ducks.splice(i, 1);
 }
 function updateFlyers(dt, t) {
   for (const f of flyers) {
@@ -3489,7 +3621,7 @@ async function main() {
     lots.push({ cx, cz });
     if (plan[key] === 'solo') blockTower(cx, cz, i, j, solo.shift());
     else if (queue.length) blockCity(cx, cz, queue, i, j);
-    else blockPark(cx, cz, i, j, false);
+    else blockPark(cx, cz, i, j, false, key === STATION_BLOCK ? 2 : 1);
   }
   for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     const t = plan[i + ',' + j]; if (t === 'city' || t === 'solo') continue; await yieldUI();
@@ -3520,7 +3652,7 @@ async function main() {
   await assignServices(); prof('services'); await tick(90.5, 'Rues et trottoirs'); // farm and quarry are now in the countryside zones (buildZones)
   for (const s of UPSTAT.filter(s => s[1] > 0.3)) console.log('UPS ' + JSON.stringify(s));
   if (Q.get('near')) { const [nx, nz] = Q.get('near').split(',').map(Number); const seen = {}; for (const [n, x, y, z] of PUTLOG) { if (Math.hypot(x - nx, z - nz) < 30 && proto[n]) { const s = proto[n].bb.getSize(new THREE.Vector3()); if (s.y > 2 && !seen[n]) { seen[n] = 1; console.log('NEAR ' + n + ' ' + [x, y, z].map(v => v.toFixed(1)) + ' size ' + [s.x, s.y, s.z].map(v => v.toFixed(1))); } } } }
-  clearDoorways(); console.log('DOORWAYS cleared ' + DOORWAY_CLEARED); try { console.log('KITS greenery cleared ' + clearKits()); } catch (e) { console.log('KITS clear err ' + e.message); } try { clearPots(); } catch (e) { console.log('POTS err ' + e.message); } try { await editApplyAtLoad(); } catch (e) { console.log('EDITS err ' + e.message); } try { const t0 = performance.now(); buildSurf(); console.log('SURF ms ' + Math.round(performance.now() - t0)); } catch (e) { console.log('SURF err ' + e.message); } prof('doorways'); await tick(91, 'Assemblage des quartiers');
+  clearDoorways(); console.log('DOORWAYS cleared ' + DOORWAY_CLEARED); try { console.log('KITS greenery cleared ' + clearKits()); } catch (e) { console.log('KITS clear err ' + e.message); } try { clearPots(); } catch (e) { console.log('POTS err ' + e.message); } try { clearLawns(); buildRail2(); } catch (e) { console.log('RAIL2 err ' + e.stack); } try { buildScenery(); } catch (e) { console.log('DECO err ' + e.stack); } try { await editApplyAtLoad(); } catch (e) { console.log('EDITS err ' + e.message); } try { const t0 = performance.now(); buildSurf(); console.log('SURF ms ' + Math.round(performance.now() - t0)); } catch (e) { console.log('SURF err ' + e.message); } prof('doorways'); await tick(91, 'Assemblage des quartiers');
   const draws = buildInstances(); prof('instances'); console.log('MATLIST ' + compactMats()); // C2: object matrices into typed tables (the merge was their last bulk reader) await tick(91.5, 'Circulation et habitants');
   buildColliders(); initSignals(); initDoorMarks(); prof('colliders');
   initSmoke(); initFlyers();
@@ -3655,24 +3787,125 @@ function surfGrid(name) { const P = proto[name]; if (P.surf !== undefined) retur
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const x = b.min.x + (i + 0.5) * S, z = b.min.z + (j + 0.5) * S, u = ((B.z - C.z) * (x - C.x) + (C.x - B.x) * (z - C.z)) / q, v = ((C.z - A.z) * (x - C.x) + (A.x - C.x) * (z - C.z)) / q; if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue; const y = A.y * u + B.y * v + C.y * (1 - u - v), k = i * nz + j; if (y > H[k]) H[k] = y; } } }
   return P.surf = { H, nx, nz, S, x0: b.min.x, z0: b.min.z }; }
 function surfPiece(name, M) { const g = surfGrid(name); if (!g) return; const e = M.elements, b = proto[name].bb, dt = e[0] * e[10] - e[8] * e[2]; if (!dt) return; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const x of [b.min.x, b.max.x]) for (const z of [b.min.z, b.max.z]) { const X = e[0] * x + e[8] * z + e[12], Z = e[2] * x + e[10] * z + e[14]; x0 = Math.min(x0, X); x1 = Math.max(x1, X); z0 = Math.min(z0, Z); z1 = Math.max(z1, Z); }
-  surfPut(x0, z0, x1, z1, { k: 2, y: b.max.y * e[5] + e[13], g, a: e[10] / dt, b: -e[8] / dt, c: -e[2] / dt, d: e[0] / dt, x: e[12], z: e[14], sy: e[5], y0: e[13] }); }
+  surfPut(x0, z0, x1, z1, { k: 2, y: b.max.y * e[5] + e[13], g, a: e[10] / dt, b: -e[8] / dt, c: -e[2] / dt, d: e[0] / dt, x: e[12], z: e[14], sy: e[5], y0: e[13], cap: /^RW_platform/.test(name) ? 1.3 : 0 }); } // station platforms are walked on
 function surfAt(x, z) { const l = SURF.g.get(Math.floor(x / 16) * 100003 + Math.floor(z / 16)); let y = -1; if (l) for (const r of l) { if (r.y <= y) continue;
-    if (r.k === 2) { const dx = x - r.x, dz = z - r.z, g = r.g, i = Math.floor((dx * r.a + dz * r.b - g.x0) / g.S), j = Math.floor((dx * r.c + dz * r.d - g.z0) / g.S); if (i < 0 || j < 0 || i >= g.nx || j >= g.nz) continue; const h = g.H[i * g.nz + j]; if (h > -9) { const v = h * r.sy + r.y0; if (v > y && v < 0.95) y = v; } }
+    if (r.k === 2) { const dx = x - r.x, dz = z - r.z, g = r.g, i = Math.floor((dx * r.a + dz * r.b - g.x0) / g.S), j = Math.floor((dx * r.c + dz * r.d - g.z0) / g.S); if (i < 0 || j < 0 || i >= g.nx || j >= g.nz) continue; const h = g.H[i * g.nz + j]; if (h > -9) { const v = h * r.sy + r.y0; if (v > y && v < (r.cap || 0.95)) y = v; } }
     else if (r.k === 0) { const dx = x - r.cx, dz = z - r.cz; if (Math.abs(dx * r.c - dz * r.s) <= r.w && Math.abs(dx * r.s + dz * r.c) <= r.d) y = r.y; }
     else { const { a, b, c, q } = r, u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) * q, v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) * q; if (u >= -1e-6 && v >= -1e-6 && u + v <= 1.000001) y = Math.max(y, a[1] * u + b[1] * v + c[1] * (1 - u - v)); } } return y; }
 function meshV(i, j) { const n = 601, net = EMB_ON ? WORLD_ROADS.length : -1; if (SURF.net !== net) { SURF.net = net; SURF.V = null; } const V = SURF.V || (SURF.V = new Float32Array(n * n).fill(NaN)); if (i < 0 || j < 0 || i >= n || j >= n) return -0.08; const k = j * n + i; let v = V[k]; if (v !== v) { const x = TERRAIN.o + i * 10, z = TERRAIN.o + j * 10, m = mountainH(x, z), h = worldH(x, z); v = V[k] = m > 0 ? m : h > 0.01 ? h - 0.02 : -0.08; } return v; } // same vertex heights as terrainGeo
 function meshH(x, z) { const u0 = (x - TERRAIN.o) / 10, v0 = (z - TERRAIN.o) / 10, i = Math.floor(u0), j = Math.floor(v0), u = u0 - i, v = v0 - j, b = meshV(i, j + 1), d = meshV(i + 1, j); if (u + v <= 1) { const a = meshV(i, j); return a + (d - a) * u + (b - a) * v; } const c = meshV(i + 1, j + 1); return c + (b - c) * (1 - u) + (d - c) * (1 - v); }
+// ================================================================ ROADSIDES AND WATER (24 Dec 2026, « que la map soit paradisiaque là où le joueur passe pendant les trajets de ville en ville »)
+// Only models of the user's packs. Everything is placed late, with its own random sequence: nothing of the existing map moves. Instanced per 160 m cell, and every cell uses a short
+// palette (2 trees, 2 bushes, 2 rocks, 2 flowers, 2 tufts of its landscape): the scenery changes along the road, the number of drawings stays low.
+const SCNY = { n: 0, by: {}, boats: [] };
+const DPAL = { // T trees, B bushes, R big rocks, S small rocks, F flowers (A/D red, B blue, C white, F purple, G pink), G tufts
+  nord: { T: ['KF_Tree_5_B', 'KF_Tree_5_C', 'N_Conifer_Tree_2_DH', 'KF_Tree_4_B', 'KF_Tree_2_B'], B: ['KF_Bush_3_A', 'KF_Bush_1_C', 'KF_Bush_1_B'], R: ['N_Rock_10_1_A', 'BE_Rock_1_1_A', 'N_Rock_12_2_A'], S: ['KF_Rock_3_C', 'KF_Rock_1_C', 'KF_Rock_3_A'], F: ['Flowers_4_C', 'Flowers_4_F', 'Flowers_4_B', 'Flowers_3_G'], G: ['KF_Grass_2_B', 'KF_Grass_1_B', 'KF_Grass_2_C'] },
+  plaine: { T: ['KF_Tree_1_B', 'BE_Palm_4_AA', 'KF_Tree_2_B', 'KF_Tree_7_B', 'BE_Palm_1_AA', 'KF_Tree_6_B', 'KF_Tree_2_C'], B: ['KF_Bush_1_C', 'KF_Bush_3_A', 'KF_Bush_1_B', 'KF_Bush_3_B'], R: ['N_Rock_10_1_A', 'N_Rock_12_2_A'], S: ['KF_Rock_3_C', 'KF_Rock_1_C'], F: ['Flowers_3_A', 'Flowers_4_C', 'Flowers_3_G', 'Flowers_4_F'], G: ['KF_Grass_2_B', 'KF_Grass_1_B', 'KF_Grass_2_C'] },
+  tropique: { T: ['BE_Palm_1_AA', 'BE_Palm_4_AA', 'BE_Palm_10_CB', 'BE_Palm_2_AA', 'BE_Palm_3_AA', 'BE_Palm_8_CB'], B: ['KF_Bush_1_C', 'KF_Bush_3_A', 'KF_Bush_3_B'], R: ['BE_Rock_1_1_A', 'N_Rock_10_1_A'], S: ['KF_Rock_3_C', 'KF_Rock_1_C'], F: ['Flowers_4_G', 'Flowers_4_C', 'Flowers_3_A', 'Flowers_4_F'], G: ['KF_Grass_2_B', 'KF_Grass_1_B', 'KF_Grass_2_C'] },
+  desert: { T: ['BE_Palm_1_AA', 'D_Cactus_2A', 'BE_Palm_10_CB', 'D_Cactus_1A', 'BE_Palm_4_AA'], B: ['D_Cactus_5A', 'D_Cactus_4A', 'D_Cactus_5B'], R: ['D_Rock_5', 'D_Rock_2', 'D_Rock_6'], S: ['D_Rock_9', 'D_Rock_10', 'D_Rock_9'], F: ['Flowers_3_A', 'Flowers_3_G', 'Flowers_4_C'], G: ['KF_Grass_2_B', 'KF_Grass_2_C'] } };
+const DSC = (n) => /^BE_Palm_Tree/.test(n) ? 1.7 : /^BE_Palm/.test(n) ? 2.2 : /^KF_Tree/.test(n) ? 1.75 : /^N_Conifer/.test(n) ? 1.9 : /^D_Cactus_[12]/.test(n) ? 2.1 : /^D_Cactus/.test(n) ? 2.2 : /^KF_Bush/.test(n) ? 1.7 : /^(N_Rock|BE_Rock)/.test(n) ? 0.6 : /^KF_Rock/.test(n) ? 1.5 : /^D_Rock/.test(n) ? 1 : /^Flowers/.test(n) ? 2.4 : /^Reed/.test(n) ? 1.25 : 1.7;
+function buildScenery() {
+  if (!TERRAIN.ready) return; const W = WORLD; let R0 = srand(keyHash('bords de route 24 12 2026')); const R = () => R0(), RR = (a, b) => a + (b - a) * R(), iso = (k, f) => { const o = R0; R0 = srand(keyHash('bord ' + k)); for (let i = 0; i < 6; i++) R0(); f(); R0 = o; }, /* iso: each scene draws from its own sequence, so an object more or less somewhere on the map does not move the scenery elsewhere: same landscape at every start, for every player */ t0 = performance.now(), LOW = QUAL === 'bas' ? 0.55 : 1; // low quality: same scenery, some of it left out
+  // ---- what already stands on the ground: a 2 m grid of the whole map (every object, yard, car park, building, zone, town)
+  const O = -W.play - 20, G = 2, NG = Math.ceil((2 * W.play + 40) / G), OCC = new Uint8Array(NG * NG), gi = (v) => Math.floor((v - O) / G);
+  const mark = (x0, z0, x1, z1) => { const a = Math.max(0, gi(x0)), b = Math.min(NG - 1, gi(x1)), c = Math.max(0, gi(z0)), d = Math.min(NG - 1, gi(z1)); for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) OCC[j * NG + i] = 1; }, dot = (x, z, r) => mark(x - r, z - r, x + r, z + r);
+  mark(-HALF - 10, -HALF - 10, HALF + 10, HALF + 10); for (const T of TOWNS) mark(T.x - T.h - 8, T.z - T.h - 8, T.x + T.h + 8, T.z + T.h + 8);
+  const EXO = [...W.villages.map(v => v.road[0]), W.farm.road[0]]; const AIR = W.aires || []; for (const r of NOGREEN) if (!AIR.some(A => r[0] === A.x - 80 && r[1] === A.z - 80) && !EXO.some(e => Math.abs(r[0] - e[0] + 200) < 1 && Math.abs(r[1] - e[1] + 200) < 1 && Math.abs(r[2] - e[0] - 200) < 1)) mark(r[0] - 1, r[1] - 1, r[2] + 1, r[3] + 1); // (the 400 m squares of the former interchanges are open ground since the roads are flat)
+  for (const q of [...(W.forests || []), ...(W.quarries || []), W.farm]) mark(q.rect[0] - 3, q.rect[1] - 3, q.rect[2] + 3, q.rect[3] + 3); for (const A of W.airports) for (const r of [apRect(A, -300, -46, 300, 100), apRect(A, -116, 96, 116, 180)]) mark(...r);
+  const BX = new Map(), box = (n) => { let b = BX.get(n); if (b === undefined) { const P = proto[n]; BX.set(n, b = P && P.bb ? [P.bb.min.x, P.bb.min.z, P.bb.max.x, P.bb.max.z] : null); } return b; };
+  for (const q of PUTLOG) { if (Math.abs(q[1]) < HALF && Math.abs(q[3]) < HALF) continue; const b = box(q[0]); if (!b || q[1] > 5000) continue; const s = q[5] || 1, c = Math.cos(q[4] || 0) * s, n = Math.sin(q[4] || 0) * s; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const x of [b[0], b[2]]) for (const z of [b[1], b[3]]) { const X = x * c + z * n, Z = -x * n + z * c; x0 = Math.min(x0, X); x1 = Math.max(x1, X); z0 = Math.min(z0, Z); z1 = Math.max(z1, Z); } mark(q[1] + x0 - 0.4, q[3] + z0 - 0.4, q[1] + x1 + 0.4, q[3] + z1 + 0.4); }
+  for (const m of SURF.flats) { const p = m.geometry.parameters || {}, h = Math.hypot(p.width || 0, p.height || 0) / 2, ax = Math.abs(Math.sin(2 * m.rotation.y)) < 0.01, sw = Math.abs(Math.sin(m.rotation.y)) > 0.5, hw = ax ? (sw ? p.height : p.width) / 2 : h, hd = ax ? (sw ? p.width : p.height) / 2 : h; mark(m.position.x - hw, m.position.z - hd, m.position.x + hw, m.position.z + hd); }
+  for (const q of KIT_AVOID) mark(Math.min(...q.map(e => e[0])) - 1, Math.min(...q.map(e => e[1])) - 1, Math.max(...q.map(e => e[0])) + 1, Math.max(...q.map(e => e[1])) + 1);
+  for (const p of placed) mark(p.x0 - 2, p.z0 - 2, p.x1 + 2, p.z1 + 2); for (const p of propCols) if (p) mark(p[0] - 0.5, p[1] - 0.5, p[2] + 0.5, p[3] + 0.5); for (const p of extraCols) mark(p[0] - 1, p[1] - 1, p[2] + 1, p[3] + 1);
+  for (const d of doors) dot(d.x, d.z, 7); for (const j of jobSpots) dot(j.pos.x, j.pos.z, 7); for (const p of parkedSpots) dot(p.x, p.z, 4); for (const s of SIGNLOG) dot(s.x, s.z, 3); for (const t of TOLL_AT) dot(t[0], t[1], 16);
+  for (const A of AIR) dot(A.x, A.z, 14); // service areas: planted between their roads and car parks (their pieces are already marked)
+  const VB = []; // motorway billboards (addAdSites puts them later, every 650 m): their place, and a clear view of them
+  for (const r of WORLD_ROADS) if (r.hw) { let acc = 300; for (let i = 1; i < r.pts.length; i++) { const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L; for (let t = acc; t < L - 200; t += 650) for (const sd of [1, -1]) { const x = ax + ux * t - uz * 14 * sd, z = az + uz * t + ux * 14 * sd; VB.push([x, z]); dot(x, z, 6); } acc = 0; } }
+  const JC = []; // junctions and level crossings: nothing tall there (the driver must see)
+  for (const r of WORLD_ROADS) { const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; if (r.rail) { for (let i = 0; i + 1 < P2.length; i++) { const [ax, az] = P2[i], [bx, bz] = P2[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 2); for (let k = 0; k <= n; k++) dot(ax + (bx - ax) * k / n, az + (bz - az) * k / n, 5); } continue; }
+    if (!r.closed) for (const e of [r.pts[0], r.pts[r.pts.length - 1]]) { const j = roadJoined(e, r); if (j) JC.push(j); } }
+  for (const q of LXC.list) JC.push([q.x, q.z]);
+  for (const p of (W.villages || []).flatMap(v => v.fields || [])) mark(...p);
+  const lakeK = (x, z) => { let b = 9; for (const [, lx, lz, r] of W.lakes) b = Math.min(b, Math.hypot(x - lx, (z - lz) / 0.75) / r); return b; }, RP = W.river, rD = (x, z) => { let b = 1e9; for (let i = 0; i + 1 < RP.length; i++) { const [ax, az] = RP[i], [bx, bz] = RP[i + 1]; if (Math.min(ax, bx) - 30 > x || Math.max(ax, bx) + 30 < x || Math.min(az, bz) - 30 > z || Math.max(az, bz) + 30 < z) continue; b = Math.min(b, distSeg(x, z, RP[i].concat(RP[i + 1]))); } return b; };
+  const roadD = (x, z) => { embD(x, z); const l = EMB.g && EMB.g.get(Math.floor(x / 64) * 100003 + Math.floor(z / 64)); let d = 99; if (l) for (const s of l) d = Math.min(d, distSeg(x, z, s) - s[4]); return d; }; // to the edge of the nearest carriageway
+  const ok = (x, z, r, gap, tall, wet) => { if (tall && AIR.some(A => Math.abs(x - A.x) < 90 && Math.abs(z - A.z) < 90)) r += 3.2; /* canopies stay off the service roads */ if (tall && VB.some(q => Math.hypot(x - q[0], z - q[1]) < 30)) return false; if (Math.abs(x) > W.play - 30 || z < -W.play + 30 || z > W.beachZ - 18 || mountainH(x, z) > 0) return false; const i0 = gi(x - r), i1 = gi(x + r), j0 = gi(z - r), j1 = gi(z + r); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (OCC[j * NG + i]) return false;
+    if (roadD(x, z) < gap) return false; if (tall && JC.some(q => Math.hypot(x - q[0], z - q[1]) < 17)) return false; if (!wet && (rD(x, z) < 8.6 + r || lakeK(x, z) < 1.02 + r / 100)) return false; return true; };
+  // ---- landscape and palette of a 160 m cell
+  const PC = new Map(), pal = (x, z, force) => { const i = Math.floor(x / 160), j = Math.floor(z / 160), k = i + ',' + j + (force || ''); let p = PC.get(k); if (p) return p; const cx = i * 160 + 80, cz = j * 160 + 80, B = biomeW(cx, cz), r = srand(keyHash('pal' + k)); for (let q = 0; q < 5; q++) r();
+    const nm = force || (B.d > 0.5 ? 'desert' : cz > 240 || B.c > 0.35 ? 'tropique' : cz < -480 ? 'nord' : 'plaine'), D = DPAL[nm]; p = { nm }; for (const f of 'TBRSFG') { const L = D[f].filter(n => proto[n]), a = Math.floor(r() * L.length); p[f] = L.length ? [L[a], L[(a + 1 + Math.floor(r() * (L.length - 1))) % L.length]] : []; } PC.set(k, p); return p; };
+  const set = (n, x, z, s, dy = 0, y) => { if (!n || !proto[n]) return; const Y = y ?? meshH(x, z) + dy; put._inst = 1; put._raw = 1; put._force = 1; put(n, x, Y || -0.001, z, RR(0, 6.283), s); put._force = 0; put._raw = 0; put._inst = 0; SCNY.n++; const f = n.replace(/_.*$/, ''); SCNY.by[f] = (SCNY.by[f] || 0) + 1; };
+  const one = (L) => L[R() < 0.62 ? 0 : 1] || L[0];
+  const tree = (x, z, p, gap = 6, n) => { n = n || one(p.T); if (!n || !ok(x, z, 2.2, gap, 1)) return false; set(n, x, z, DSC(n) * RR(0.88, 1.2), -0.05); treeCol(x, z, 0.45); dot(x, z, 1.8); return true; };
+  const rock = (x, z, p, big, gap, wet) => { const n = big ? p.R[R() < 0.6 ? 0 : 1] : one(p.S); if (!n) return false; const s = DSC(n) * RR(0.75, 1.25), b = proto[n].bb, r = Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z) * s; if (!ok(x, z, r, gap ?? (big ? 4.5 + r * 0.5 : 2 + r * 0.5), big, wet)) return false; set(n, x, z, s, -0.08 - b.min.y * s * 0.5); if (r > 0.9) { treeCol(x, z, r * 0.7); dot(x, z, r); } return true; };
+  const bush = (x, z, p, gap = 2.6) => { const n = one(p.B); if (!n || !ok(x, z, 0.9, gap, 1)) return; set(n, x, z, DSC(n) * RR(0.8, 1.35), -0.06); dot(x, z, 0.5); };
+  const tuft = (x, z, p, gap = 1.1) => { const n = one(p.G); if (!n || !ok(x, z, 0.3, gap)) return; set(n, x, z, DSC(n) * RR(0.7, 1.2), -0.03); };
+  const flowers = (x, z, p, n, r) => { const a = R() < 0.6 ? 0 : 1; for (let k = 0; k < n; k++) { const t = RR(0, 6.283), d = Math.sqrt(R()) * r, X = x + Math.cos(t) * d, Z = z + Math.sin(t) * d, f = p.F[R() < 0.8 ? a : 1 - a]; if (f && ok(X, Z, 0.3, 1.5)) set(f, X, Z, DSC(f) * RR(0.85, 1.35), -0.04); } };
+  SCNY.i0 = PUTLOG.length;
+  // ---- along the roads: a scene every 26 to 40 m on each side, never the same twice in a row, with open stretches between them; a light verge of grass tufts everywhere
+  const SC = {
+    allee: (P, p, L) => { const n = one(p.T); for (let t = 5; t < L - 3; t += 11.5) { const [x, z] = P(t, 7.2); if (tree(x, z, p, 5.5, n)) flowers(...P(t + 2, 6), p, 3, 1.1); } },
+    bosquet: (P, p, L) => { const m = 2 + Math.floor(R() * 2.3); for (let k = 0; k < m; k++) tree(...P(L * 0.5 + RR(-9, 9), RR(8, 17)), p); for (let k = 0; k < 3; k++) bush(...P(L * 0.5 + RR(-9, 9), RR(5, 11)), p); rock(...P(L * 0.5 + RR(-8, 8), RR(4.5, 9)), p); flowers(...P(L * 0.5 + RR(-6, 6), RR(4, 7)), p, 8, 1.8); for (let k = 0; k < 5; k++) tuft(...P(L * 0.5 + RR(-9, 9), RR(3, 12)), p); },
+    rocaille: (P, p, L) => { const c = L * RR(0.4, 0.6), w = RR(8.5, 11); rock(...P(c, w), p, true); for (let k = 0; k < 4; k++) rock(...P(c + RR(-5, 5), w + RR(-4.5, 1)), p); flowers(...P(c + 3.5, w - 4), p, 9, 1.8); flowers(...P(c - 3.5, w - 3.5), p, 8, 1.7); for (let k = 0; k < 4; k++) tuft(...P(c + RR(-6, 6), w + RR(-6, 2)), p); if (R() < 0.6) tree(...P(c + RR(4, 7), w + RR(1, 5)), p); },
+    fleuri: (P, p, L) => { for (let t = 3; t < L - 2; t += 2.6) flowers(...P(t, 3 + Math.sin(t * 0.35) * 0.9), p, 3, 1.1); for (let t = 6; t < L - 4; t += 9) bush(...P(t, 6 + RR(-0.6, 0.6)), p); if (R() < 0.8) tree(...P(L * RR(0.3, 0.7), RR(9, 12)), p); }, // a long flower bed that waves along the road
+    massif: (P, p, L) => { for (const t of [0.28, 0.72]) { const c = L * t; flowers(...P(c, 4.4), p, 13, 2.3); bush(...P(c - 2.4, 6.4), p); bush(...P(c + 1.2, 7), p); } if (R() < 0.7) tree(...P(L * 0.5, RR(9, 13)), p); },
+    clairiere: (P, p, L) => { for (let k = 0; k < 4; k++) tuft(...P(RR(0, L), RR(2, 10)), p); flowers(...P(RR(6, L - 6), RR(4, 8)), p, 7, 1.6); } };
+  const pickSc = (last, p) => { const w = p.nm === 'desert' ? { allee: 1, bosquet: 1.8, rocaille: 3, massif: 0.8, clairiere: 1.4, fleuri: 0.5 } : { allee: 2.2, bosquet: 2.6, rocaille: 1.5, massif: 1.8, clairiere: 0.7, fleuri: 1.9 }; let T = 0; for (const k in w) if (k !== last) T += w[k]; let r = R() * T; for (const k in w) if (k !== last && (r -= w[k]) <= 0) return k; return 'bosquet'; };
+  for (const r of WORLD_ROADS) { if (r.rail) continue; const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts, hw = r.hw ? 1.4 : 0; // motorways: behind the guard rail
+    for (let i = 0; i + 1 < P2.length; i++) { const [ax, az] = P2[i], [bx, bz] = P2[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 14) continue; const ux = (bx - ax) / L, uz = (bz - az) / L;
+      for (const sd of [-1, 1]) { const at = (t, w) => [ax + ux * t + uz * sd * (4 + hw + w), az + uz * t - ux * sd * (4 + hw + w)]; let last = ''; // w: metres from the edge of the road
+        for (let t = RR(2, 12); t < L - 8;) { const len = Math.min(RR(26, 40), L - t), p = pal(...at(t + len / 2, 6)); const sc = pickSc(last, p); last = sc; iso([ax, az, sd, Math.round(t)].join(), () => { if (R() <= Math.min(1, LOW + 0.15)) SC[sc]((a, w) => at(t + a, w), p, len); }); t += len + RR(0, 5); }
+        for (let t = RR(4, 16); t < L; t += RR(15, 27)) iso([ax, az, sd, 'f', Math.round(t)].join(), () => { if (R() > LOW) return; const [x, z] = at(t, RR(17, 38)), p = pal(x, z); if (p.nm !== 'desert' || R() < 0.45) { if (tree(x, z, p) && R() < 0.5) bush(x + RR(-3, 3), z + RR(-3, 3), p); else if (R() < 0.25) rock(x, z, p, true); } }); // second row: depth behind the scenes
+        for (let t = RR(0, 5); t < L; t += RR(4, 9)) iso([ax, az, sd, 'g', Math.round(t)].join(), () => { if (R() > LOW) return; const [x, z] = at(t, RR(1.3, 3.6)), p = pal(x, z); if (R() < 0.86) tuft(x, z, p); else flowers(x, z, p, 2, 0.6); }); } } }
+  const nRoad = SCNY.n;
+  // ---- banks of the river and of the lakes: reeds and stones in the shallows, bushes, flowers and trees behind the sand
+  const reeds = (x, z, n, out) => { if (!proto.Reed_1) return; for (let k = 0; k < n; k++) { const X = x + RR(-1.5, 1.5), Z = z + RR(-1.5, 1.5); if (ok(X, Z, 0.4, 3, 0, 1)) set('Reed_1', X, Z, DSC('Reed_1') * RR(0.8, 1.25), 0, Math.max(meshH(X, Z), -0.02)); } };
+  const bank = (at, p, S) => { if (R() > LOW) return; const q = R(); // at(offset from the water's edge, shift along the bank)
+    if (q < 0.3) reeds(...at(-0.8, 0), 3 + Math.floor(R() * 3)); else if (q < 0.62) { for (let k = 0; k < 3; k++) rock(...at(RR(-2.2, 1.6), RR(-2.5, 2.5)), p, false, 3, 1); if (R() < 0.3) rock(...at(RR(3.5, 5), RR(-2, 2)), p, true, 4, 1); }
+    if (R() < 0.5) { bush(...at(RR(4.5, 7), RR(-3, 3)), p); flowers(...at(RR(4, 6), RR(-4, 4)), p, 5, 1.4); } if (R() < 0.42 * S) { const n = one(p.T); tree(...at(RR(5, 8), RR(-4, 4)), p, 5, n); if (R() < 0.5) tree(...at(RR(8, 13), RR(-6, 6)), p, 5, n); } for (let k = 0; k < 2; k++) tuft(...at(RR(3.5, 9), RR(-5, 5)), p); };
+  { let run = 0, nx = 20; for (let i = 0; i + 1 < RP.length; i++) { const [ax, az] = RP[i], [bx, bz] = RP[i + 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L; for (; nx < run + L; nx += RR(12, 19)) { const t = nx - run; for (const sd of [-1, 1]) iso(['r', i, sd, Math.round(nx)].join(), () => bank((o, a) => [ax + ux * (t + a) + uz * sd * (8 + o), az + uz * (t + a) - ux * sd * (8 + o)], pal(ax + ux * t, az + uz * t, az + uz * t > 200 ? 'tropique' : ''), 1)); } run += L; } }
+  for (const [nm, lx, lz, r] of W.lakes) { const f = nm === 'Lac Nord' ? 'nord' : 'tropique', per = Math.PI * 2 * r * 0.88; for (let k = 0, n = Math.round(per / 13); k < n; k++) { const a0 = (k + RR(-0.3, 0.3)) / n * 6.2832; iso([nm, k].join(), () => bank((o, s) => { const a = a0 + s / r, q = lakeR(nm, r, a) + o; return [lx + Math.cos(a) * q, lz + Math.sin(a) * q * 0.75]; }, pal(lx + Math.cos(a0) * r, lz + Math.sin(a0) * r, f), 1.7)); }
+    for (let k = 0; k < 7; k++) { const a = RR(0, 6.283), q = lakeR(nm, r, a) - RR(3, 9); if (proto.Duck_1) set(k % 2 && proto.Duck_2 ? 'Duck_2' : 'Duck_1', lx + Math.cos(a) * q, lz + Math.sin(a) * q * 0.75, RR(0.8, 1.05), 0, LAKE_Y - 0.12); } // ducks near the shore
+    const PAR = Object.keys(proto).filter(n => /^Parasol_1_[A-F]$/.test(n)), a1 = RR(0, 6.283); if (PAR.length) for (let k = 0; k < 6; k++) { const a = a1 + k * 0.055, q = lakeR(nm, r, a) + 3.4; const x = lx + Math.cos(a) * q, z = lz + Math.sin(a) * q * 0.75; if (ok(x, z, 1.4, 3, 0, 1)) { set(PAR[k % PAR.length], x, z, 1, 0.03); dot(x, z, 1.5); } } }
+  SCNY.i1 = PUTLOG.length; console.log('DECO ' + SCNY.n + ' (routes ' + nRoad + ') en ' + Math.round(performance.now() - t0) + ' ms ' + JSON.stringify(SCNY.by));
+}
+// ---- the water itself. A lake is no longer a perfect ellipse: its shore goes in and out (always inside the former outline, so nothing around it is flooded)
+const LAKE_Y = 0.06, lakeR = (nm, r, a) => { const p = nm.length * 1.7; return r * (0.945 + 0.028 * Math.sin(a * 3 + p) + 0.017 * Math.sin(a * 5 - p * 2) + 0.01 * Math.sin(a * 9 + p)); };
+// strip that lies on the ground really drawn: the river, its banks and the ballast pass over the banks of the roads instead of vanishing under them ten metres before a bridge or a level crossing
+function drapeStrip(pts, closed, cols, y, step = 14) { const P0 = closed ? pts.concat([pts[0]]) : pts, n0 = P0.length, D = P0.map((p, i) => { const a = P0[i ? i - 1 : closed ? n0 - 2 : 0], b = P0[i < n0 - 1 ? i + 1 : closed ? 1 : n0 - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; });
+  const S = []; let run = 0; for (let i = 0; i + 1 < n0; i++) { const [ax, az] = P0[i], [bx, bz] = P0[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 3)); for (let k = 0; k < n; k++) { const t = k / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t; let dx = D[i][0] + (D[i + 1][0] - D[i][0]) * t, dz = D[i][1] + (D[i + 1][1] - D[i][1]) * t; const l = Math.hypot(dx, dz) || 1; const s = run + L * t; if (k && embD(x, z) > 30 && s - S[S.length - 1][4] < step) continue; S.push([x, z, dx / l, dz / l, s]); } run += L; } S.push([...P0[n0 - 1], ...D[n0 - 1], run]);
+  const pos = [], aw = [], idx = []; let m = 0; S.forEach(([x, z, dx, dz, s], i) => { const C = cols(s, x, z); m = C.length; for (const w of C) { const X = x - dz * w, Z = z + dx * w; pos.push(X, y(X, Z, w), Z); aw.push(w / 16 + 0.5, s); } if (i) for (let k = 0; k + 1 < m; k++) { const a = (i - 1) * m + k, b = i * m + k; idx.push(a, b, a + 1, b, b + 1, a + 1); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aw', new THREE.Float32BufferAttribute(aw, 2)); g.setIndex(idx); g.computeVertexNormals(); if (g.attributes.normal.getY(0) < 0) { for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; g.setIndex(idx); g.computeVertexNormals(); } return g; }
+function buildWater() { const W = WORLD, H = (x, z, o = 1.5) => Math.max(meshH(x, z), meshH(x + o, z), meshH(x - o, z), meshH(x, z + o), meshH(x, z - o));
+  for (const b of W.ballast || []) if (b.me.parent) { b.me.geometry.dispose(); b.me.geometry = drapeStrip(b.pts, b.closed, () => [-3.5, 0, 3.5], (x, z) => Math.max(0.04, H(x, z) + 0.04)); b.me.geometry.deleteAttribute('aw'); }
+  if (W.riverMesh) { W.riverMesh.geometry.dispose(); W.riverMesh.geometry = drapeStrip(W.river, false, () => [-8, -6.4, 0, 6.4, 8], (x, z, w) => { let k = 9; for (const [nm, lx, lz, r] of W.lakes) k = Math.min(k, Math.hypot(x - lx, (z - lz) / 0.75) / lakeR(nm, r, Math.atan2((z - lz) / 0.75, x - lx))); return k < 0.9 ? -0.5 : k < 1.03 ? LAKE_Y + 0.03 : Math.max(Math.abs(w) > 7 ? -0.02 : 0.05, H(x, z) + 0.055); }, 5);
+    { const g = W.riverMesh.geometry, p = g.attributes.position, a = g.attributes.aw; for (let i = 0; i < p.count; i++) { let k = 9; for (const [, lx, lz, r] of W.lakes) k = Math.min(k, Math.hypot(p.getX(i) - lx, (p.getZ(i) - lz) / 0.75) / r); const t = Math.max(0, Math.min(1, (1.24 - k) / 0.26)); if (t > 0) a.setX(i, a.getX(i) + (0.056 - a.getX(i)) * t); } } } // at the mouth the river takes the colour of the lake's shallows // in a lake: above its foam at the mouth, then under its surface
+  const tx = W.sandTx; if (!tx) return; const rx = 6 * tx.repeat.x, rz = 6 * tx.repeat.y, mat = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), sand = (g) => { const p = g.attributes.position, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / rx; uv[i * 2 + 1] = -p.getZ(i) / rz; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); if (g.attributes.aw) g.deleteAttribute('aw'); const me = new THREE.Mesh(g, mat); me.receiveShadow = true; me.userData.dyn = 1; scene.add(me); };
+  const RV = W.river.filter(p => p[1] < W.beachZ - 8), ed = (s, k) => 10.2 + 1.5 * Math.sin(s / 17 + k) + 0.9 * Math.sin(s / 6.3 + k * 2.1), near = (x, z) => embD(x, z) < 9;
+  sand(drapeStrip(RV, false, (s, x, z) => [-(near(x, z) ? 8.7 : ed(s, 1)), -7.5, -5.6], (x, z, w) => H(x, z, 1) + (Math.abs(w) < 6 ? -0.02 : 0.04), 3)); sand(drapeStrip(RV, false, (s, x, z) => [5.6, 7.5, near(x, z) ? 8.7 : ed(s, 4)], (x, z, w) => H(x, z, 1) + (Math.abs(w) < 6 ? -0.02 : 0.04), 3));
+  for (const l of W.lakeM || []) { const [nm, lx, lz, r] = l.def, N1 = 160, mk = (rings, y) => { const pos = [], aw = [], idx = [], m = rings.length; for (let i = 0; i <= N1; i++) { const a = i / N1 * Math.PI * 2, q = lakeR(nm, r, a); for (let k = 0; k < m; k++) { const f = rings[k](q, a), x = lx + Math.cos(a) * f, z = lz + Math.sin(a) * f * 0.75; pos.push(x, y(x, z, k), z); aw.push(0.5 + Math.cos(a) * f / q / 2, 0.5 + Math.sin(a) * f / q / 2); } if (i) for (let k = 0; k + 1 < m; k++) { const b = (i - 1) * m + k, c = i * m + k; idx.push(b, b + 1, c, c, b + 1, c + 1); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aw', new THREE.Float32BufferAttribute(aw, 2)); g.setIndex(idx); g.computeVertexNormals(); if (g.attributes.normal.getY(m) < 0) { for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; g.setIndex(idx); g.computeVertexNormals(); } return g; };
+    l.me.geometry.dispose(); l.me.geometry = mk([() => 0.01, (q) => q * 0.6, (q) => q - 2.5, (q) => q], (x, z, k) => k === 3 ? H(x, z) + 0.055 : Math.max(LAKE_Y, H(x, z) + 0.055)); l.me.position.set(0, 0, 0); l.me.rotation.set(0, 0, 0); l.me.scale.set(1, 1, 1); l.me.updateMatrix(); l.me.updateMatrixWorld(true);
+    sand(mk([(q) => q - 3, (q) => q - 0.6, (q, a) => q + 4.6 + 1.6 * Math.sin(a * 13 + 1) + 1.1 * Math.sin(a * 29)], (x, z, k) => H(x, z, 1) + (k ? 0.04 : -0.02))); }
+}
+// sailing boats of the pack: a few on each lake, some off the beach; they sail slowly and rock a little (only those near the camera are drawn)
+function buildBoats() { libEnsureAll(['I_Boat']).then(() => { if (!proto.I_Boat) return; const R = srand(keyHash('voiliers')), RR = (a, b) => a + (b - a) * R(), add = (b) => { const o = makeObject('I_Boat'); o.scale.setScalar(b.s); o.visible = false; scene.add(o); SCNY.boats.push(Object.assign(b, { o, p: RR(0, 6.28) })); };
+    for (const [, x, z, r] of WORLD.lakes) for (let k = 0; k < 3; k++) add({ x, z, r: r * (0.34 + k * 0.17), a: RR(0, 6.28), v: (k % 2 ? -1 : 1) * RR(0.9, 1.4), s: RR(42, 54) });
+    for (let k = 0; k < 9; k++) add({ sea: 1, x: -900 + k * 230 + RR(-70, 70), z: WORLD.seaZ + RR(34, 120), v: (k % 2 ? -1 : 1) * RR(1, 1.8), s: RR(58, 76) }); }).catch(() => {}); }
+function updateBoats(dt) { if (!SCNY.bst) { const c = camera.position; if (c.x < 5000 && (c.z > WORLD.seaZ - 700 || WORLD.lakes.some(([, x, z]) => Math.hypot(x - c.x, z - c.z) < 700))) { SCNY.bst = 1; buildBoats(); } return; } // the model is downloaded when the first water comes near
+  if (!SCNY.boats.length) return; const T = WATER_U.t.value; for (const b of SCNY.boats) { let x, z, h; if (b.sea) { b.x += b.v * dt; if (Math.abs(b.x) > 1700) b.v = -Math.sign(b.x) * Math.abs(b.v); x = b.x; z = b.z; h = b.v > 0 ? Math.PI / 2 : -Math.PI / 2; } else { b.a += b.v / b.r * dt; x = b.x + Math.cos(b.a) * b.r; z = b.z + Math.sin(b.a) * b.r * 0.75; h = Math.atan2(-Math.sin(b.a) * b.v, Math.cos(b.a) * 0.75 * b.v); }
+    const on = !inside && (x - camera.position.x) ** 2 + (z - camera.position.z) ** 2 < 490000; b.o.visible = on; if (!on) continue; b.o.position.set(x, -0.1 + Math.sin(T * 1.1 + b.p) * 0.06, z); b.o.rotation.set(Math.sin(T * 0.9 + b.p) * 0.03, h, Math.sin(T * 0.7 + b.p * 2) * 0.05); } }
 const GROUND_TILE = /^(PT_)?(StreetTile_|GrassTile_|ParkRoad_|ParkingRoad_|GrassBed_|Road_A_)|^GS_Apron_|^GS_Store24_Floor|^RW_(platform|rails)|^Base_Basket|^Basketball_Court_/;
 function buildSurf() { const inGrid = (x, z) => (Math.abs(x) < HALF + 4 && Math.abs(z) < HALF + 4) || TOWNS.some(T => Math.abs(x - T.x) < T.h + 4 && Math.abs(z - T.z) < T.h + 4);
-  for (const a of LOTDEF) lotDraw(...a); LOTDEF.length = 0; const ramps = new Map();
+  const ramps = new Map();
   for (const m of SURF.flats) { if (!m.parent || (m.material && m.material.transparent)) continue; const p = m.geometry.parameters || {}, q = m.position, w = p.width || 0, d = p.height || 0; if (inGrid(q.x, q.z)) { if (q.y < SW + 0.03) continue; } surfAdd(q.x, q.z, w, d, q.y, m.rotation.y);
     // the bank of the access road comes up through the first metres of a yard: this part of the yard follows it (a ramp in the yard's own surface instead of a grass bump)
     if (!(w > 6 && d > 6) || q.y > 0.3 || q.y < -0.05 || Math.abs(q.x) > 2990 || Math.abs(q.z) > 2990) continue; const c = Math.cos(m.rotation.y), sn = Math.sin(m.rotation.y), nu = Math.ceil(w / 2), nv = Math.ceil(d / 2), H = new Map(), at = (i, j) => { const u = w * (i / nu - 0.5), v = d * (j / nv - 0.5); return [q.x + u * c + v * sn, q.z - u * sn + v * c]; }, hy = (i, j) => { const k = i * 4096 + j; let h = H.get(k); if (h === undefined) { const [x, z] = at(i, j); H.set(k, h = Math.max(meshH(x, z), meshH(x - 0.8, z - 0.8), meshH(x + 0.8, z - 0.8), meshH(x - 0.8, z + 0.8), meshH(x + 0.8, z + 0.8)) + 0.025 + Math.max(0, q.y - 0.05) * 5); } return h; };
     let P = null; for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const h = [hy(i, j), hy(i, j + 1), hy(i + 1, j + 1), hy(i + 1, j)]; if (Math.max(...h) <= q.y + 0.004) continue; if (!P) { P = ramps.get(m.material); if (!P) ramps.set(m.material, P = []); } const V = [at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)].map((e, k) => [e[0], Math.max(h[k], q.y + 0.004), e[1]]); for (const t of [[0, 1, 2], [0, 2, 3]]) { surfTri(V[t[0]], V[t[1]], V[t[2]]); for (const k of t) P.push(...V[k]); } } } SURF.flats.length = 0;
   for (const [mat, P] of ramps) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); const me = new THREE.Mesh(g, mat); me.receiveShadow = true; scene.add(me); }
+  for (const a of LOTDEF) lotDraw(...a); LOTDEF.length = 0; // car parks after the yards: they lie on the yard's ramp (24 Dec 2026: the ramp of Valley Farm hid half of its car park)
   for (const r of WORLD_ROADS) if (r.rail) { const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let i = 0; i + 1 < P2.length; i++) { const [ax, az] = P2[i], [bx, bz] = P2[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 60), rot = Math.atan2(bx - ax, bz - az); for (let k = 0; k < n; k++) surfAdd(ax + (bx - ax) * (k + 0.5) / n, az + (bz - az) * (k + 0.5) / n, 7, L / n + 0.1, 0.04, rot); } } // railway bed
   const OK = new Map(), M = new THREE.Matrix4(); for (let k = 0; k < PUTLOG.length; k++) { const q = PUTLOG[k], P = proto[q[0]]; if (!P || !P.bb) continue; let ok = OK.get(q[0]); if (ok === undefined) OK.set(q[0], ok = GROUND_TILE.test(q[0])); if (!ok || q[2] > 0.9) continue; if (q[2] + P.bb.max.y * (q[5] || 1) < SW + 0.03 && inGrid(q[1], q[3])) continue; // town streets and pavements: already known by the grid
     const r = PUTREC[k], b = r && r.key && buckets.get(r.key); if (!b || bmZero3(b, r.idx) || !bmGet(b, r.idx, M)) continue; surfPiece(q[0], M); }
+  try { buildWater(); } catch (e) { console.log('WATER err ' + e.stack); }
   SURF.ready = true; console.log('SURF ' + SURF.n + ' cells ' + SURF.g.size); try { settle(inGrid, M); } catch (e) { console.log('SETTLE err ' + e.message); } }
 // objects placed at a fixed height outside the town grids (or on their outer edge) stand on the ground that is really there: cars of the airport car parks 55 cm in the air, traffic lights of the edge streets 40 cm above the grass, booths, lamps and benches sunk in the paving
 const SETTLE = /^(Lights_1_A|StreetLamp|Bench_|Kiosk_|RoadBarier_2_A_1$|IceTruck_|Suitcase_|K_Fuel_A_Barrels)/, SETTLE_GREEN = /^(Tree_[A-F]|Bush_|KF_Tree)/;
@@ -3911,7 +4144,7 @@ const _ct = new THREE.Vector3();
 function updateGameCamera(dt) {
   if ((L.placing || L.deco) && inside) { decoCamera(dt); return; }
   const t = player.pos;
-  const dist = player.onBus ? Math.max(cam.dist, 13) : player.inCar ? Math.max(cam.dist, 10) : cam.dist;
+  const dist = player.onBus ? Math.max(cam.dist, TRIP ? 20 : 13) : player.inCar ? Math.max(cam.dist, 10) : cam.dist;
   _ct.set(t.x, t.y + (player.inCar || player.onBus ? 1.8 : 1.5), t.z);
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const dx = Math.sin(cam.yaw) * cp, dy = sp, dz = Math.cos(cam.yaw) * cp;
@@ -4012,7 +4245,7 @@ function updateGame(dt) {
   obstacles.length = 0;
   if (!game.on) return;
   try { // one failing part no longer stops the HUD, the camera, the clock and the economy
-  updateTaxi(dt); updateFlight(dt); updateTrain(dt); updateWorldEvents(); updateWeather(dt);
+  updateTaxi(dt); updateFlight(dt); updateTrain(dt); updateBoats(dt); updateTrip(dt); updateWorldEvents(); updateWeather(dt);
   if (player.onBus) player.pos.copy(player.onBus.obj.position);
   else if (player.inCar) updatePlayerCar(dt); else updatePlayerFoot(dt);
   updateMissions(dt);
@@ -4408,7 +4641,7 @@ function fillKeys() {
 function goFull() { if (!MOBILE) return; const el = document.documentElement; try { const p = (el.requestFullscreen || el.webkitRequestFullscreen || (() => null)).call(el); const lock = () => { try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }; if (p && p.then) p.then(lock).catch(lock); else lock(); } catch (e) {} }
 let PLAY_FREE;
 function playFlow(free) { goFull(); if (!CHAR && !free) { PLAY_FREE = free; DRAFT = DRAFT || { sex: 'h', colors: {} }; showScr('scrSex'); return; } goLoad(free); }
-const TIPS = ['Astuce : le téléphone (bouton jaune) contient la carte, le GPS et le taxi', 'Astuce : gare-toi dans une place ou un parking, sinon c’est la fourrière', 'Astuce : E pour entrer dans les bâtiments et parler aux guichets', 'Astuce : mange, bois et dors pour garder ta santé'];
+const TIPS = ['Astuce : la gare de chaque ville mène aux quatre autres pour 25 $', 'Astuce : le téléphone (bouton jaune) contient la carte, le GPS et le taxi', 'Astuce : gare-toi dans une place ou un parking, sinon c’est la fourrière', 'Astuce : E pour entrer dans les bâtiments et parler aux guichets', 'Astuce : mange, bois et dors pour garder ta santé'];
 function tipHTML(t) { const m = /^Astuce\s*:\s*/.exec(t); const tx = m ? t.slice(m[0].length) : t; return '<em>Astuce</em><span>' + tx.charAt(0).toUpperCase() + tx.slice(1) + '</span>'; }
 function goLoad(free) { showScr('scrLoad'); document.body.classList.add('loading'); const lt = document.getElementById('loadTip'); let ti = Math.floor(Math.random() * TIPS.length); lt.innerHTML = tipHTML(TIPS[ti]); clearInterval(goLoad.iv); goLoad.iv = setInterval(() => { if (!document.body.classList.contains('loading')) return clearInterval(goLoad.iv); lt.classList.add('fade'); setTimeout(() => { ti = (ti + 1) % TIPS.length; lt.innerHTML = tipHTML(TIPS[ti]); lt.classList.remove('fade'); }, 400); }, 6000); /* a new tip every 6 s while the town loads */ setTimeout(() => launch(free), WORLD_READY ? 900 : 0); }
 function launch(free) {
@@ -4857,6 +5090,7 @@ function jobAction() {
     if (s.kind === 'farmhouse') { if (car) return false; farmHouseMenu(); return true; }
     if (s.kind === 'depot') { depotMenu(s.dep); return true; }
     if (s.kind === 'air') { if (!car) flightMenu(s.air); return !car; }
+    if (s.kind === 'train') { if (!car) trainMenu(s.st); return !car; }
     if (s.kind === 'aircargo') { menu(() => airCargoMenu(s.ac)); return true; }
     if (s.def.garage) { if (car) { car.speed = 0; garageMenu(car); } else if ((L.owned || []).length) garageMenu(null); else buyCar(s); return true; }
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') {
@@ -5018,6 +5252,7 @@ function jobPrompt() {
     if (s.kind === 'farmhouse') return player.inCar ? 'Maison de la ferme : descends du véhicule' : 'E : maison de la ferme';
     if (s.kind === 'aircargo') return s.ac.net === 'rail' ? 'E : gare de marchandises (charger / décharger)' : 'E : dépôt fret aérien (charger / décharger)';
     if (s.kind === 'air') return player.inCar ? 'Aérodrome : descends du véhicule' : 'E : prendre un vol';
+    if (s.kind === 'train') return player.inCar ? 'Gare : descends du véhicule' : 'E : prendre le train';
     if (s.kind === 'depot') return player.inCar ? 'E : dépôt (' + s.dep.name + ') · charger le véhicule' : 'E : dépôt (' + s.dep.name + ')';
     const jb = s.def.job; if (jb && !player.inCar) return J.job === jb ? 'E : quitter le métier ' + JOBS[jb].label : 'E : devenir ' + JOBS[jb].label;
   }
@@ -6755,7 +6990,8 @@ function spawnBuses() {
       // the bus body takes its line's colour (windows, wheels and lights keep theirs)
       obj.traverse(o => { if (!o.isMesh) return; const mm = o.material; if (/glass|window|wheel|tire|tyre|light|lamp/i.test(mm.name || '')) return; const c = mm.clone(); c.color = new THREE.Color(L.color).lerp(new THREE.Color(0xffffff), 0.25); o.material = c; });
       const a = L.nodes[ri], b = L.nodes[(ri + 1) % len];
-      const bus = { obj, a, b, seg: laneEnds(a, b), t: 0.05, mode: 'lane', speed: 8, v: 0, curve: null, blk: null, pblk: null, _ib: null, _inter: null, uid: 0, _wt: 0, free: 0, pull: 0, pullW: 0, _a: 0, _i: 0, nx: null, waitLock: false, lockKey: null, ct: 0, route: L.nodes, ri, line: li, served: false, dwell: 0, atStop: null };
+const bus = vehicle(obj, 'c', 8, { route: L.nodes, ri, line: li, served: false, dwell: 0, atStop: null }), BL = NETW.city.get(lnKey(a, b)); // on its lane, 2 m after the junction; the cars around it are moved on by freeSlot
+      bus.s = 0.05 * BL.len; for (let q = 0; q < 8 && BL.list.some(o => bus.s - bus.r - 2 < o.s + o.f && bus.s + bus.f + 2 > o.s - o.r); q++) { const o = BL.list.find(o => bus.s - bus.r - 2 < o.s + o.f && bus.s + bus.f + 2 > o.s - o.r); BL.list.splice(BL.list.indexOf(o), 1); if (!spawnOn(o, NETW.lanes.filter(l => l.kind === 'city' && l !== BL))) break; } laneList(BL, bus); putOnLane(bus, BL, bus.s);
       cars.push(bus); buses.push(bus);
     }
   });
@@ -6805,7 +7041,7 @@ function busAction() { // E key while on foot near a stop, or on a bus
   return true;
 }
 function busPrompt() {
-  if (player.onBus && player.onBus.taxi) return FL ? '✈️ Vol vers ' + FL.to.c : (TX && TX.vip ? '🎩 Chauffeur VIP → ' : '🚕 Course vers ') + (TX && TX.dest ? TX.dest.n : '…');
+  if (player.onBus && player.onBus.taxi) return FL ? '✈️ Vol vers ' + FL.to.c : TRIP ? '🚆 Train vers ' + TRIP.to.c : (TX && TX.vip ? '🎩 Chauffeur VIP → ' : '🚕 Course vers ') + (TX && TX.dest ? TX.dest.n : '…');
   if (player.onBus) {
     const b = player.onBus, nx = nextStopOf(b);
     return BUS_LINES[b.line].name + (b.atStop ? ' · Arrêt ' + b.atStop.name + ' · E : descendre' : ' · Prochain arrêt : ' + (nx ? nx.name : '…'));
@@ -8689,7 +8925,7 @@ const TERR = { y: 0.0 };
 function spinWheels(obj, v, dt) { const w = obj && obj.userData.wheels; if (!w || obj.userData.farOn) return; for (const x of w) x.pv.rotation.x -= v * dt / x.r; }
 function updateWheels(dt) {
   for (const c of cars) spinWheels(c.obj, c.v || 0, dt);
-  if (typeof buses !== 'undefined') for (const b of buses) spinWheels(b.obj, b.v || b.speed || 0, dt);
+  for (const v of RVEH) if (v.obj.visible) spinWheels(v.obj, v.v || 0, dt); // vehicles of the towns and roads too (the buses are in cars: counted twice, their wheels turned while they were stopped)
   if (player.inCar) spinWheels(player.inCar.obj, player.inCar.speed || 0, dt);
   if (typeof stationVisitors !== 'undefined') for (const s of stationVisitors) if (s.obj) spinWheels(s.obj, s.v || 0, dt);
 }
@@ -10259,7 +10495,7 @@ function taxiBoard() { // in the taxi: choose one of the fixed destinations
 function updateTaxi(dt) {
   if (!TX) return; const o = TX.obj;
   if (TX.stage === 'come' || TX.stage === 'ride' || TX.stage === 'leave') {
-    let step = TX_SPEED * dt;
+    let step = carefulSpeed(o, TX, TX_SPEED, dt) * dt; // brakes behind the traffic instead of driving through it
     while (step > 0 && TX.i < TX.path.length) { const tg = TX.path[TX.i], d = o.position.distanceTo(tg); if (d <= step) { o.position.copy(tg); step -= d; TX.i++; } else { const v = tg.clone().sub(o.position).normalize(); o.position.addScaledVector(v, step); o.rotation.y = Math.atan2(v.x, v.z) + Math.PI; step = 0; } } // vehicle models face −Z, like the traffic
     if (TX.i >= TX.path.length) {
       if (TX.stage === 'leave') { scene.remove(o); TX = null; return; }
@@ -10622,7 +10858,7 @@ function worldMapCanvas() {
   const LB = WMAP.labels = [['Ville Principale', 0, 30, 0], ...TOWNS.map(T => [T.name, T.x, T.z + 8, 0])];
   for (const f of WORLD.forests) LB.push(['🌲 ' + f.n, (f.rect[0] + f.rect[2]) / 2, f.rect[1] - 14, 1]); for (const q of WORLD.quarries) LB.push(['⛏️ ' + q.n, (q.rect[0] + q.rect[2]) / 2, q.rect[1] - 14, 1]);
   for (const v of WORLD.villages) { const e = v.road[v.road.length - 1]; LB.push(['🏘️ ' + v.n, e[0], e[1], 1]); }
-  for (const A of WORLD.airports) LB.push(['✈️', A.rx, A.rz, 2]); for (const A of WORLD.aires || []) LB.push(['⛽', A.x, A.z, 2]);
+  for (const A of WORLD.airports) LB.push(['✈️', A.rx, A.rz, 2]); for (const S of RAILST) LB.push(['🚆', S.front[0], S.front[1], 2]); for (const A of WORLD.aires || []) LB.push(['⛽', A.x, A.z, 2]);
   return WMAP.c = c;
 }
 function drawWorldOn(cv, cx, cz, span, dpr) { // world map centred on (cx, cz), span metres wide, player arrow + GPS; dpr = canvas pixels per screen pixel (measured if not given)
@@ -11472,13 +11708,13 @@ function start() {
           const vs = [VCAT.find(v => v.cat === 'car' && !v.hide && !v.business && v.price > 20000), VCAT.find(v => covOk(v) && v.type === 'semi'), VCAT.find(v => covOk(v) && v.type === 'fourg')].filter(Boolean);
           for (const [i, v] of vs.entries()) { await loadVeh(v.n); const o = makeObject('V_' + v.n), p = w.park[i] || w.park[0]; o.position.set(p.x, SW + 0.24, p.z); scene.add(o); const c = { obj: o, speed: 0, owned: true, fuel: [64, 38, 81][i], hp: [82, 47, 96][i], tire: [58, 71, 22][i], km: [128.4, 940.2, 31][i], name: v.n.replace(/_/g, ' '), vmp: v.n, cons: v.cons, tank: v.tank, power: v.power, electric: v.electric, trunk: i ? {} : { eau: 2, pain: 1 } }; if (i) c.co = { mode: i === 1 ? 'rent' : 'buy', day: GT.day, rent: covRent(v.price) }; parkedPlayerCars.push(c); L.owned.push(c); }
           Object.assign(L.inv, { eau: 2, pain: 1, medicament: 1, cafe: 1 }); ipackDone = true; try { await loadInteriorPack(); } catch (e) {}
-          const UB = { L, M, J, GT, ECO, WH, FAC, PH, UI, VCAT, THREE, depots, doors, player, proto, menu, closeMenu, openMenu, warehouseMenu, vehiclePanel, garageMenu, openFactory, closeFactory, facRender, depotMenu, depotStore, airCargoMenu, airDepots, railDepots, comptoirRows, comptoirMenu, serviceMenu, dealerUI2, togglePhone, phoneGo, phoneHome, phoneNotify, wevStart, wevState, wxState, finInit, finEvent, myWh, myCompany, usineDeskMenu, facSpots, cargoOf, step, serviceMenu, gymMenu, tableUI, restoCounterMenu, counterMenu, hotelMenu, hospitalMenu, financeMenu, GAR, farmOfficeMenu, farmSeedMenu, recruitMenu, lobbyUnitsMenu, stageTick, STG, PX, JR, jrState, jrAdd, journalBig, dealerView, bankPanel, finSession, marketTick, updateWeather, resOffers, saveGame, loadGame, loadVeh, updateWorldEvents, wevEnd, usineIdx, tableUI2: 0, openPossessions, openInventory, closeInv, flightMenu, airfields, enterDoor, openLoans, ecoState, dlvEcoTick, useItem };
+          const UB = { L, M, J, GT, ECO, WH, FAC, PH, UI, VCAT, THREE, depots, doors, player, proto, menu, closeMenu, openMenu, warehouseMenu, vehiclePanel, garageMenu, openFactory, closeFactory, facRender, depotMenu, depotStore, airCargoMenu, airDepots, railDepots, trainMenu, RAILST, comptoirRows, comptoirMenu, serviceMenu, dealerUI2, togglePhone, phoneGo, phoneHome, phoneNotify, wevStart, wevState, wxState, finInit, finEvent, myWh, myCompany, usineDeskMenu, facSpots, cargoOf, step, serviceMenu, gymMenu, tableUI, restoCounterMenu, counterMenu, hotelMenu, hospitalMenu, financeMenu, GAR, farmOfficeMenu, farmSeedMenu, recruitMenu, lobbyUnitsMenu, stageTick, STG, PX, JR, jrState, jrAdd, journalBig, dealerView, bankPanel, finSession, marketTick, updateWeather, resOffers, saveGame, loadGame, loadVeh, updateWorldEvents, wevEnd, usineIdx, tableUI2: 0, openPossessions, openInventory, closeInv, flightMenu, airfields, enterDoor, openLoans, ecoState, dlvEcoTick, useItem };
           window.__ui = (code) => new Function(...Object.keys(UB), 'return (' + code + ')')(...Object.values(UB)); window.__UB = UB; window.LOOKREADY = 1; })();
       } else if (auto === 'wbench') { /* world bench: the town as it is built, read and photographed from outside with window.__ui(code) */
         game.on = true; window.PENDING = (async () => {
           for (const e of document.body.children) if (e !== renderer.domElement && e.tagName !== 'SCRIPT') e.style.visibility = 'hidden'; setFreeCam(true);
           const T = { say: 0 }; const shot = async (px, py, pz, tx, ty, tz) => { camera.position.set(px, py, pz); controls.target.set(tx, ty, tz); controls.update(); camera.updateMatrixWorld(); await new Promise(r => setTimeout(r, 50)); };
-          const UB = { THREE, scene, camera, controls, renderer, proto, buckets, PUTLOG, PUTREC, doors, peds, actors, sitters, benches, TOWNS, HALF, SW, WORLD, GT, player, makeObject, textPlaque, cityGrids, cityAt, updatePedLife, updateActors, CHUNKS, INSTC, L, shot, skinned, makeChar, propCols, lots, T, LAZY, lazyMesh, mergeSlab, cullCity, ADS, WALL_ADS, addAdSites, placeAdBoards, placeWallAds, enterDoor, exitInterior, step, setFreeCam, footprint, ROOM: () => ({ inside, curRoom }), SIGNLOG, SERVICES, BOARD_FACE, propCollider, PROP_COL, adsList, adPoster, adsRefresh, adTex, cgrid, TREECOL, EVB, parkedSpots, WORLD_ROADS, cars, collide, groundY, worldH, embD, RT, P, lineX, gateBlock, wevStart, wevEnd, wevState, wevBox, extraCols, TERRAIN, cliffBlock, SURF, surfAt, meshH, collideTrees, CG, SCELLS, updatePlayerCar, updatePlayerFoot, wevProps, keys, parkedPlayerCars, toggleCar, cam, game, embH, roadAt, EVPS: () => EVP };
+          const UB = { THREE, scene, camera, controls, renderer, proto, buckets, PUTLOG, PUTREC, doors, peds, updateCars, updateRouteTraffic, updateSignals, updateGates, updateTaxi, loadVeh, RVEH, RROUTES, FREEN, NETW, TRS, OBS, roomIn, sideFree, rearGap, wayGap, parkedPlayerCars, intersections, lightState, buses, EVB, gates, callouts, LXC, SCNY, buildBoats, updateBoats, WATER_U, meshH, actors, sitters, benches, TOWNS, HALF, SW, WORLD, GT, player, makeObject, textPlaque, cityGrids, cityAt, updatePedLife, updateActors, CHUNKS, INSTC, L, shot, skinned, makeChar, propCols, lots, T, LAZY, lazyMesh, mergeSlab, cullCity, ADS, WALL_ADS, addAdSites, placeAdBoards, placeWallAds, enterDoor, exitInterior, step, setFreeCam, footprint, ROOM: () => ({ inside, curRoom }), SIGNLOG, SERVICES, BOARD_FACE, propCollider, PROP_COL, adsList, adPoster, adsRefresh, adTex, cgrid, TREECOL, EVB, parkedSpots, WORLD_ROADS, cars, collide, groundY, worldH, embD, RT, P, lineX, gateBlock, wevStart, wevEnd, wevState, wevBox, extraCols, TERRAIN, cliffBlock, SURF, surfAt, meshH, collideTrees, CG, SCELLS, updatePlayerCar, updatePlayerFoot, wevProps, keys, parkedPlayerCars, toggleCar, cam, game, embH, roadAt, RAIL, railAt, RAILST, TRK, LXC, lxWait, trainMenu, trainGo, updateTrip, updateTrain, getTRIP: () => TRIP, libEnsureAll, GRASS, updateGrass, WORLD, M, L, GT, jobPrompt, jobAction, closeMenu, LAWNS, nearRiver, mountainH, placed, lots, BUILD, EVPS: () => EVP };
           window.__ui = (code) => new Function(...Object.keys(UB), 'return (' + code + ')')(...Object.values(UB)); window.LOOKREADY = 1; })();
       } else if (auto === 'multilook') { game.on = true; window.PENDING = (async () => { const sleep = (ms) => new Promise(r => setTimeout(r, ms));
           try { addAdSites(); placeAdBoards(); } catch (e) { console.log('ads err ' + e.message); }
