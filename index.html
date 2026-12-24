@@ -294,7 +294,7 @@
   #menu .dcar{border:0;box-shadow:0 2px 10px rgba(29,39,64,.14);display:flex;flex-direction:column;gap:5px;padding:9px}
   .dtop{display:flex;justify-content:space-between;align-items:center;gap:6px}.dtop b{font-size:13px}.dtype{background:#eef3fb;border-radius:10px;padding:2px 8px;font-size:10.5px;font-weight:800;white-space:nowrap}
   .dprice{font-size:18px;font-weight:900;color:#1d2740}
-  .vspecs{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .vspecs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px}#menu.wide .dgrid.sell{align-content:start}
   .vs{background:#f5f8fe;border-radius:10px;padding:5px 7px;display:grid;grid-template-columns:auto 1fr;column-gap:5px;align-items:center;border:1px solid transparent}
   .vs i{font-style:normal;grid-row:span 2;font-size:16px}.vs b{font-size:12.5px;line-height:1.1}.vs small{font-size:10px;color:#5b6b8c;line-height:1.15}
   .vs.hl{background:#fff6d6;border-color:#f2c94c}
@@ -308,7 +308,7 @@
   .vmcargo,.vmnote{margin:2px 0 6px;font-size:12px;color:#5b6b8c}
   .vmact{display:flex;flex-wrap:wrap;gap:0}.vmact .mc{flex:1 1 180px}.vmact .mc.pri{background:#ffd54f!important;color:#1d2740!important}
   #menu .dchips button{min-height:0}
-  @media(max-height:560px){#menu.wide .dbar{gap:3px;padding:4px 10px 0}#menu .dchips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#menu .dchips>span{display:none}#menu .dchips button,#menu.wide .dtabs button{padding:2px 9px!important;font-size:11px!important;min-height:0!important;white-space:nowrap;flex:0 0 auto}#menu.wide .dgrid{padding:4px 10px}#menu.wide .dnav{margin:2px 0}#menu.wide .mc{min-height:0;padding:6px!important}#menu.wide .dgrid .vth{height:72px!important}}
+  @media(max-height:560px){.vs{padding:4px 5px;column-gap:4px}.vs i{font-size:13px}.vs b{font-size:11px;letter-spacing:-.02em}#menu.wide .dbar{gap:3px;padding:4px 10px 0}#menu .dchips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#menu .dchips>span{display:none}#menu .dchips button,#menu.wide .dtabs button{padding:2px 9px!important;font-size:11px!important;min-height:0!important;white-space:nowrap;flex:0 0 auto}#menu.wide .dgrid{padding:4px 10px}#menu.wide .dnav{margin:2px 0}#menu.wide .mc{min-height:0;padding:6px!important}#menu.wide .dgrid .vth{height:72px!important}}
   @media(max-width:700px){.vmid{grid-template-columns:1fr}#menu.wide .dgrid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}
 
   /* ---- menus v2: icon header, wallet chips, sections, rows with title / detail / price pill, click feedback */
@@ -317,7 +317,7 @@
   #menu .mh .mhi{width:44px;height:44px;object-fit:contain;filter:drop-shadow(0 2px 0 rgba(0,0,0,.25))}
   #menu .mht{flex:1;min-width:0;display:flex;flex-direction:column}#menu .mht b{font-size:20px!important;line-height:1.1;color:#fff}#menu .mht small{font-size:12px;color:#dbe6ff;line-height:1.25;margin-top:2px}#menu .mht small:empty{display:none}
   #menu .wal{display:flex;flex-direction:column;gap:3px;align-items:flex-end}#menu .wal span{display:flex;align-items:center;gap:4px;background:rgba(0,0,0,.22);border-radius:20px;padding:2px 9px 2px 3px;font-weight:800;font-size:13px;color:#fff!important}#menu .wal img{width:20px;height:20px;object-fit:contain}
-  #menu>p{display:none}
+  #menu>p:not(.dwarn){display:none}
   #menu .ml{padding:10px 12px!important;gap:7px!important;background:#f3f6fb}
   #menu .msec{display:flex;align-items:center;gap:7px;margin:8px 0 2px;padding-bottom:4px;border-bottom:2px solid #d5ddeb;font-weight:800;color:#2b3756;font-size:14px;text-transform:none}#menu .msec:first-child{margin-top:0}#menu .msec img{width:22px;height:22px;object-fit:contain}
   #menu button.mrow{display:grid!important;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:10px;background:#fff;border:2px solid #dfe5f0;border-radius:14px;padding:7px 10px 7px 7px!important;box-shadow:0 3px 0 #dfe5f0;transition:transform .08s,background .2s,border-color .2s;min-height:54px}
@@ -934,6 +934,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261224d" defer></script>
+<script src="city.js?v=20261224e" defer></script>
 </body>
 </html>

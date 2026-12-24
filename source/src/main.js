@@ -2036,7 +2036,8 @@ function editIntApply(r, T) { if (r.w != null && T.w != null && (Math.abs(T.w - 
   if (r.spots) for (const k of Object.keys(r.spots)) if (r.spots[k] && r.spots[k].isVector3) mv(r.spots[k]); if (r.counter) mv(r.counter); for (const ch of r.npcs || []) mv(ch.o.position);
   const gone = new Set(gen.map(q => q.o)), goneCols = new Set(gen.map(q => q.o.userData.col).filter(Boolean)); for (const q of gen) r.group.remove(q.o);
   r.cols = r.cols.filter(c => !goneCols.has(c)); if (r.surf) r.surf = r.surf.filter(sf => !gone.has(sf.o));
-  for (const t of T.items) { if (!proto[t[0]]) continue; const o = iput(t[0], t[1], t[3], t[4], t[2], !!t[6], /^K_/.test(t[0]) ? t[5] / 0.45 : t[5]); if (o) { o.userData.iput.gx = t[7] ?? null; o.userData.iput.gz = t[8] ?? null; } } }
+  for (const t of T.items) { if (!proto[t[0]]) continue; const o = iput(t[0], t[1], t[3], t[4], t[2], !!t[6], /^K_/.test(t[0]) ? t[5] / 0.45 : t[5]); if (o) { o.userData.iput.gx = t[7] ?? null; o.userData.iput.gz = t[8] ?? null;
+    if (BOARDS[t[0]]) { const same = gen.filter(q => q.o.userData.iput.n === t[0] && q.o.children.some(c => c.userData.goods)), src = same.find(q => t[7] != null && Math.abs(q.x - t[7]) < 0.06 && Math.abs(q.z - t[8]) < 0.06) || same[0]; if (src) stow(o, ...src.o.children.find(c => c.userData.goods).userData.goods); } /* a shelf keeps what is stored on it */ } } }
 function editCtxItem(name, st, sc, o, col) { const C = EDIT.ctx, key = 'c:' + (++C.n); if (!o) { o = makeObject(name); C.parent.add(o); }
   const it = { key, name, sc: sc || 1, o, st: st.slice(0, 4), del: false, orig: null, col: col == null ? st[1] - (C.y0 || 0) < 0.3 : col }; C.items.set(key, it); editCtxApply(it); return it; }
 function editIntOpen() { const room = inside.room, door = inside.door; if (door.type === 'appart') { banner('🛋️ Ton appartement se décore avec le mode déco (Placer chez moi)', 2600); return false; }
@@ -2788,24 +2789,27 @@ function waterMat(kind) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }); m.name = 'water_' + kind;
   const LITE = MOBILE ? 1 : 0; m.customProgramCacheKey = () => 'water_' + kind + LITE; // one program per kind (the shared onBeforeCompile text would otherwise reuse the first)
   m.onBeforeCompile = (sh) => { sh.uniforms.uT = WATER_U.t; sh.uniforms.uSea = { value: WORLD.seaZ };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aw; varying vec3 vWP; varying vec2 vAw;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aw; varying vec3 vWP; varying vec3 vAw;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vAw = aw;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-uniform float uT; uniform float uSea; varying vec3 vWP; varying vec2 vAw;
+uniform float uT; uniform float uSea; varying vec3 vWP; varying vec3 vAw; // vAw.z (river): 1 where it runs into a lake or the sea, more inside the lake
 float wh21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh21(i), wh21(i + vec2(1.0, 0.0)), f.x), mix(wh21(i + vec2(0.0, 1.0)), wh21(i + vec2(1.0, 1.0)), f.x), f.y); }
-float wH(vec2 p) { float h = wvn(p * 0.16 + uT * vec2(0.09, 0.05)); ${LITE ? '' : 'h += 0.55 * wvn(p * 0.43 - uT * vec2(0.06, 0.11));'} return h; }`)
+float wH(vec2 p) { float h = wvn(p * 0.16 + uT * vec2(0.09, 0.05)); ${LITE ? '' : 'h += 0.55 * wvn(p * 0.43 - uT * vec2(0.06, 0.11)) + 0.12 * wvn(p * 1.3 + uT * vec2(0.21, -0.17));'} return h; }
+float web(vec2 p) { return 1.0 - smoothstep(0.0, 0.11, abs(wvn(p + uT * vec2(0.13, 0.08)) - wvn(p * 1.21 + 9.0 - uT * vec2(0.07, 0.15)))); } // thin bright lines closing into cells: the light on the bottom, sharp near the camera`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ vec2 P = ${kind === 'river' ? 'vec2(vAw.x * 9.0, vAw.y - uT * 2.2)' : 'vWP.xz'}; float e = 0.5, h0 = wH(P); vec3 nW = normalize(vec3(-(wH(P + vec2(e, 0.0)) - h0) / e * ${kind === 'sea' ? '0.55' : '0.35'}, 1.0, -(wH(P + vec2(0.0, e)) - h0) / e * ${kind === 'sea' ? '0.55' : '0.35'})); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz); float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.34, 0.58), 0.55 * fr); }`).replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor *= ${kind === 'sea' ? '0.22' : '0.09'}; material.specularF90 = ${kind === 'sea' ? '0.35' : kind === 'lake' ? '0.22' : '0.07'};`) // seen at a low angle the water takes the colour of the sky (it went almost white)
+{ vec2 P = ${kind === 'river' ? 'vec2(vAw.x * 9.0, vAw.y - uT * 2.2)' : 'vWP.xz'}; float e = 0.5, h0 = wH(P); vec3 nW = normalize(vec3(-(wH(P + vec2(e, 0.0)) - h0) / e * ${kind === 'sea' ? '0.55' : '0.35'}, 1.0, -(wH(P + vec2(0.0, e)) - h0) / e * ${kind === 'sea' ? '0.55' : '0.35'})); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz); float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.34, 0.58), 0.55 * fr); }`).replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor *= 0.0; material.specularF90 = 0.0; /* no mirror image of the lights: it made a blurred white disc */`) // seen at a low angle the water takes the colour of the sky (it went almost white)
       .replace('#include <color_fragment>', `#include <color_fragment>
 { vec3 col; float foam = 0.0; vec2 P = vWP.xz; float dap = wvn(P * 0.11 + uT * 0.04) * 0.5 + wvn(P * 0.31 - uT * vec2(0.07, 0.03)) * 0.5; // light playing on the bottom
-${kind === 'sea' ? `float d = max(0.0, vWP.z - uSea); col = mix(vec3(0.10, 0.60, 0.56), vec3(0.010, 0.33, 0.47), smoothstep(1.0, 34.0, d)); col = mix(col, vec3(0.004, 0.115, 0.32), smoothstep(30.0, 150.0, d)); col *= 0.84 + 0.34 * dap;
-  float edge = d + 0.9 * sin(vWP.x * 0.11 + uT * 1.1) + 1.2 * wvn(vec2(vWP.x * 0.07, uT * 0.35));
-  foam = smoothstep(3.2, 0.4, edge) * (0.65 + 0.35 * wvn(P * 0.9 + uT));
-  float ph = fract(d * 0.075 + uT * 0.16 + 0.35 * wvn(vec2(vWP.x * 0.015, 3.0))); foam = max(foam, smoothstep(0.93, 0.995, ph) * smoothstep(42.0, 5.0, d) * smoothstep(0.35, 0.6, wvn(vec2(vWP.x * 0.045 - uT * 0.12, d * 0.05))));` : kind === 'lake' ? `float r = length(vAw - 0.5) * 2.0, a = atan(vAw.y - 0.5, vAw.x - 0.5); col = mix(vec3(0.004, 0.135, 0.33), vec3(0.012, 0.37, 0.47), smoothstep(0.35, 0.86, r)); col = mix(col, vec3(0.16, 0.62, 0.52), smoothstep(0.86, 0.99, r)); col *= 0.84 + 0.34 * dap;
-  foam = smoothstep(0.978, 0.996, r + 0.006 * sin(a * 11.0 + uT * 1.4) + 0.005 * sin(a * 23.0 - uT * 2.1)) * 0.75;` : `float u = clamp(vAw.x, 0.0, 1.0), m = 1.0 - abs(u - 0.5) * 2.0; col = mix(vec3(0.12, 0.56, 0.50), vec3(0.010, 0.33, 0.45), smoothstep(0.03, 0.34, m)); col = mix(col, vec3(0.005, 0.18, 0.36), smoothstep(0.40, 0.95, m)); col *= 0.84 + 0.34 * dap;
-  float s = wvn(vec2(u * 13.0, vAw.y * 0.16 - uT * 0.9)) * wvn(vec2(u * 5.0 + 7.0, vAw.y * 0.07 - uT * 0.55)) * 1.25; foam = smoothstep(0.50, 0.85, s) * 0.16 * smoothstep(0.28, 0.5, m) + smoothstep(0.075, 0.02, m + 0.03 * sin(vAw.y * 0.7 - uT * 1.6)) * 0.55;`}
-  col *= 0.8; col += step(0.992, wvn(P * 1.7 + uT * vec2(0.6, -0.4))) * 0.35; diffuseColor.rgb = mix(col, vec3(0.97, 0.99, 1.0), clamp(foam, 0.0, 1.0)); }`)
+float px = length(fwidth(P)), w = max(0.16, px), n = wvn(P * 1.25 + uT * vec2(0.5, 0.35)), n2 = ${LITE ? 'n' : 'wvn(P * 3.1 - uT * vec2(0.4, 0.3))'}, e = 99.0, sh = 0.0; // px: size of a pixel on the water (fine detail fades before it flickers); e: metres from the shore; sh: 1 in the shallows
+${kind === 'sea' ? `float d = max(0.0, vWP.z - uSea); col = mix(vec3(0.10, 0.60, 0.56), vec3(0.010, 0.33, 0.47), smoothstep(1.0, 34.0, d)); col = mix(col, vec3(0.004, 0.115, 0.32), smoothstep(30.0, 150.0, d)); sh = smoothstep(40.0, 2.0, d);
+  e = (d - 0.9 - 0.9 * sin(vWP.x * 0.06 + uT * 0.7) - 1.6 * wvn(vec2(vWP.x * 0.09, uT * 0.25))) * 0.6;
+  float q = d * 0.058 + uT * 0.12 + 0.62 * wvn(vec2(vWP.x * 0.020, uT * 0.04)) ${LITE ? '' : '+ 0.16 * wvn(vec2(vWP.x * 0.13, d * 0.1))'}, id = floor(q), ph = q - id; // rollers: each one bends, comes in pieces and breaks near the beach
+  foam = smoothstep(0.88, 0.975, ph) * (1.0 - smoothstep(0.975, 1.0, ph)) * smoothstep(0.42, 0.60, wvn(vec2(vWP.x * 0.034 + id * 7.3, id * 3.1))) * smoothstep(50.0, 14.0, d) * smoothstep(3.0, 8.0, d) * smoothstep(1.6, 0.4, px) * (0.55 + 0.45 * smoothstep(0.3, 0.5, n2)); foam = max(foam, smoothstep(w, -w, d - 0.25 - 0.75 * n) * 0.8);` : kind === 'lake' ? `float r = length(vAw.xy - 0.5) * 2.0; col = mix(vec3(0.004, 0.135, 0.33), vec3(0.012, 0.37, 0.47), smoothstep(0.35, 0.86, r)); col = mix(col, vec3(0.13, 0.60, 0.52), smoothstep(0.86, 0.99, r)); sh = smoothstep(0.55, 0.95, r); e = (1.0 - r) * 85.0;` : `float u = clamp(vAw.x, 0.0, 1.0), m = 1.0 - abs(u - 0.5) * 2.0; col = mix(vec3(0.12, 0.56, 0.50), vec3(0.010, 0.33, 0.45), smoothstep(0.03, 0.34, m)); col = mix(col, vec3(0.005, 0.18, 0.36), smoothstep(0.40, 0.95, m)); sh = 1.0 - 0.6 * m; e = m * 8.0; float mo = min(vAw.z, 1.0); col = mix(col, mix(vec3(0.012, 0.37, 0.47), vec3(0.13, 0.60, 0.52), smoothstep(0.86, 0.99, 0.98 - 0.12 * max(0.0, vAw.z - 1.0))), mo); sh = mix(sh, 1.0, mo); e += 40.0 * smoothstep(0.84, 0.95, mo); /* no bank any more once in the lake, and the lake's own colour */
+  float s = wvn(vec2(u * 15.0, vAw.y * 0.22 - uT * 0.9)) * wvn(vec2(u * 6.0 + 7.0, vAw.y * 0.09 - uT * 0.55)); foam = smoothstep(0.42, 0.50, s) * 0.30 * smoothstep(0.28, 0.5, m) * smoothstep(0.7, 0.2, px) * max(0.0, 1.0 - vAw.z);`}
+  col *= 0.84 + 0.34 * dap; ${LITE ? '' : 'col += (web(P * 0.85) * smoothstep(0.42, 0.05, px) + 0.7 * web(P * 0.30 + 3.0) * smoothstep(1.3, 0.2, px)) * mix(vec3(0.006, 0.036, 0.046), vec3(0.09, 0.18, 0.155), sh);'}
+  float fa = smoothstep(-w, w, 0.35 + 0.65 * n - e) * (0.70 + 0.30 * smoothstep(0.30, 0.45, n2)), fb = smoothstep(0.16 + w, 0.05, abs(e - 1.7 - 0.8 * sin(uT * 0.7 + n * 2.5) - 0.9 * n)) * smoothstep(0.40, 0.58, ${LITE ? 'dap' : 'wvn(P * 0.8 - uT * 0.15)'}) * 0.55; foam = max(foam, max(fa * 0.9, fb) * smoothstep(-0.2, 0.1, e + 0.2)); // foam along the shore: a lacy edge and a broken line that comes and goes
+  col *= 0.8; ${LITE ? '' : 'col += smoothstep(0.987, 0.997, wvn(P * 1.7 + uT * vec2(0.6, -0.4))) * 0.30 * smoothstep(0.8, 0.1, px);'} diffuseColor.rgb = mix(col, vec3(0.93, 0.97, 0.98), clamp(foam, 0.0, 1.0)); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, clamp(diffuseColor.r * 1.2 - 0.55, 0.0, 1.0)); /* foam is matt */'); };
   return m; }
 // ---- Ville Portuaire by the sea (Dec 2026 « une vraie ville bord de mer, plage, sable fin, cocotiers et palmiers ») : the seafront road leaves the town's two south corners,
@@ -3877,14 +3881,16 @@ function drapeStrip(pts, closed, cols, y, step = 14) { const P0 = closed ? pts.c
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aw', new THREE.Float32BufferAttribute(aw, 2)); g.setIndex(idx); g.computeVertexNormals(); if (g.attributes.normal.getY(0) < 0) { for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; g.setIndex(idx); g.computeVertexNormals(); } return g; }
 function buildWater() { const W = WORLD, H = (x, z, o = 1.5) => Math.max(meshH(x, z), meshH(x + o, z), meshH(x - o, z), meshH(x, z + o), meshH(x, z - o));
   for (const b of W.ballast || []) if (b.me.parent) { b.me.geometry.dispose(); b.me.geometry = drapeStrip(b.pts, b.closed, () => [-3.5, 0, 3.5], (x, z) => Math.max(0.04, H(x, z) + 0.04)); b.me.geometry.deleteAttribute('aw'); }
-  if (W.riverMesh) { W.riverMesh.geometry.dispose(); W.riverMesh.geometry = drapeStrip(W.river, false, () => [-8, -6.4, 0, 6.4, 8], (x, z, w) => { let k = 9; for (const [nm, lx, lz, r] of W.lakes) k = Math.min(k, Math.hypot(x - lx, (z - lz) / 0.75) / lakeR(nm, r, Math.atan2((z - lz) / 0.75, x - lx))); return k < 0.9 ? -0.5 : k < 1.03 ? LAKE_Y + 0.03 : Math.max(Math.abs(w) > 7 ? -0.02 : 0.05, H(x, z) + 0.055); }, 5);
-    { const g = W.riverMesh.geometry, p = g.attributes.position, a = g.attributes.aw; for (let i = 0; i < p.count; i++) { let k = 9; for (const [, lx, lz, r] of W.lakes) k = Math.min(k, Math.hypot(p.getX(i) - lx, (p.getZ(i) - lz) / 0.75) / r); const t = Math.max(0, Math.min(1, (1.24 - k) / 0.26)); if (t > 0) a.setX(i, a.getX(i) + (0.056 - a.getX(i)) * t); } } } // at the mouth the river takes the colour of the lake's shallows // in a lake: above its foam at the mouth, then under its surface
-  const tx = W.sandTx; if (!tx) return; const rx = 6 * tx.repeat.x, rz = 6 * tx.repeat.y, mat = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), sand = (g) => { const p = g.attributes.position, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / rx; uv[i * 2 + 1] = -p.getZ(i) / rz; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); if (g.attributes.aw) g.deleteAttribute('aw'); const me = new THREE.Mesh(g, mat); me.receiveShadow = true; me.userData.dyn = 1; scene.add(me); };
+  if (W.riverMesh) { W.riverMesh.geometry.dispose(); W.riverMesh.geometry = drapeStrip(W.river, false, () => [-8, -6.4, 0, 6.4, 8], (x, z, w) => { let k = 9; for (const [nm, lx, lz, r] of W.lakes) k = Math.min(k, Math.hypot(x - lx, (z - lz) / 0.75) / lakeR(nm, r, Math.atan2((z - lz) / 0.75, x - lx))); return k < 0.9 || z > W.seaZ + 5 ? -0.5 : k < 1.03 ? LAKE_Y + 0.03 : Math.max(Math.abs(w) > 7 && z < W.beachZ - 14 ? -0.02 : 0.05, H(x, z) + 0.055); }, 5);
+    { const g = W.riverMesh.geometry, p = g.attributes.position, a = g.attributes.aw, A3 = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { let k = 9; for (const [nm, lx, lz, r] of W.lakes) { const X = p.getX(i) - lx, Z = (p.getZ(i) - lz) / 0.75; k = Math.min(k, Math.hypot(X, Z) / lakeR(nm, r, Math.atan2(Z, X))); } const t = k < 0.98 ? 1 + (0.98 - k) / 0.12 : Math.max(0, Math.min(1, Math.max((1.24 - k) / 0.26, (p.getZ(i) - W.seaZ + 42) / 36))); A3.set([a.getX(i), a.getY(i), t], i * 3); } g.setAttribute('aw', new THREE.BufferAttribute(A3, 3)); } } // aw.z: 0..1 at the mouth (the river takes the colour of the shallows), above 1 inside the lake (how far from its shore) // in a lake: above its foam at the mouth, then under its surface
+  const tx = W.sandTx; if (!tx) return; const rx = 6 * tx.repeat.x, rz = 6 * tx.repeat.y, mat = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), sand = (g, eg) => { g.setAttribute('eg', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, (_, i) => eg[i % eg.length]), 1)); const p = g.attributes.position, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / rx; uv[i * 2 + 1] = -p.getZ(i) / rz; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); if (g.attributes.aw) g.deleteAttribute('aw'); const me = new THREE.Mesh(g, mat); me.receiveShadow = true; me.userData.dyn = 1; scene.add(me); };
+  mat.customProgramCacheKey = () => 'shoresand'; mat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float eg; varying float vEg; varying vec2 vXZ;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvEg = eg; vXZ = (modelMatrix * vec4(transformed, 1.0)).xz;'); // the grass bites into the sand: no straight edge
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vEg; varying vec2 vXZ;\nfloat sh21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat svn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(sh21(i), sh21(i + vec2(1.0, 0.0)), f.x), mix(sh21(i + vec2(0.0, 1.0)), sh21(i + vec2(1.0, 1.0)), f.x), f.y); }').replace('#include <map_fragment>', '#include <map_fragment>\nif (vEg > 0.30 + 0.45 * svn(vXZ * 0.55) + 0.25 * svn(vXZ * 1.9)) discard; diffuseColor.rgb *= mix(0.80, 1.0, smoothstep(0.0, 0.22, vEg)); /* damp by the water */'); };
   const RV = W.river.filter(p => p[1] < W.beachZ - 8), ed = (s, k) => 10.2 + 1.5 * Math.sin(s / 17 + k) + 0.9 * Math.sin(s / 6.3 + k * 2.1), near = (x, z) => embD(x, z) < 9;
-  sand(drapeStrip(RV, false, (s, x, z) => [-(near(x, z) ? 8.7 : ed(s, 1)), -7.5, -5.6], (x, z, w) => H(x, z, 1) + (Math.abs(w) < 6 ? -0.02 : 0.04), 3)); sand(drapeStrip(RV, false, (s, x, z) => [5.6, 7.5, near(x, z) ? 8.7 : ed(s, 4)], (x, z, w) => H(x, z, 1) + (Math.abs(w) < 6 ? -0.02 : 0.04), 3));
+  sand(drapeStrip(RV, false, (s, x, z) => [-(near(x, z) ? 9.6 : ed(s, 1) + 1.4), -7.5, -5.6], (x, z, w) => H(x, z, 1) + (Math.abs(w) < 6 ? -0.02 : 0.04), 3), [1, 0, 0]); sand(drapeStrip(RV, false, (s, x, z) => [5.6, 7.5, near(x, z) ? 9.6 : ed(s, 4) + 1.4], (x, z, w) => H(x, z, 1) + (Math.abs(w) < 6 ? -0.02 : 0.04), 3), [0, 0, 1]);
   for (const l of W.lakeM || []) { const [nm, lx, lz, r] = l.def, N1 = 160, mk = (rings, y) => { const pos = [], aw = [], idx = [], m = rings.length; for (let i = 0; i <= N1; i++) { const a = i / N1 * Math.PI * 2, q = lakeR(nm, r, a); for (let k = 0; k < m; k++) { const f = rings[k](q, a), x = lx + Math.cos(a) * f, z = lz + Math.sin(a) * f * 0.75; pos.push(x, y(x, z, k), z); aw.push(0.5 + Math.cos(a) * f / q / 2, 0.5 + Math.sin(a) * f / q / 2); } if (i) for (let k = 0; k + 1 < m; k++) { const b = (i - 1) * m + k, c = i * m + k; idx.push(b, b + 1, c, c, b + 1, c + 1); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aw', new THREE.Float32BufferAttribute(aw, 2)); g.setIndex(idx); g.computeVertexNormals(); if (g.attributes.normal.getY(m) < 0) { for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; g.setIndex(idx); g.computeVertexNormals(); } return g; };
     l.me.geometry.dispose(); l.me.geometry = mk([() => 0.01, (q) => q * 0.6, (q) => q - 2.5, (q) => q], (x, z, k) => k === 3 ? H(x, z) + 0.055 : Math.max(LAKE_Y, H(x, z) + 0.055)); l.me.position.set(0, 0, 0); l.me.rotation.set(0, 0, 0); l.me.scale.set(1, 1, 1); l.me.updateMatrix(); l.me.updateMatrixWorld(true);
-    sand(mk([(q) => q - 3, (q) => q - 0.6, (q, a) => q + 4.6 + 1.6 * Math.sin(a * 13 + 1) + 1.1 * Math.sin(a * 29)], (x, z, k) => H(x, z, 1) + (k ? 0.04 : -0.02))); }
+    sand(mk([(q) => q - 3, (q) => q - 0.6, (q, a) => q + 6.4 + 1.6 * Math.sin(a * 13 + 1) + 1.1 * Math.sin(a * 29)], (x, z, k) => H(x, z, 1) + (k ? 0.04 : -0.02)), [0, 0, 1]); }
 }
 // sailing boats of the pack: a few on each lake, some off the beach; they sail slowly and rock a little (only those near the camera are drawn)
 function buildBoats() { libEnsureAll(['I_Boat']).then(() => { if (!proto.I_Boat) return; const R = srand(keyHash('voiliers')), RR = (a, b) => a + (b - a) * R(), add = (b) => { const o = makeObject('I_Boat'); o.scale.setScalar(b.s); o.visible = false; scene.add(o); SCNY.boats.push(Object.assign(b, { o, p: RR(0, 6.28) })); };
@@ -5010,7 +5016,7 @@ function buildQuarry() {
 
 // ---- tasks
 function sidewalkTarget(minD, maxD, from = player.pos) { return sidewalkPoint(minD, maxD, from); }
-function nearestSpot(kind) { let b = null, bd = 1e18; for (const s of jobSpots) if (s.kind === kind) { const d = (s.pos.x - player.pos.x) ** 2 + (s.pos.z - player.pos.z) ** 2; if (d < bd) { bd = d; b = s; } } return b; }
+function nearestSpot(kind) { let b = null, bd = 1e18; if (kind === 'gas') { for (const s of pumpSpots) { const d = (s.x - player.pos.x) ** 2 + (s.z - player.pos.z) ** 2; if (d < bd) { bd = d; b = s; } } return b && { kind, pos: new THREE.Vector3(b.x, SW, b.z) }; } for (const s of jobSpots) if (s.kind === kind) { const d = (s.pos.x - player.pos.x) ** 2 + (s.pos.z - player.pos.z) ** 2; if (d < bd) { bd = d; b = s; } } return b; }
 // a call is offered, the player accepts or refuses (no forced chaining); unanswered = refused after 25 s
 const OFFER_TXT = { pompier: '🔥 Incendie signalé', ambulancier: '🚑 Blessé à prendre en charge', taxi: '🚕 Client qui attend', livreur: '📦 Tournée de colis' };
 function jobOffer() {
@@ -5092,7 +5098,7 @@ function jobAction() {
     if (s.kind === 'air') { if (!car) flightMenu(s.air); return !car; }
     if (s.kind === 'train') { if (!car) trainMenu(s.st); return !car; }
     if (s.kind === 'aircargo') { menu(() => airCargoMenu(s.ac)); return true; }
-    if (s.def.garage) { if (car) { car.speed = 0; garageMenu(car); } else if ((L.owned || []).length) garageMenu(null); else buyCar(s); return true; }
+    if (s.def.garage) { if (car) { car.speed = 0; garageMenu(car); } else if ((L.owned || []).length) garageMenu(null); else openMenu('🔧 Garage', [{ sep: 'Tu n’as pas encore de véhicule : ici on répare et on change moteur et pneus' }, { t: '🚗 Concession la plus proche — GPS', fn: () => { closeMenu(); gpsTo('concession', 'Concession'); banner('📍 GPS : concession', 1400); }, keep: false }]); return true; }
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') {
       J.task.stage = 'go'; J.task.mks = J.task.list.map(d => { const m = makeMarker(0x8d6e63, 20); m.position.set(d.x, SW, d.z); return m; });
       J.task.goal = 'Livre les colis : ' + J.task.list.length + ' restants'; banner('📦 4 colis chargés', 1500); return true;
@@ -5121,14 +5127,6 @@ function jobAction() {
   // farm plots
   if (J.job === 'fermier') { const pl = plotAt(player.pos.x, player.pos.z); if (pl) { farmPlotAction(pl); return true; } }
   return false;
-}
-function buyCar(s) {
-  const price = 250;
-  if (M.money < price) { banner('Une voiture coûte ' + price + ' $', 1500); return; }
-  M.money -= price;
-  const n = pickP(/^SportCar_\d+$/) || pick(CARS);
-  const obj = makeObject(n); obj.position.set(s.cx - 6, SW + 0.24, s.pos.z); obj.rotation.y = Math.PI; scene.add(obj);
-  parkedPlayerCars.push({ obj, speed: 0 }); banner('🔧 Nouvelle voiture : ' + n.replace('_', ' ') + ' (−' + price + ' $)', 2000); updateMissionHud();
 }
 function sellAll(only) {
   let tot = 0;
@@ -5244,8 +5242,9 @@ function jobPrompt() {
   for (const s of jobSpots) {
     if (Math.hypot(s.pos.x - player.pos.x, s.pos.z - player.pos.z) > (player.inCar ? 6 : 2.6)) continue;
     if (s.kind === 'dealer') return player.inCar ? 'Concession : descends du véhicule' : 'E : ' + s.def.label;
-    if (s.def.sell) return s.kind === 'factory' ? 'E : usine (gestion / vente)' : 'E : vendre tes ressources (' + invCount() + ')';
-    if (s.def.garage) return player.inCar ? 'E : réparer / laver le véhicule' : 'E : acheter une voiture de sport (250 $)';
+    if (s.def.sell) return s.kind === 'factory' ? 'E : usine (gestion / vente)' : player.inCar ? 'Comptoir général : gare-toi sur une zone verte, ou descends du véhicule' : 'E : comptoir général (transports, mes places, vente)';
+    if (s.kind === 'hospital' && !player.inCar) return 'E : entrer · hall de l’hôpital (soins, métier)';
+    if (s.def.garage) return player.inCar ? 'E : garage (moteur, pneus)' : (L.owned || []).length ? 'E : garage · mes véhicules' : 'E : garage';
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') return 'E : charger les colis';
     if (s.kind === 'farm' && J.job === 'fermier' && farmBag()) return 'E : vendre ta récolte (' + farmBag() + ')';
     if (s.kind === 'farmoffice') return player.inCar ? 'Bureau de la ferme : descends du véhicule' : 'E : bureau de la ferme (graines, parcelles)';
@@ -5440,8 +5439,9 @@ function partition(axis, fixed, a, b, gaps = [], wall) {
   }
 }
 const OFFICE = (x, z, rot = 0) => { iput(pickExisting(['I_OfficeTable_01', 'I_OfficeTable_02']), x, z, rot); iput('I_PC_Screen', x, z - 0.1 * Math.cos(rot), rot, topOf('I_OfficeTable_01'), false); iput('I_PC_Keyboard', x, z + 0.12 * Math.cos(rot), rot, topOf('I_OfficeTable_01'), false); iput(pickExisting(['I_OfficeChair_01', 'I_OfficeChair_02']), x, z + 0.75 * Math.cos(rot), rot + Math.PI); };
-const DECO = (x, z) => iput(pickExisting(['I_Flower_01', 'I_Flower_03', 'I_Flower_05', 'I_Flower_07']), x, z);
-function counter(x, z, n = 3) { for (let k = 0; k < n; k++) iput(pickExisting(['I_Bar_01', 'I_Bar_02']), x - (n - 1) * 0.6 + k * 1.2, z, Math.PI / 2); curRoom.counter = new THREE.Vector3(curRoom.ox + x, 0, curRoom.oz + z + 1.2); }
+const DECO = (x, z) => { const n = pickExisting(['I_Flower_01', 'I_Flower_03', 'I_Flower_05', 'I_Flower_07']); return iput(n === 'I_Flower_01' && proto.I_Flower_04 ? 'I_Flower_04' : n, x, z); }; // (n° 1 is a 20 cm table plant: it was standing on the floor)
+function counter(x, z, n = 3) { let bar = null; for (let k = 0; k < n; k++) { const b = pickExisting(['I_Bar_01', 'I_Bar_02']); bar = bar || b; } // one colour per counter, 2.2 m pieces end to end (they used to be pushed 1 m into each other, two colours mixed)
+  if (bar) { const b = proto[bar].bb, len = b.max.z - b.min.z, mid = (b.max.z + b.min.z) / 2, m = Math.max(2, Math.ceil(n * 0.6)); for (let k = 0; k < m; k++) iput(bar, x + (k - (m - 1) / 2) * len - mid, z, Math.PI / 2); } curRoom.counter = new THREE.Vector3(curRoom.ox + x, 0, curRoom.oz + z + 1.2); }
 // template: 6 x 4 tiles (15 x 10 m). Hall in front (z 5..10), two back rooms (x 0..7.5 and 7.5..15, z 0..5)
 // small sign on the back wall of a back room (like the reference plans)
 function roomLabel(text, x) { const s = textPlaque(text, '#1d4ed8', 1.3); s.position.set(curRoom.ox + x, 2.3, curRoom.oz + 0.3); curRoom.group.add(s); }
@@ -5451,6 +5451,11 @@ function serviceShell(floor) {
   partition('x', 5, 0, 6, [1, 4]);
   partition('z', 7.5, 0, 2, []);
 }
+// I_Toilet_02 is the toilet BRUSH of the pack: it stood alone where a second toilet was meant (and as the only 'toilet' of half the flats)
+function toilet(side, along, line = null) { const o = atWall(side, 'I_Toilet_01', along, line); atWall(side, 'I_Toilet_02', along + 0.42, line, 0, false, 0.06); return o; }
+// one place of a kitchen line on the north wall. The wall cupboards of the pack (tabletop _04 _05 _06) used to stand on the floor in the row: they hang above a real unit. Gives the unit standing on the floor
+function kitchenUnit(n, x, base = 'I_KitchenTabletop1_03') { if (!n) return null; const wallC = /Tabletop\d_0[456]$/.test(n), low = wallC ? base : n; atWall('N', low, x); if (wallC) { const b = proto[n].bb; atWall('N', n, x - (b.min.x + b.max.x) / 2, null, 1.45, false); } return low; }
+const worktopItem = (low, items, x) => { if (/Tabletop\d_02$/.test(low)) { skipDraw(1); return; } /* a sink */ iputOn(low, items, x, 0.4, 0, 1, 0.2); };
 function buildService(kind) {
   const R = curRoom;
   if (kind === 'hotel') { buildAgency('hotel'); return; }
@@ -5466,7 +5471,7 @@ function buildService(kind) {
   }
   serviceShell();
   // ---- hall (front room)
-  const hall = { sofa: () => { iput(pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_07']), 2.3, 9.0, Math.PI); iput('I_RoomTable_01', 2.3, 7.8); iput(pickExisting(['I_Sofa_02', 'I_Sofa_04']), 13.0, 9.0, Math.PI); DECO(0.6, 5.8); DECO(14.4, 5.8); iput('I_Picture_04', 0.15, 7.6, Math.PI / 2, 1.5, false); iput('I_Clock_04', 14.85, 7.6, -Math.PI / 2, 1.8, false); } };
+  const hall = { sofa: () => { atWall('S', pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_07']), 2.3); iput('I_RoomTable_01', 2.3, 8.05); atWall('S', pickExisting(['I_Sofa_02', 'I_Sofa_04']), 13.0); DECO(0.6, 5.8); DECO(14.4, 5.8); iput('I_Picture_04', 0.15, 7.6, Math.PI / 2, 1.5, false); iput('I_Clock_04', 14.85, 7.6, -Math.PI / 2, 1.8, false); } };
   if (kind === 'banque') {
     counter(7.5, 6.0, 3); for (const x of [6.3, 7.5, 8.7]) roomNPC(x, 5.45, 'Idle_A-loop', 0); hall.sofa();
     roomLabel('Bureau', 3.75); roomLabel('Coffre', 11.25);
@@ -5476,15 +5481,21 @@ function buildService(kind) {
     counter(7.5, 6.0, 2); roomNPC(7.5, 5.45, 'Idle_A-loop', 0);
     const PL = PLANTS.map(p => p[0]).filter(n => proto[n]), sm = PL.filter(n => /^I_/.test(n)), big = PL.filter(n => !/^I_/.test(n));
     if (proto.I_Bar_01) for (let k = 0; k < 4; k++) iput(sm[k % sm.length], 6.45 + k * 0.7, 6.0, k, topOf('I_Bar_01'), false);
-    let k = 0; for (const z of [5.8, 6.8, 7.8, 8.8, 9.5]) { iput(big[k++ % big.length], 0.7, z, Math.PI / 2); iput(big[k++ % big.length], 14.3, z, -Math.PI / 2); }
-    for (const x of [2.2, 3.4, 4.6, 10.4, 11.6, 12.8]) iput(sm[k++ % sm.length], x, 9.4, Math.PI);
-    for (const z of [1.0, 2.2, 3.4]) for (let x = 1.0; x < 14.5; x += 1.25) iput(PL[k++ % PL.length], x, z, (k % 4) * Math.PI / 2);
+    // small pots on shelves along the side walls, tall plants in the window, planters and big pots at the back in rows that do not run into each other
+    const small = ['I_Flower_01', 'I_Flower_02', 'I_Pot_01', 'I_Pot_02', 'PlantPot_4_A', 'PlantPot_4_C', 'PlantPot_5_B', 'PlantPot_5_F', 'PlantPot_1_A', 'PlantPot_1_C'].filter(n => proto[n]).map(n => ({ n: [n], r: [2, 4] })), tall = sm.filter(n => !/_0[12]$/.test(n));
+    for (const z of [6.1, 7.12, 8.14]) for (const side of ['W', 'E']) stow(atWall(side, 'R_StandShelf_1_A', z), small, { sc: 0.95, sep: 0.04, rows: 1 });
+    let k = 0; for (const x of [1.2, 2.5, 3.8, 5.1, 10.6, 11.7, 12.8, 13.9]) iput(tall[k++ % tall.length], x, 9.35, Math.PI);
+    const wide = n => proto[n].bb.max.x - proto[n].bb.min.x, row = (L2, x0, x1, z) => { let x = x0; for (let q = 0; q < L2.length; q++) { const n = L2[q], w = wide(n); if (x + w > x1) continue; if (z == null) atWall('N', n, x + w / 2); else iput(n, x + w / 2, z, 0); x += w + 0.35; } };
+    const planters = big.filter(n => /^BushPot/.test(n)), pots = big.filter(n => !/^BushPot|_[45]_/.test(n));
+    row(planters.slice(0, 3), 0.3, 7.3); row(planters.slice(3).concat(planters.slice(0, 1)), 7.8, 14.8);
+    row(pots.concat(tall), 0.5, 7.2, 2.3); row(tall.concat(pots), 8.0, 14.6, 2.3);
   } else if (kind === 'pharmacie') {
     counter(7.5, 6.0, 2); roomNPC(7.5, 5.45, 'Idle_A-loop', 0);
-    wallShelves(0.25, 5.4, 9.6, -1, PHARMA); wallShelves(14.75, 5.4, 9.6, 1, PHARMA);
+    wallShelves('W', 5.4, 9.6, SHELF_PHARMA); wallShelves('E', 5.4, 9.6, SHELF_PHARMA);
     if (proto.G_Screen_1) iput('G_Screen_1', 8.9, 6.0, Math.PI, topOf('I_Bar_01'), false);
-    stockPile(['K_Containers_Box_Medium', 'K_Containers_Box_Small', 'K_Containers_Box_Large'], 0.8, 0.8, 6.6, 4.2, 8);
-    OFFICE(11.25, 2.0); iput('I_Library', 14.7, 2.5, -Math.PI / 2); roomNPC(11.25, 2.8, 'Idle_B-loop', Math.PI); roomLabel('Réserve', 3.75); roomLabel('Préparation', 11.25);
+    for (let k = 0; k < 4; k++) stow(atWall('N', 'R_StandShelf_1_A', 0.75 + k * 1.0), k % 2 ? SHELF_PHARMA : [{ n: ['K_Containers_Box_Small'], r: [2, 3] }, { n: ['K_Containers_Box_Medium'], r: [1, 1] }, { n: ['K_Containers_Box_Large'], r: [1, 1] }], { rows: 2, sep: 0.04 }); // the stock is on shelves, the big boxes beside them
+    stockPile(['K_Containers_Box_Large'], 5.0, 0.15, 7.3, 0.8, 8, true);
+    OFFICE(11.25, 2.0); atWall('E', 'I_Library', 2.5); roomNPC(11.25, 2.8, 'Idle_B-loop', Math.PI); roomLabel('Réserve', 3.75); roomLabel('Préparation', 11.25);
     DECO(4, 9.5); DECO(11, 9.5);
   } else if (kind === 'police') {
     counter(7.5, 6.0, 3); roomNPC(7.5, 5.45, 'Idle_A-loop', 0); hall.sofa();
@@ -5503,21 +5514,21 @@ function buildService(kind) {
     counter(7.5, 6.0, 2); roomNPC(7.5, 5.45, 'Idle_A-loop', 0); hall.sofa();
     for (const [x, z] of [[1.9, 1.5], [5.4, 1.5], [1.9, 3.7], [5.4, 3.7]]) { OFFICE(x, z); if (chance(0.6)) roomNPC(x, z + 0.8, 'Idle_B-loop', Math.PI); }
     if (kind === 'bureaux') { iput(pickExisting(['I_KitchenTable_02']), 11.25, 2.4); for (const [dx, dz, r] of [[-0.5, -0.85, 0], [0.5, -0.85, 0], [-0.5, 0.85, Math.PI], [0.5, 0.85, Math.PI]]) iput('I_OfficeChair_01', 11.25 + dx, 2.4 + dz, r); iput('I_TV', 11.25, 0.2, 0, 0.8, false); }
-    else { for (const x of [8.4, 10.4, 12.4, 14.4]) iput('I_Library', x, 0.25, 0); stockPile(['K_Containers_Box_Small', 'K_Containers_Box_Medium'], 8.5, 2, 14, 4.3, 6); }
+    else for (const x of [8.4, 10.2, 12.0, 13.8]) stow(atWall('N', 'I_Library', x), SHELF_ARCH, { sep: 0.05 }); // the boxes are on the shelves, no longer in front of them
   } else if (kind === 'meubles') {
     counter(7.5, 6.0, 2); roomNPC(7.5, 5.45, 'Idle_A-loop', 0);
     // showroom: bedroom (left back), kitchen (right back), living room in the hall
-    iput(pickExisting(['I_Bed2_01', 'I_Bed2_03']), 3.7, 1.6); iput('I_Bed_Table_02', 1.8, 0.4); iput('I_Lamp_04', 1.8, 0.4, 0, topOf('I_Bed_Table_02'), false); iput('I_RoomFurniture_05', 6.4, 0.5); iput('I_Catpet_03', 3.7, 3.8, 0, 0.01, false);
-    let kx = 8.5; for (let i = 0; i < 4; i++) { iput(i === 2 ? 'I_Oven' : pickExisting(['I_KitchenTabletop1_05', 'I_KitchenTabletop1_06', 'I_KitchenTabletop2_03']), kx, 0.4); kx += 1.14; } iput('I_KitchenTable_03', 11.5, 3.2); iput('I_KitchenChair_03', 11.0, 2.35); iput('I_KitchenChair_03', 12.0, 2.35);
-    for (const [n, x, z, r] of [['I_Sofa_05', 2.5, 8.8, Math.PI], ['I_Sofa_08', 12.8, 8.8, Math.PI], ['I_Library', 14.7, 6.8, -Math.PI / 2], ['I_Lamp_02', 0.6, 9.4, 0], ['I_TV', 2.5, 5.7, 0], ['I_Catpet_01', 12.8, 7.4, 0]]) iput(n, x, z, r, 0, !/Catpet/.test(n));
+    atWall('N', pickExisting(['I_Bed2_01', 'I_Bed2_03']), 3.7); iput('I_Bed_Table_02', 2.8, 0.4); iput('I_Lamp_04', 2.8, 0.4, 0, topOf('I_Bed_Table_02'), false); iput('I_RoomFurniture_05', 6.4, 0.5); iput('I_Catpet_03', 3.7, 3.8, 0, 0.01, false);
+    let kx = 8.6; for (let i = 0; i < 4; i++) { kitchenUnit(i === 2 ? 'I_Oven' : pickExisting(['I_KitchenTabletop1_05', 'I_KitchenTabletop1_06', 'I_KitchenTabletop2_03']), kx, 'I_KitchenTabletop2_03'); kx += 1.14; } iput('I_KitchenTable_03', 11.5, 3.2); iput('I_KitchenChair_03', 11.0, 2.35); iput('I_KitchenChair_03', 12.0, 2.35);
+    for (const [n, x, z, r] of [['I_Sofa_05', 1.45, 9.0, Math.PI], ['I_Sofa_08', 12.8, 9.0, Math.PI], ['I_Library', 14.7, 6.8, -Math.PI / 2], ['I_Lamp_01', 2.9, 9.3, 0], ['I_RoomTable_01', 1.3, 5.55, 0], ['I_Catpet_01', 12.8, 7.4, 0]]) iput(n, x, z, r, 0, !/Catpet/.test(n)); iput('I_TV', 1.3, 5.55, 0, topOf('I_RoomTable_01'), false); // the television on its low table, clear of the doorway of the bedroom (it stood on the floor, half across it)
     roomNPC(4, 7.6, 'LookingAround-loop', 0.6);
   } else if (kind === 'station') {
     counter(7.5, 6.0, 2); roomNPC(7.5, 5.45, 'Idle_A-loop', 0);
-    for (const z of [7.0, 8.8]) { for (let k = 0; k < 4; k++) iput('R_StandShelf_1_A', 1.5 + k * 1.0, z, Math.PI / 2); stock(z < 8 ? GROCERY : BAKERY, 1.0, 5.0, z, topOf('R_StandShelf_1_A'), 0, 3, 1.6, 0.16); }
+    for (const z of [7.0, 8.8]) { for (let k = 0; k < 4; k++) stow(iput('R_StandShelf_1_A', 1.5 + k * 1.0, z, Math.PI / 2), z < 8 ? SHELF_DRY : SHELF_BAKE, { run: [3, 7], rows: 2, sep: 0.05 }); skipDraw(3); }
     for (let k = 0; k < 4; k++) if (proto.G_Fridge_2) iput('G_Fridge_2', 14.4, 5.8 + k * 1.05, -Math.PI / 2);
     if (proto.G_Cofe_Maker_1) iput('G_Cofe_Maker_1', 8.2, 6.0, Math.PI, topOf('I_Bar_01'), false);
-    stockPile(['K_Fuel_A_Barrels'], 0.8, 0.8, 6.5, 4.2, 6);
-    iput('I_Toilet_01', 9.0, 0.5); iput('I_Toilet_02', 11.0, 0.5); iput('I_ShowerTable_01', 13.5, 0.4);
+    stockPile(['K_Fuel_A_Barrels'], 0.3, 0.3, 6.5, 4.2, 6, true);
+    toilet('N', 9.0); toilet('N', 11.0); atWall('N', 'I_ShowerTable_01', 13.5);
   } else { hall.sofa(); counter(7.5, 6.0, 2); }
 }
 
@@ -5591,7 +5602,7 @@ const iconFor = (s) => { for (const [re, k] of ICON_RULES) if (re.test(s)) retur
 function parseRow(t) {
   let s = String(t), emo = '', m = s.match(/^(\p{Extended_Pictographic}[️‍\p{Extended_Pictographic}]*)\s*/u); if (m) { emo = m[1]; s = s.slice(m[0].length); }
   let price = '', det = ''; const parts = s.split(' — '); let title = parts[0];
-  for (const p of parts.slice(1)) { const pm = p.match(/^([+−-]?\s?[\d\s ., ]+\s?\$(?:\s?\/\s?\w+)?)(.*)$/u); if (pm && !price) { price = pm[1].trim(); if (pm[2].trim()) det += (det ? ' · ' : '') + pm[2].trim().replace(/^[(·,]\s*|\)$/g, ''); } else det += (det ? ' · ' : '') + p; }
+  for (const p of parts.slice(1)) { const pm = p.match(/^([+−-]?\s?[\d\s ., ]+\s?\$(?:\s?\/\s?(?:\d+\s)?[\p{L}]+)?)(.*)$/u); if (pm && !price) { price = pm[1].trim(); if (pm[2].trim()) det += (det ? ' · ' : '') + pm[2].trim().replace(/^[(·,]\s*|\)$/g, ''); } else det += (det ? ' · ' : '') + p; }
   if (!price) { const pm = title.match(/^(.*?)\s*(?:·|:)\s*([+−-]?[\d\s ., ]+\s?\$)\s*$/u); if (pm) { title = pm[1]; price = pm[2]; } }
   const pr = title.match(/^(.*?)\s*\(([^)]*)\)\s*$/); if (pr && pr[1]) { title = pr[1]; det = pr[2] + (det ? ' · ' + det : ''); }
   return { emo, title, price, det };
@@ -5625,12 +5636,13 @@ function feedback(b, r, s0) {
   b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 900);
 }
 const MENU_EMO = { '💰': 'coin', '💵': 'cash', '📦': 'box', '🛒': 'cart', '🚚': 'trade', '📑': 'scroll', '🧾': 'scroll', '💼': 'bag', '🏢': 'house', '🏠': 'house', '🔑': 'key', '🏷': 'coin', '⚡': 'bolt', '✅': 'check', '⚠': 'warn', '🔒': 'lock', '📍': 'pin', '🎯': 'target', '⭐': 'star', '📈': 'stats', '🎁': 'gift', '👑': 'crown', '🏆': 'trophy', '📅': 'calendar', '🛠': 'hammer', '🔧': 'hammer', '🔍': 'search', '📋': 'scroll', '🗑': 'trash' };
-function openMenu(title, rows, sub = '') { // counters, shops, circles: sections, product cards (picture, price, how many you own) and action tiles
+let MENU_GEN = 0; // one more at each menu drawn: tells whether an action has opened another one
+function openMenu(title, rows, sub = '') { MENU_GEN++; // counters, shops, circles: sections, product cards (picture, price, how many you own) and action tiles
   UI.open = true; keys.clear(); if (document.pointerLockElement) document.exitPointerLock();
   const m = document.getElementById('menu'); const sc = m.querySelector('.ml') ? m.querySelector('.ml').scrollTop : 0, same = m._title === title && !m._px; m._title = title;
   if (m._px) { m._px = null; stageOff(); } m.style.display = 'flex'; m.innerHTML = ''; m.className = 'gx'; delete m.dataset.px;
   const h = mk('header', 'pxh', (iconFor(title) ? '<img class="pi" src="' + uicon(iconFor(title)) + '" alt="">' : ic$('house')) + '<div class="pxt"><b></b><small></small></div><div class="pxw"><span>' + ic$('cash') + n$(M.money) + ' $</span><span>' + ic$('card') + n$(L.bank) + ' $</span></div>'), x = btn$('pxx', '✕', closeMenu);
-  h.querySelector('b').textContent = title.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, ''); h.querySelector('small').textContent = sub; x.title = 'Fermer (Échap)'; x.setAttribute('aria-label', 'Fermer'); h.append(x); m.append(h);
+  h.querySelector('b').textContent = title.replace(/^\p{Extended_Pictographic}\uFE0F?(?:\u200D\p{Extended_Pictographic}\uFE0F?)*\s*/u, ''); h.querySelector('small').textContent = sub; x.title = 'Fermer (Échap)'; x.setAttribute('aria-label', 'Fermer'); h.append(x); m.append(h);
   const shop = rows.filter(r => r.img && r.fn && !r.dis).length >= 4, list = mk('div', 'ml'); if (!shop || !MENU_N[title]) MENU_N[title] = 1;
   if (shop) { const q = mk('div', 'mult', '<span>Prendre par</span>'); for (const v of [1, 3, 10]) q.append(btn$(MENU_N[title] === v ? 'on' : '', String(v), () => { MENU_N[title] = v; for (const b of q.querySelectorAll('button')) b.className = +b.textContent === v ? 'on' : ''; })); m.append(q); }
   let sec = null, grid = null, secs = []; const open = () => { sec = mk('section', 'gsec'); grid = mk('div', 'ggrid'); sec.append(grid); list.append(sec); };
@@ -5642,8 +5654,8 @@ function openMenu(title, rows, sub = '') { // counters, shops, circles: sections
     btn.innerHTML = '<span class="ri">' + (th ? '<img src="' + th + '" alt="">' : P.emo && !r.pic ? (MENU_EMO[P.emo.replace(/\uFE0F/g, '')] ? '<img src="' + BASE + 'ui/ic/' + MENU_EMO[P.emo.replace(/\uFE0F/g, '')] + '.png" alt="">' : '<i>' + P.emo + '</i>') : r.img ? '<i>' + (ITEM_EMOJI[r.img] || '📦') + '</i>' : k ? '<img src="' + uicon(k) + '" alt="">' : '<i class="arr"></i>') + '</span><span class="rt"><b></b><small></small></span>' + (P.price ? '<em></em>' : '') + (own ? '<s>' + own + ' dans ton sac</s>' : '');
     btn.querySelector('b').textContent = P.title; btn.querySelector('small').textContent = P.det; if (!P.det) btn.querySelector('small').remove();
     if (P.price) { const e = btn.querySelector('em'); e.textContent = P.price; if (/^\+/.test(P.price)) e.className = 'gain'; else if (r.dis && priceNum(P.price) > walletOf()) { e.className = 'short'; btn.title = 'Pas assez d’argent'; } }
-    btn.onclick = () => { const s0 = snapUI(), n = shop && r.img && P.price ? MENU_N[title] : 1; if (n > 1 && priceNum(P.price) * n > walletOf()) { btn.classList.add('nope'); setTimeout(() => btn.classList.remove('nope'), 600); return toast('Pas assez d’argent pour ' + n + ' × ' + P.title, 'bad'); } for (let i = 0; i < n; i++) r.fn(); feedback(btn, n > 1 ? Object.assign({}, r, { t: n + ' × ' + P.title + ' — ' + P.price }) : r, s0);
-      if (shop && r.img && document.body.contains(btn)) { const q = L.inv[r.img] || 0; let e = btn.querySelector('s'); if (q && !e) { e = mk('s'); btn.append(e); } if (e) e.textContent = q + ' dans ton sac'; const w = h.querySelectorAll('.pxw span'); w[0].lastChild.nodeValue = n$(M.money) + ' $'; w[1].lastChild.nodeValue = n$(L.bank) + ' $'; } if (UI.open && r.keep !== false && m._refresh) m._refresh(); updateNeedsHud(); };
+    btn.onclick = () => { const g0 = MENU_GEN, s0 = snapUI(), n = shop && r.img && P.price ? MENU_N[title] : 1; if (n > 1 && priceNum(P.price) * n > walletOf()) { btn.classList.add('nope'); setTimeout(() => btn.classList.remove('nope'), 600); return toast('Pas assez d’argent pour ' + n + ' × ' + P.title, 'bad'); } for (let i = 0; i < n; i++) r.fn(); feedback(btn, n > 1 ? Object.assign({}, r, { t: n + ' × ' + P.title + ' — ' + P.price }) : r, s0);
+      if (shop && r.img && document.body.contains(btn)) { const q = L.inv[r.img] || 0; let e = btn.querySelector('s'); if (q && !e) { e = mk('s'); btn.append(e); } if (e) e.textContent = q + ' dans ton sac'; const w = h.querySelectorAll('.pxw span'); w[0].lastChild.nodeValue = n$(M.money) + ' $'; w[1].lastChild.nodeValue = n$(L.bank) + ' $'; } if (UI.open && (r.keep !== false || MENU_GEN === g0) && m._refresh) m._refresh(); updateNeedsHud(); };
     grid.append(btn);
   }
   for (const g of list.querySelectorAll('.ggrid')) { const n = g.children.length; if (!n) g.remove(); else if ([...g.children].filter(b => b.classList.contains('mimg')).length > n / 2) g.classList.add('prod'); }
@@ -5755,7 +5767,7 @@ function openInventoryList() {
       const it = ITEMS[id] || {};
       const label = itemName(id) + ' ×' + L.inv[id];
       if (id.startsWith('F:')) rows.push({ t: '🪑 ' + label + ' — placer chez moi', fn: () => { closeMenu(); startPlace(id); } });
-      else if (it.eat || it.drink || it.heal || it.cure || it.wash || it.sleep) rows.push({ t: (it.drink && !it.eat ? '🥤 ' : '🍽️ ') + label + ' — utiliser', fn: () => useItem(id) });
+      else if (it.eat || it.drink || it.heal || it.cure || it.wash || it.sleep) rows.push({ t: (it.drink && !it.eat ? '🥤 ' : it.eat ? '🍽️ ' : it.wash ? '🧼 ' : '💊 ') + label + ' — utiliser', fn: () => useItem(id) });
       else if (id === 'jerrycan') rows.push({ t: '⛽ ' + label + ' — utiliser sur le véhicule', fn: () => useItem(id) });
       else if (id === 'cle') rows.push({ t: '🔧 ' + label + ' — réparer le véhicule', fn: () => useItem(id) });
       else rows.push({ t: (it.tool ? '🛠️ ' : '📦 ') + label + (it.tool ? ' (équipé)' : ''), fn: () => {}, dis: true });
@@ -5784,6 +5796,7 @@ function useItem(id) {
   if (it.heal) n.sante = Math.min(hpMax(), n.sante + it.heal); if (it.sleep) n.sommeil = Math.min(100, n.sommeil + it.sleep);
   if (it.wash) n.hygiene = Math.min(100, n.hygiene + it.wash); if (it.cure) { L.sick = false; banner('💊 Tu es guéri', 1400); }
 }
+function carAtDoor(d, r = 45) { let b = null, bd = r; for (const c of parkedPlayerCars) { const q = Math.hypot(c.obj.position.x - d.x, c.obj.position.z - d.z); if (q < bd) { bd = q; b = c; } } return b; } // the player's vehicle parked in front of a building he is in
 function nearestOwnCar() { let b = null, bd = 5; for (const c of parkedPlayerCars) { const d = c.obj.position.distanceTo(player.pos); if (d < bd) { bd = d; b = c; } } return b; }
 
 // ---- drop / pick up / carry
@@ -5979,9 +5992,9 @@ function packTick() { const P = L.pack; if (!P || (P.state !== 'actif' && P.stat
   else { P.missed = (P.missed || 0) + 1; if (P.missed >= 2) return packEnd('resilie', 'Contrat résilié : 2 loyers impayés. Usine, entrepôt, bureau et camion repris, stock de l’entrepôt perdu.'); P.arrears = (P.arrears || 0) + P.rent; P.pen = Math.round(P.rent * 0.1); phoneNotify('📜 Pack Entrepreneur', 'Loyer impayé : rappel. Pénalité de ' + P.pen + ' $ ajoutée au prochain prélèvement. Au 2e impayé, le contrat est résilié.'); } }
 function packMairieRows() { const P = L.pack; if (!P || (P.state !== 'actif' && P.state !== 'echu')) return [];
   const r = [{ sep: '📜 Pack Entrepreneur · ' + facDef(P.k).n + ' · ' + P.rent.toLocaleString('fr-FR') + ' $ / mois · ' + (P.state === 'echu' ? 'échu' : P.paid + ' / ' + P.months + ' mois payés') }];
-  if (P.state === 'actif') r.push({ t: '❌ Résilier avant terme (indemnité ' + P.rent.toLocaleString('fr-FR') + ' $)', fn: () => { if (!payMoney(P.rent)) return; packEnd('resilie', 'Contrat résilié à ta demande. Les biens sont rendus, le stock de l’entrepôt est perdu.'); }, keep: false });
-  else { r.push({ t: '🔁 Renouveler ' + P.months + ' mois (1er mois ' + P.rent.toLocaleString('fr-FR') + ' $)', fn: () => { if (!payMoney(P.rent)) return; Object.assign(P, { state: 'actif', paid: 1, start: GT.day, due: GT.day + ECO.MONTH_DAYS, missed: 0, arrears: 0, pen: 0 }); phoneNotify('📜 Pack Entrepreneur', 'Contrat renouvelé'); }, keep: false });
-    const bp = packBuyPrice(P); r.push({ t: '🏷️ Acheter les biens — ' + bp.toLocaleString('fr-FR') + ' $ (−20 %)', dis: L.bank + M.money < bp, fn: () => { if (!payMoney(bp)) return; if (L.fac) L.fac.mode = 'buy'; if (L.wh[P.wh]) L.wh[P.wh].mode = 'buy'; if (P.office != null && L.biz[P.office]) L.biz[P.office].mode = 'siege'; L.truck = 'own'; P.state = 'achete'; phoneNotify('📜 Pack Entrepreneur', 'Biens achetés : ils sont à toi'); }, keep: false });
+  if (P.state === 'actif') r.push({ t: '❌ Résilier avant terme (indemnité ' + P.rent.toLocaleString('fr-FR') + ' $)', fn: () => { if (P.state !== 'actif' || !payMoney(P.rent)) return; packEnd('resilie', 'Contrat résilié à ta demande. Les biens sont rendus, le stock de l’entrepôt est perdu.'); }, keep: false });
+  else { r.push({ t: '🔁 Renouveler ' + P.months + ' mois (1er mois ' + P.rent.toLocaleString('fr-FR') + ' $)', fn: () => { if (P.state !== 'echu' || !payMoney(P.rent)) return; Object.assign(P, { state: 'actif', paid: 1, start: GT.day, due: GT.day + ECO.MONTH_DAYS, missed: 0, arrears: 0, pen: 0 }); phoneNotify('📜 Pack Entrepreneur', 'Contrat renouvelé'); }, keep: false });
+    const bp = packBuyPrice(P); r.push({ t: '🏷️ Acheter les biens — ' + bp.toLocaleString('fr-FR') + ' $ (−20 %)', dis: L.bank + M.money < bp, fn: () => { if (P.state !== 'echu' || !payMoney(bp)) return; if (L.fac) L.fac.mode = 'buy'; if (L.wh[P.wh]) L.wh[P.wh].mode = 'buy'; if (P.office != null && L.biz[P.office]) L.biz[P.office].mode = 'siege'; L.truck = 'own'; P.state = 'achete'; phoneNotify('📜 Pack Entrepreneur', 'Biens achetés : ils sont à toi'); }, keep: false });
     r.push({ t: '↩️ Tout rendre', fn: () => packEnd('rendu', 'Biens rendus à la mairie, stock de l’entrepôt perdu'), keep: false }); }
   return r; }
 function trimDrivers() { const co = myCompany(); if (!co) return; let n = truckCount(); for (const e of co.employees || []) if (e.role === 'chauffeur') { if (n > 0) n--; else e.role = null; } }
@@ -6015,26 +6028,25 @@ function bizPrice(d) { const b = BIZ_TYPES[bizKey(d)]; return b ? { buy: b[0], r
 function bizRows(d) { const p = bizPrice(d), own = (L.biz || {})[d.id], nm = shopName(d) || bizKey(d);
   if (!p || d.service === 'mairie' || d.service === 'police' || bizKey(d) === 'banque') return [];
   if (own && (own.mode === 'pack' || own.mode === 'siege' || own.mode === 'office')) return [{ sep: '🏢 Bureau de ton entreprise · ' + (own.mode === 'pack' ? 'Pack Entrepreneur de la mairie' : own.mode === 'siege' ? 'propriétaire' : 'loué ' + OFFICE_RENT + ' $ / mois') }, { t: '🏢 Gérer mon entreprise (fournisseurs, contrats, commandes, employés…)', fn: () => { closeMenu(); FAC.tab = 'fournisseurs'; openFactory(); }, keep: false }].concat(own.mode === 'office' ? [{ t: 'Résilier la location du bureau', fn: () => { delete L.biz[d.id]; banner('Bureau libéré', 1400); }, keep: false }] : []);
-  if (!own && d.service === 'bureaux' && myCompany() && !Object.values(L.biz || {}).some(b => ['pack', 'siege', 'office'].includes(b.mode))) return [{ t: '💼 Louer comme bureau de mon entreprise — ' + OFFICE_RENT.toLocaleString('fr-FR') + ' $ / mois', fn: () => { if (!payMoney(OFFICE_RENT)) return; (L.biz = L.biz || {})[d.id] = { mode: 'office', day: GT.day }; phoneNotify('🏢 Bureau', 'Bureau de l’entreprise loué'); }, keep: false }];
-  if (own) return [{ sep: '🏢 ' + nm + ' : ' + (own.mode === 'buy' ? 'à toi · loyer commercial reçu ' + p.rent + ' $ / jour' : 'loué ' + p.rent + ' $ / jour') }, { t: own.mode === 'buy' ? 'Revendre (' + Math.round(p.buy * 0.8).toLocaleString('fr-FR') + ' $)' : 'Résilier la location', fn: () => { if (own.mode === 'buy') L.bank += Math.round(p.buy * 0.8); delete L.biz[d.id]; banner('Bien libéré', 1400); }, keep: false }];
-  return [{ t: '🏷️ Acheter ' + nm + ' — ' + p.buy.toLocaleString('fr-FR') + ' $ (loyer reçu ' + p.rent + ' $ / jour)', dis: L.bank + M.money < p.buy, fn: () => { if (!payMoney(p.buy)) return; (L.biz = L.biz || {})[d.id] = { mode: 'buy', day: GT.day }; phoneNotify('🏢 Immobilier', nm + ' acheté'); }, keep: false },
-    { t: '🔑 Louer ' + nm + ' — ' + p.rent + ' $ / jour', fn: () => { if (!payMoney(p.rent)) return; (L.biz = L.biz || {})[d.id] = { mode: 'rent', day: GT.day }; phoneNotify('🏢 Immobilier', nm + ' loué'); }, keep: false }]; }
+  if (!own && d.service === 'bureaux' && myCompany() && !Object.values(L.biz || {}).some(b => ['pack', 'siege', 'office'].includes(b.mode))) return [{ t: '💼 Louer comme bureau de mon entreprise — ' + OFFICE_RENT.toLocaleString('fr-FR') + ' $ / mois', fn: () => { if ((L.biz || {})[d.id] || !payMoney(OFFICE_RENT)) return; (L.biz = L.biz || {})[d.id] = { mode: 'office', day: GT.day }; phoneNotify('🏢 Bureau', 'Bureau de l’entreprise loué'); }, keep: false }];
+  if (own) return [{ sep: '🏢 ' + nm + ' : ' + (own.mode === 'buy' ? 'à toi · loyer commercial reçu ' + p.rent + ' $ / jour' : 'loué ' + p.rent + ' $ / jour') }, { t: own.mode === 'buy' ? 'Revendre (' + Math.round(p.buy * 0.8).toLocaleString('fr-FR') + ' $)' : 'Résilier la location', fn: () => { if (!L.biz || L.biz[d.id] !== own) return; if (own.mode === 'buy') { moneyTag('Vente immobilière'); L.bank += Math.round(p.buy * 0.8); } delete L.biz[d.id]; banner('Bien libéré', 1400); }, keep: false }];
+  return [{ t: '🏷️ Acheter ' + nm + ' — ' + p.buy.toLocaleString('fr-FR') + ' $ (loyer reçu ' + p.rent + ' $ / jour)', dis: L.bank + M.money < p.buy, fn: () => { if ((L.biz || {})[d.id] || !payMoney(p.buy)) return; (L.biz = L.biz || {})[d.id] = { mode: 'buy', day: GT.day }; phoneNotify('🏢 Immobilier', nm + ' acheté'); }, keep: false }]; }
 // once a game day: commercial rents received / paid, factory rent paid
 function bizDaily() { for (const [id, b] of Object.entries(L.biz || {})) { const d = doors[id]; if (d && bizKey(d) === 'banque') { if (b.mode === 'buy') L.bank += 250000; delete L.biz[id]; phoneNotify('🏦 Banque', 'La banque n’est pas à vendre : achat remboursé'); } }
   if (L.bizDay === GT.day) return; const first = L.bizDay == null; L.bizDay = GT.day; if (first) return; let inc = 0, out = 0;
   for (const [id, b] of Object.entries(L.biz || {})) { const d = doors[id], p = d && bizPrice(d); if (!p || b.mode === 'pack' || b.mode === 'siege' || b.mode === 'office') continue; if (b.mode === 'buy') inc += p.rent; else out += p.rent; }
-  if (inc) { moneyTag('Loyers commerciaux'); L.bank += inc; } if (out) { moneyTag('Loyers à payer'); L.bank -= out; } if (inc || out) phoneNotify('🏢 Immobilier', (inc ? '+' + inc + ' $ de loyers reçus ' : '') + (out ? '−' + out + ' $ de loyers payés' : '')); }
+  if (inc || out) { moneyTag(inc >= out ? 'Loyers commerciaux' : 'Loyers à payer'); L.bank += inc - out; } if (inc || out) phoneNotify('🏢 Immobilier', (inc ? '+' + inc + ' $ de loyers reçus ' : '') + (out ? '−' + out + ' $ de loyers payés' : '')); }
 function serviceMenu(d) {
   const kind = d.service;
   const enterRow = !inside ? [{ t: '🚪 Entrer dans le bâtiment', fn: () => { closeMenu(); enterDoor(d); }, keep: false }] : [];
   const openMenu = (T, rows, sub) => window._openMenu(T, [...rows], sub);
   const buy = (ids) => ids.map(id => ({ img: id, t: ITEMS[id].n + ' — ' + ITEMS[id].p + ' $', fn: () => { if (payMoney(ITEMS[id].p)) { give(id); banner('Acheté : ' + ITEMS[id].n, 900); } } }));
   menu(() => {
-    const T = SERVICES[kind].label + (shopName(d) ? ' · ' + shopName(d) : '') + ((L.biz || {})[d.id] ? ' · ' + ((L.biz[d.id].mode === 'buy') ? 'ton bien' : ['pack', 'siege', 'office'].includes(L.biz[d.id].mode) ? 'bureau de ton entreprise' : 'loué par toi') : '');
+    const T = (d.tl || SERVICES[kind].label) + (shopName(d) ? ' · ' + shopName(d) : '') + ((L.biz || {})[d.id] ? ' · ' + ((L.biz[d.id].mode === 'buy') ? 'ton bien' : ['pack', 'siege', 'office'].includes(L.biz[d.id].mode) ? 'bureau de ton entreprise' : 'loué par toi') : '');
     if (kind === 'banque') return bankPanel(T.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, ''), [{ t: 'Mes possessions', fn: openPossessions }]);
     if (kind === 'fleuriste') { const here = PLANTS.filter(f => proto[f[0]] && soldHere(f[0], d.x, d.z));
       return openMenu(T, [{ sep: 'Plantes pour ta maison ou ton appartement' }, ...here.map(([m, n, p]) => ({ pic: itemThumb('F:' + m), t: (exclusiveCity(m) ? '★ ' : '') + n + ' — ' + p + ' $', fn: async () => { if (!payMoney(p)) return; await loadInteriorPack(); give('F:' + m); banner('Acheté : ' + n + ' (inventaire → placer chez moi)', 1600); } }))], (L.home === null ? 'Il te faut un logement pour placer tes plantes. ' : '') + '★ = vendu uniquement à ' + CITY_NAME[cityKeyAt(d.x, d.z)]); }
-    if (kind === 'pharmacie') return openMenu(T, [...buy(['medicament', 'bandage', 'savon', 'vitamines']), { t: '🩺 Consultation : soins complets — 40 $', fn: () => { if (payMoney(40)) { L.needs.sante = 100; L.sick = false; banner('Soigné', 1200); } } }], L.sick ? '🤒 Tu es malade : prends un médicament.' : '');
+    if (kind === 'pharmacie') return openMenu(T, [...buy(['medicament', 'bandage', 'savon', 'vitamines']), { t: '🩺 Consultation : soins complets — 40 $' + (L.needs.sante >= 99.5 && !L.sick ? ' (tu es en pleine forme)' : ''), dis: L.needs.sante >= 99.5 && !L.sick, fn: () => { if (payMoney(40)) { L.needs.sante = 100; L.sick = false; banner('Soigné', 1200); } } }], L.sick ? '🤒 Tu es malade : prends un médicament.' : '');
     if (kind === 'supermarche') return openMenu(T, [{ sep: 'Alimentation' }, ...buy(['pain', 'fromage', 'tomate', 'salade', 'oeuf', 'pates', 'viande', 'fruits', 'sucre', 'grains', 'legumes']), { sep: 'Boissons' }, ...buy(['eau', 'soda', 'lait', 'jus']), { sep: 'Produits' }, ...buy(['savon', 'jerrycan', 'arrosoir', 'pioche', 'cle'])]);
     if (kind === 'cafe') return openMenu(T, [...buy(['cafe', 'croissant', 'biere', 'jus', 'sandwich', 'dessert']), { t: '🍽️ Consommer sur place : café + croissant — 6 $', fn: () => { if (payMoney(6)) { L.needs.soif = Math.min(100, L.needs.soif + 20); L.needs.faim = Math.min(100, L.needs.faim + 15); L.needs.sommeil = Math.min(100, L.needs.sommeil + 10); } } }]);
     if (kind === 'meubles') return openMenu(T, FURN.filter(f => soldHere(f[0], d.x, d.z)).map(([m, n, p]) => ({ pic: itemThumb('F:' + m), t: n + ' — ' + p + ' $', fn: async () => { if (!payMoney(p)) return; await loadInteriorPack(); give('F:' + m); banner('Acheté : ' + n + ' (inventaire → placer chez moi)', 1600); } })).map((r, i, a) => r), L.home === null ? 'Il te faut un logement pour placer les meubles (agence immobilière).' : 'Les meubles vont dans l’inventaire (I), puis « placer chez moi ».');
@@ -6050,15 +6062,15 @@ function serviceMenu(d) {
       const r = [{ sep: '📂 Mes biens : ' + (L.props.length ? L.props.map(p => (resName(doors[p.uid].of) ? resName(doors[p.uid].of) + ' · appt ' : '') + doors[p.uid].label + ' (' + MODE_LABEL[p.mode] + ')').join(', ') : 'aucun') }];
       for (const { x, d } of blds) { const free = unitsOf(x).filter(u => !u.npc && !propOf(u.id)); const min = free.length ? Math.min(...free.map(u => unitPrice(u, false))) : 0;
         r.push({ t: '🏢 ' + (resName(x) || 'Immeuble') + ' à ' + Math.round(d) + ' m — ' + free.length + ' appartement(s) libre(s)' + (free.length ? ' · dès ' + min + ' $' : '') + ' — GPS', fn: () => { L.gps = new THREE.Vector3(x.x, 0, x.z); L.gpsLabel = resName(x) || 'Immeuble'; } }); }
-      r.push({ sep: '🏪 Commerces et bureaux (achat = tu reçois le loyer · location = tu le paies)' }); { const shops = doors.filter(x => !x.unit && bizPrice(x) && x.service !== 'mairie' && x.service !== 'police').map(x => ({ x, dd: Math.hypot(x.x - here.x, x.z - here.z) })).sort((a, b) => a.dd - b.dd).slice(0, 8);
+      r.push({ sep: '🏪 Commerces et bureaux à acheter (tu reçois leur loyer chaque jour)' }); { const shops = doors.filter(x => !x.unit && bizPrice(x) && x.service !== 'mairie' && x.service !== 'police').map(x => ({ x, dd: Math.hypot(x.x - here.x, x.z - here.z), me: (L.biz || {})[x.id] ? 1 : 0 })).sort((a, b) => b.me - a.me || a.dd - b.dd); shops.length = Math.min(shops.length, 8 + shops.filter(q => q.me).length); // the player's own first, wherever they are (to sell one again or end a rental)
         for (const { x, dd } of shops) { r.push({ sep: (shopName(x) || bizKey(x)) + ' · ' + Math.round(dd) + ' m' }); for (const row of bizRows(x)) if (!row.sep) r.push(row); } }
       r.push({ sep: '🏭 Usines à vendre ou à louer' }); facSpots().forEach((s, i) => { const dd = Math.round(Math.hypot(s.pos.x - here.x, s.pos.z - here.z)); const fr = factoryRows(i); r.push({ sep: 'Usine à ' + dd + ' m' }); for (const x of fr) if (!x.sep) r.push(x); r.push({ t: 'GPS vers cette usine', fn: () => { L.gps = s.pos.clone(); L.gpsLabel = 'Usine'; } }); });
-      r.push({ sep: '📦 Entrepôts' }); for (const w of (WH.list || []).slice(0, 6)) r.push({ t: ECO.WAREHOUSE[w.size].n + ' à ' + Math.round(Math.hypot(w.d.x - here.x, w.d.z - here.z)) + ' m — acheter / louer sur place · GPS', fn: () => { L.gps = new THREE.Vector3(w.d.x, 0, w.d.z); L.gpsLabel = 'Entrepôt'; } });
+      r.push({ sep: '📦 Entrepôts' }); for (const w of (WH.list || []).slice().sort((a, b) => Math.hypot(a.d.x - here.x, a.d.z - here.z) - Math.hypot(b.d.x - here.x, b.d.z - here.z)).slice(0, 6)) r.push({ t: ECO.WAREHOUSE[w.size].n + ' à ' + Math.round(Math.hypot(w.d.x - here.x, w.d.z - here.z)) + ' m — acheter / louer sur place · GPS', fn: () => { L.gps = new THREE.Vector3(w.d.x, 0, w.d.z); L.gpsLabel = 'Entrepôt'; } });
       return openMenu(T, r, 'Appartements, usines et entrepôts. Max 2 résidences ; les autres biens peuvent être mis en location (investissement).');
     }
     if (kind === 'mairie') return openMenu(T, [
       { t: '🧾 Payer mes impôts (' + (L.taxes || 0) + ' $)', dis: !L.taxes, fn: () => { if (payMoney(L.taxes)) { L.taxes = 0; phoneNotify('🏛️ Impôts', 'Impôts payés'); } } },
-    { t: L.permis ? '🪪 Permis de conduire ✔' : '🪪 Permis de conduire — 100 $ (requis à la concession)', dis: L.permis, fn: () => { if (payMoney(100)) { L.permis = true; banner('Permis obtenu', 1200); } } },
+    { t: L.permis ? '🪪 Permis de conduire ✔' : '🪪 Permis de conduire — 100 $ (requis à la concession)', dis: L.permis, fn: () => { if (!L.permis && payMoney(100)) { L.permis = true; banner('Permis obtenu', 1200); } } },
       { t: '🤝 Aide sociale (+50 $, si moins de 20 $, toutes les 5 min)', dis: M.money + L.bank >= 20 || performance.now() - L.aide < 300000, fn: () => { M.money += 50; L.aide = performance.now(); updateMissionHud(); } },
       { t: myCompany() ? '🏭 Mon entreprise : ' + myCompany().name : '🏭 Créer mon entreprise', fn: () => { closeMenu(); FAC.mairie = true; FAC.cs = { step: 1 }; openFactory(); }, keep: false }, ...packMairieRows(),
       { t: '📋 Mes possessions', fn: openPossessions, keep: false }]);
@@ -6073,8 +6085,8 @@ function serviceMenu(d) {
       return openMenu(T, r, L.permis ? 'Le véhicule t’appartient : il apparaît dans tes possessions.' : 'Il faut le permis de conduire (mairie).');
     }
     if (kind === 'station') {
-      const car = nearestOwnCar() || player.inCar;
-      return openMenu(T, [{ sep: car ? 'Véhicule : essence ' + Math.round(car.fuel ?? 100) + ' %' : 'Gare ton véhicule devant la station' }, { t: (player.inCar && player.inCar.electric ? '🔋 Recharger' : '⛽ Faire le plein') + ' (0,40 $ par ' + (player.inCar && player.inCar.electric ? 'kWh' : 'litre') + (car ? ', ' + fuelPrice(car) + ' $' : '') + ')', dis: !car || car.noFuel || (car.fuel ?? 100) >= 100, fn: () => { const n = fuelPrice(car); if (payMoney(n)) car.fuel = 100; } }, ...buy(['jerrycan', 'eau', 'soda', 'sandwich'])]);
+      const car = player.inCar || nearestOwnCar() || carAtDoor(d), pump = pumpSpots.slice().sort((a, b) => Math.hypot(a.x - d.x, a.z - d.z) - Math.hypot(b.x - d.x, b.z - d.z))[0], hw = !!(pump && pump.hw), dry = hw && wevOn('penurie'), el = car && (car.electric || car.mot === 'elec'), full = car && (car.fuel ?? 100) >= 99.5, pr = car ? fuelPrice(car, hw) : 0;
+      return openMenu(T, [{ sep: !car ? 'Gare ton véhicule devant la station pour faire le plein' : dry ? 'Pénurie d’essence : cette station d’autoroute ne vend plus de carburant' : (car.name || 'Véhicule') + ' : ' + (el ? 'batterie ' : 'essence ') + Math.round(car.fuel ?? 100) + ' %' }, { t: (el ? '🔋 Recharger' : '⛽ Faire le plein') + (car && !full && !car.noFuel ? ' — ' + pr + ' $' : '') + ' (' + (hw ? '0,60' : '0,40') + ' $ par ' + (el ? 'kWh' : 'litre') + ')', dis: !car || car.noFuel || full || dry, fn: () => { if (payMoney(pr)) { car.fuel = 100; banner(el ? '🔋 Batterie pleine' : '⛽ Plein fait', 1200); } } }, ...buy(['jerrycan', 'eau', 'soda', 'sandwich'])]);
     }
   });
 }
@@ -6195,7 +6207,7 @@ function confirmPlace() {
   const e = { m: p.m, x, z, r: p.rot, y: p.y || 0, ...(p.res ? { def: 1, ...(p.res.kids ? { kids: p.res.kids } : {}), ...(p.res.sc ? { sc: p.res.sc } : {}) } : {}) }; furnOf(inside.door.id).push(e); spawnFurn(r, e); L.placing = null; decoUI(L.deco); banner('Meuble posé · touche-le en mode déco pour le déplacer', 1800); return true;
 }
 function setCol(r, e) { if (e.col) { const i = r.cols.indexOf(e.col); if (i >= 0) r.cols.splice(i, 1); } e.col = entryRect(r, e); if (!(e.y > 0.05) && !isFlat(e.m) && !WALL_IT.test(e.m)) r.cols.push(e.col); }
-function spawnFurn(r, e) { const o = makeObject(e.m); o.position.set(r.ox + e.x, e.y || 0, r.oz + e.z); o.rotation.y = e.r; if (e.sc) o.scale.setScalar(e.sc); r.group.add(o); e.o = o;
+function spawnFurn(r, e) { const o = makeObject(e.m); o.position.set(r.ox + e.x, e.y || 0, r.oz + e.z); o.rotation.y = e.r; if (e.sc) o.scale.setScalar(e.sc); r.group.add(o); e.o = o; if (e.m === 'I_Library' || (e.def && (/^I_RoomFurniture/.test(e.m) || (e.m === 'I_TV_Shelf' && e.y > 1)))) stow(o, BOOKSHELF, SHELF_BOOKS);
   for (const k of e.kids || []) { if (!proto[k.m]) continue; const c = makeObject(k.m); c.position.set(k.x, k.y, k.z); c.rotation.y = k.r; c.scale.setScalar(k.s || 1); o.add(c); }
   e.col = null; setCol(r, e); }
 function storeEntry(r, e) { // back to the inventory, with what stands on it
@@ -6297,6 +6309,12 @@ function decoCamera(dt) { const r = inside.room, cx0 = r.ox + r.w / 2, cz0 = r.o
   const cx = f ? cx0 + (f.x - cx0) * (1 - z) : cx0, cz = f ? cz0 + (f.z - cz0) * (1 - z) : cz0, h = (Math.max(r.w, r.d) * 0.95 + 3) * z + 2 * (1 - z);
   camera.position.lerp(_ct.set(cx, h, cz + r.d * 0.35 * z + 0.6 * (1 - z)), Math.min(1, dt * 6)); camera.lookAt(cx, 0, cz); controls.target.set(cx, 0, cz); }
 
+// a flat whose delivered furniture was already taken over by its owner keeps its own list: the delivered pieces he never moved follow the corrected places (sofa that faced the wall, television under the shelf, bed inside the wall)
+const FLAT_REFIT = [[/^I_Catpet_0[123]$/, 8.75, 9.4, 7.8, 9.45, Math.PI / 2], [/^I_Sofa_0[1357]$/, 5.9, 11.35, 6.3, 9.45, Math.PI / 2], [/^I_RoomTable_01$/, 7.1, 11.35, 7.8, 9.45, Math.PI / 2], [/^I_RoomTable_01$/, 11.95, 11.35, 11.98, 10.4, -Math.PI / 2], [/^I_TV$/, 12.0, 11.35, 12.05, 10.4, -Math.PI / 2], [/^I_TV_Shelf$/, 12.0, 11.35, 12.22, 10.4, -Math.PI / 2, 1.62], [/^P_.*_large_potted$/, 10.6, 12.0, 10.5, 11.6], [/^I_Bed1_0\d$/, 16.4, 11.0, 16.12, 11.0]];
+function flatRefit(uid) { const F = furnOf(uid), hit = []; for (const e of F) { if (!e.def) continue; const t = FLAT_REFIT.find(t => t[0].test(e.m) && Math.abs(e.x - t[1]) < 0.02 && Math.abs(e.z - t[2]) < 0.02); if (t) hit.push([e, t]); } if (!hit.length) return;
+  const rect = (m, x, z, rot, sc = 1) => { const f = footprint(m, rot); return [x + f.minx * sc, z + f.minz * sc, x + f.maxx * sc, z + f.maxz * sc]; }, moved = new Set(hit.map(h => h[0])), others = F.filter(e => !moved.has(e) && proto[e.m] && !isFlat(e.m)).map(e => rect(e.m, e.x, e.z, e.r, e.sc));
+  if (hit.some(([e, t]) => proto[e.m] && others.some(o => overl(rect(e.m, t[3], t[4], t[5] ?? e.r, e.sc), o, 0.02)))) return; // the owner has put something there: nothing is moved
+  for (const [e, t] of hit) { e.x = t[3]; e.z = t[4]; if (t[5] != null) e.r = t[5]; if (t[6] != null) e.y = t[6]; } }
 function onRoomBuilt(room, door) {
   addCounterRing(room); try { renderer.compile(room.group || scene, camera); } catch (e) {}
   if (door.type === 'service' || door.type === 'epicerie' || door.type === 'jouets' || door.type === 'lobby') { roomActor(hallPoints(4, room), room); if (chance(0.6)) roomActor(hallPoints(4, room), room); }
@@ -6304,7 +6322,7 @@ function onRoomBuilt(room, door) {
   else if (door.type === 'appart') room.spots = { bed: new THREE.Vector3(room.ox + 2.0, 0, room.oz + 1.6), bath: new THREE.Vector3(room.ox + 11.0, 0, room.oz + 6.8), kitchen: new THREE.Vector3(room.ox + 9.0, 0, room.oz + 1.4), chest: new THREE.Vector3(room.ox + 5.6, 0, room.oz + 0.6) };
   if (door.type === 'appart' && proto.K_Containers_Crate_Large) { /* chest */ }
   if (door.type === 'appart') { const c = proto['K_Containers_Box_Large'] ? makeObject('K_Containers_Box_Large') : null; if (c) { c.position.copy(room.spots.chest); room.group.add(c); } }
-  if (propOf(door.id)) { for (const e of furnOf(door.id)) spawnFurn(room, e); applyAllCov(room, door); }
+  if (propOf(door.id)) { flatRefit(door.id); for (const e of furnOf(door.id)) spawnFurn(room, e); applyAllCov(room, door); }
 }
 const chest = {};
 function openChest() {
@@ -6392,7 +6410,7 @@ function updateLife(dt) {
   // placement ghost
 
   if (L.sitting) { player.pos.x = L.sitting.x; player.pos.z = L.sitting.z; player.ch.o.position.y = player.pos.y - 0.35; n.sommeil = Math.min(100, n.sommeil + dt * 0.6); }
-  if (L.working) { const w = L.working; w.t -= dt; n.sommeil -= dt * 0.4; n.faim -= dt * 0.2; if (w.t <= 0) { L.working = null; document.getElementById('fade').style.display = 'none'; if (w.bank) { moneyTag('Intérim'); L.bank += w.payN; L.earned = (L.earned || 0) + w.payN; banner('Mission terminée +' + w.payN + ' $ (banque)', 2200); phoneNotify('👔 Intérim', w.label + ' : +' + w.payN + ' $ versés sur ton compte'); } else pay(w.payN, '💼 ' + w.label); } }
+  if (L.working) { const w = L.working; w.t -= dt; n.sommeil -= dt * 0.4; n.faim -= dt * 0.2; if (w.t <= 0) { L.working = null; document.getElementById('fade').style.display = 'none'; if (w.bank) { moneyTag('Intérim'); L.bank += w.payN; L.earned = (L.earned || 0) + w.payN; banner('Mission terminée +' + w.payN + ' $ (banque)', 2200); phoneNotify('👔 Intérim', w.label + ' : +' + w.payN + ' $ versés sur ton compte'); } else if (w.payN) pay(w.payN, '💼 ' + w.label); } }
   // needs decay on the game clock (1 real hour = 24 game hours, gm = game minutes elapsed this frame):
   // a full bar empties in 16 game h (hunger), 12 h (thirst), 24 h (hygiene), 20 h (sleep) = 40 / 30 / 60 / 50 real minutes; running costs 50 % more
   const run = keys.has('ShiftLeft') && !car, gm = dt * 1440 / DAY_SEC, rk = run ? 1.5 : 1;
@@ -6432,6 +6450,7 @@ function moneyTag(s) { NH.tag = s; NH.tagT = performance.now(); }
 function passiveIncome() { // per game day (rents arrive every RENT_PERIOD s = 2 game hours)
   let rent = 0, cost = 0;
   for (const p of L.props || []) { const u = doors[p.uid]; if (!u) continue; const r = unitRent(u, p.furnished) * (1440 / (RENT_PERIOD / 60 * 24)); if (p.own && p.mode === 'invest' && !(p.tenant > 0)) rent += r; else if (!p.own) cost += r; }
+  for (const id in L.biz || {}) { const b = L.biz[id], d = doors[id], p = d && (b.mode === 'buy' || b.mode === 'rent') && bizPrice(d); if (p) { if (b.mode === 'buy') rent += p.rent; else cost += p.rent; } }
   return { rent: Math.round(rent), cost: Math.round(cost) };
 }
 function trackMoney() {
@@ -6444,6 +6463,7 @@ function financesMenu() {
   menu(() => { const p = passiveIncome(), r = [{ sep: '📈 Revenus passifs (par jour de jeu)' }];
     r.push({ t: '🏠 Loyers reçus — +' + p.rent + ' $', fn: () => {} }); r.push({ t: '🔑 Loyers payés — −' + p.cost + ' $', fn: () => {} });
     for (const p2 of L.props || []) { const u = doors[p2.uid]; if (u && p2.own && p2.mode === 'invest') r.push({ t: '🏢 Appartement ' + u.label + (p2.tenant > 0 ? ' (en attente de locataire)' : '') + ' — +' + unitRent(u, p2.furnished) + ' $', fn: () => {} }); }
+    for (const id in L.biz || {}) { const b = L.biz[id], d = doors[id], q = d && (b.mode === 'buy' || b.mode === 'rent') && bizPrice(d); if (q) r.push({ t: '🏪 ' + (shopName(d) || bizKey(d)) + (b.mode === 'buy' ? ' (à toi)' : ' (loué)') + ' — ' + (b.mode === 'buy' ? '+' : '−') + q.rent + ' $', fn: () => {} }); }
     r.push({ sep: '🧾 Derniers mouvements' });
     const lg = (L.ledger || []).slice(-15).reverse(); if (!lg.length) r.push({ t: 'Aucun mouvement pour l’instant', dis: true, fn: () => {} });
     for (const e of lg) r.push({ t: (e.d > 0 ? '💵 ' : '💸 ') + (e.s || (e.d > 0 ? 'Entrée d’argent' : 'Dépense')) + ' (' + e.t + ') — ' + (e.d > 0 ? '+' : '−') + Math.abs(e.d).toLocaleString('fr-FR') + ' $', fn: () => {} });
@@ -6634,7 +6654,7 @@ function iput(name, x, z, rot = 0, y = 0, col = true, sc = 1) {
   if (!proto[name]) return null;
   const o = makeObject(name); if (/^K_/.test(name)) sc *= 0.45; o.userData.iput = { n: name, col: !!col };
   o.position.set(curRoom.ox + x, y, curRoom.oz + z); o.rotation.y = rot; o.scale.setScalar(sc);
-  curRoom.group.add(o);
+  curRoom.group.add(o); if (name === 'I_Library') stow(o, BOOKSHELF, SHELF_BOOKS); // no empty bookcase any more
   if (col) {
     const f = footprint(name, rot);
     if ((f.maxx - f.minx) > 0.25 || (f.maxz - f.minz) > 0.25) { const c = [curRoom.ox + x + f.minx * sc, curRoom.oz + z + f.minz * sc, curRoom.ox + x + f.maxx * sc, curRoom.oz + z + f.maxz * sc]; curRoom.cols.push(c); o.userData.col = c; const sf = { rect: c, top: y + f.h * sc, o }; (curRoom.surf = curRoom.surf || []).push(sf); o.userData.surf = sf; }
@@ -6645,21 +6665,70 @@ const topOf = (name, sc = 1) => proto[name] ? proto[name].bb.max.y * sc : 0.8;
 const pickExisting = (arr) => { const a = arr.filter(n => proto[n]); return a.length ? a[Math.floor(rnd() * a.length)] : null; };
 function iputOn(baseName, items, x, z, rot, n = 4, spread = 0.5, sc = 1) {
   const y = topOf(baseName);
-  for (let k = 0; k < n; k++) { const it = pickExisting(items); if (!it) continue; const a = rot, lx = n > 1 ? -spread + (2 * spread) * k / (n - 1) : 0, lz = 0; const bb = proto[it] && proto[it].bb, dim = bb ? Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) : 0, s2 = dim > 0 ? Math.min(sc, 0.55 / dim) : sc; /* nothing on a shelf bigger than the shelf itself */ iput(it, x + lx * Math.cos(a) + lz * Math.sin(a), z - lx * Math.sin(a) + lz * Math.cos(a), a, y, false, s2); } // evenly spaced along the shelf / table, facing its front
+  for (let k = 0; k < n; k++) { const it = pickExisting(items); if (!it) continue; const a = rot, lx0 = n > 1 ? -spread + (2 * spread) * k / (n - 1) : 0, lz = 0; const bb = proto[it] && proto[it].bb, dim = bb ? Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) : 0, s2 = dim > 0 ? Math.min(sc, 0.55 / dim) : sc; /* nothing on a shelf bigger than the shelf itself */ const wb = proto[baseName] ? Math.max(0, (proto[baseName].bb.max.x - proto[baseName].bb.min.x) / 2 - (bb ? (bb.max.x - bb.min.x) * s2 / 2 : 0)) : 9, lx = Math.max(-wb, Math.min(wb, lx0)); /* nor over its edge */ iput(it, x + lx * Math.cos(a) + lz * Math.sin(a), z - lx * Math.sin(a) + lz * Math.cos(a), a, y, false, s2); } // evenly spaced along the shelf / table, facing its front
 }
 // room shell: W x D tiles of 2.5 m, door gap on the south wall at tile doorI
+// ---- tidy storage (Dec 2026): what is stored stands ON the boards of the shelf, never in the air above, beside or in front of it.
+// boards measured on the models of the packs: [height, free height above, from, to (along the shelf), back, front (depth)]; ax: the shelf runs along its local x (front +z) or its local z (front -x)
+const BOARDS = {
+  R_StandShelf_1_A: { ax: 'z', b: [[0.08, 0.29, -0.43, 0.43, -0.21, 0.22], [0.42, 0.26, -0.43, 0.43, -0.21, 0.22], [0.73, 0.22, -0.43, 0.43, -0.21, 0.22], [1.0, 0.42, -0.43, 0.43, -0.24, -0.02]] },
+  I_Library: { ax: 'x', b: [0.03, 0.36, 0.70, 1.04, 1.39, 1.73].map(y => [y, 0.29, -0.5, 0.5, -0.12, 0.13]) },
+  G_Shelf_1: { ax: 'x', b: [[0.19, 0.28, -0.55, 0.55, -0.07, 0.13]] },
+  I_TV_Shelf: { ax: 'x', b: [[0.02, 0.4, -1.1, 1.1, -0.15, 0.16]] },
+  I_RoomFurniture_01: { ax: 'x', b: [[0.13, 0.3, -0.24, 0.24, -0.08, 0.12], [0.46, 0.29, -0.24, 0.24, -0.08, 0.12], [0.78, 0.28, -0.24, 0.24, -0.08, 0.12]] },
+  I_RoomFurniture_03: { ax: 'x', b: [[0.01, 0.35, -0.21, 0.21, -0.15, 0.2], [0.39, 0.34, -0.21, 0.21, -0.15, 0.2]] },
+  I_RoomFurniture_02: { ax: 'x', b: [[0.02, 0.26, -0.24, 0.24, -0.2, 0.22], [0.32, 0.18, -0.24, 0.24, -0.2, 0.22]] },
+  G_Table_1: { ax: 'x', b: [[-0.5, 0.25], [-0.25, 0.49], [0.01, 0.49], [0.26, 0.25]].map(([v, u]) => [0.9, 0.5, -u, u, v, v + 0.24]) }, // round table: four rows, shorter at the edge
+};
+// goods: list of { n: names (drawn one by one: books of all colours), r: [min, max] of the same kind side by side } or plain names; o: { sc, rows (in depth), sep, lay (long tools laid flat), run, gap, top }
+// own random (made from the place of the shelf): the draw of the room, hence its people, is never touched. One instanced mesh per model: a full shelf costs a few draws
+const GOODS_SC = n => /^K_/.test(n) ? 0.45 : /^G_/.test(n) ? 1.55 : /^T_[a-z]/.test(n) ? 0.42 : 1.1;
+const _gU = new THREE.Vector3(), _gY = new THREE.Vector3(0, 1, 0), _gV = new THREE.Vector3(), _gM = new THREE.Matrix4(), _gT = new THREE.Matrix4(), _gS = new THREE.Matrix4();
+function stow(o, goods, opt = {}) {
+  if (!o) return o; const B = BOARDS[o.userData.name]; if (!B) return o;
+  const old = o.children.find(c => c.userData.goods); if (old) o.remove(old);
+  const pool = goods.map(g => typeof g === 'string' ? { n: [g] } : g).map(g => ({ ...g, n: g.n.filter(n => proto[n] && proto[n].parts) })).filter(g => g.n.length); if (!pool.length) return o;
+  const m40 = v => Math.round((((v % 40) + 40) % 40) * 10); /* place inside the room: rooms are 40 m apart */ const R = srand(keyHash(m40(o.position.x) + '/' + m40(o.position.z) + '/' + Math.round(o.position.y * 10) + (opt.key || ''))), at = new Map();
+  const fit = (n, H, Lw, D) => { const b = proto[n].bb, d = [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z]; let ax = [0, 1, 2]; // which side of the model goes along the shelf, up, in depth
+    if (opt.lay && (d[1] > 1.45 * Math.max(d[0], d[2]) || Math.min(d[0], d[2]) < 0.3 * d[1])) { const q = [0, 1, 2].sort((i, j) => d[j] - d[i]); ax = [q[0], q[2], q[1]]; } // a long tool lies flat along the board
+    const s = Math.min((opt.sc || 1) * GOODS_SC(n), H / d[ax[1]], D / d[ax[2]], Lw / d[ax[0]]); return { n, s, ax, w: d[ax[0]] * s, h: d[ax[1]] * s, d: d[ax[2]] * s, c: b.getCenter(new THREE.Vector3()) }; };
+  B.b.forEach(([y, H, u0, u1, v0, v1], bi) => { if (opt.boards && !opt.boards.includes(bi)) return;
+    const line = []; let u = u0, miss = 0, last = null; const gap = opt.gap ?? 0.02;
+    while (u < u1 - 0.03 && miss < 5 && line.length < 80) { let g = pool[Math.floor(R() * pool.length)]; if (g === last && pool.length > 1) g = pool[(pool.indexOf(g) + 1) % pool.length];
+      const q = fit(g.n[0], H - 0.015, u1 - u0, v1 - v0), max = Math.floor((u1 - u + gap + 1e-6) / (q.w + gap)); if (max < 1) { miss++; last = g; continue; }
+      const r = g.r || opt.run || [2, 4], c = Math.min(max, r[0] + Math.floor(R() * (r[1] - r[0] + 1))), nv = Math.max(1, Math.min(opt.rows || 1, Math.floor((v1 - v0 + 0.012) / (q.d + 0.012))));
+      for (let k = 0; k < c; k++) { const m = g.n.length > 1 ? fit(g.n[Math.floor(R() * g.n.length)], H - 0.015, u1 - u0, v1 - v0) : q; for (let j = 0; j < nv; j++) line.push([m, u + q.w / 2, v1 - q.d / 2 - j * (q.d + 0.012)]); u += q.w + gap; }
+      last = g; u += (opt.sep ?? 0.02) * (opt.sepR ? R() : 1); }
+    if (!line.length) return; const end = Math.max(...line.map(l => l[1] + l[0].w / 2)), sh = opt.left ? 0 : Math.max(0, (u1 - end) / 2);
+    for (const [m, lu, lv] of line) { const U = lu + sh, a = at.get(m.n) || at.set(m.n, []).get(m.n);
+      if (B.ax === 'z') { _gU.set(0, 0, 1); _gV.set(-1, 0, 0); } else { _gU.set(1, 0, 0); _gV.set(0, 0, 1); }
+      const img = []; img[m.ax[0]] = _gU.clone(); img[m.ax[1]] = _gY.clone(); img[m.ax[2]] = _gV.clone(); if (img[0].clone().cross(img[1]).dot(img[2]) < 0) img[m.ax[0]].negate(); // never mirrored
+      const p = B.ax === 'z' ? [-lv, y + m.h / 2, U] : [U, y + m.h / 2, lv];
+      a.push(_gM.makeTranslation(p[0], p[1], p[2]).multiply(_gT.makeBasis(img[0], img[1], img[2])).multiply(_gS.makeScale(m.s, m.s, m.s)).multiply(_gT.makeTranslation(-m.c.x, -m.c.y, -m.c.z)).clone()); } });
+  const G = new THREE.Group(); G.userData.goods = [goods, opt]; for (const [n, ms] of at) for (const part of proto[n].parts) { const im = new THREE.InstancedMesh(part.geo, instMat(part.mat), ms.length); ms.forEach((m, i) => im.setMatrixAt(i, _gT.multiplyMatrices(m, part.mtx))); im.receiveShadow = true; im.userData.good = n; im.computeBoundingSphere(); G.add(im); }
+  o.add(G); return o;
+}
+const BOOKSHELF = [{ n: ['I_Book_01', 'I_Book_02', 'I_Book_03', 'I_Book_04'], r: [5, 10] }, { n: ['I_Book_03', 'I_Book_01'], r: [3, 6] }, { n: ['I_PhotoFrame'], r: [1, 1] }, { n: ['I_Book_02', 'I_Book_04'], r: [4, 8] }, { n: ['I_Candle_02'], r: [1, 2] }], SHELF_BOOKS = { gap: 0.004, sep: 0.1, sepR: 1 };
+const SHELF_ARCH = [{ n: ['K_Containers_Box_Medium'], r: [1, 2] }, { n: ['K_Containers_Box_Small'], r: [2, 4] }, { n: ['I_Book_01', 'I_Book_02', 'I_Book_03', 'I_Book_04'], r: [4, 9] }];
+const SHELF_FOOD = [{ n: ['G_Can_1', 'G_Can_2', 'G_Can_3'], r: [3, 6] }, { n: ['K_Food_Crate_Large_Empty'], r: [1, 1] }, { n: ['G_Bottle_1', 'G_Bottle_2'], r: [3, 5] }, { n: ['K_Food_Flour'], r: [2, 3] }, { n: ['K_Containers_Box_Small'], r: [1, 3] }, { n: ['G_Milk_1', 'G_Milk_2'], r: [3, 6] }, { n: ['K_Food_Crate_Large_Apples'], r: [1, 1] }];
+// back of a piece on a wall: side N / S / W / E, place along it, wall line (outer wall when left out); 3 cm of air, never inside the wall
+function atWall(side, n, along, line = null, y = 0, col = true, gap = 0.03) { if (!n || !proto[n]) return null; const ns = side === 'N' || side === 'S', neg = side === 'S' || side === 'E'; if (line == null) line = neg ? (ns ? curRoom.d : curRoom.w) : 0;
+  const rack = BOARDS[n] && BOARDS[n].ax === 'z', b = proto[n].bb, k = /^K_/.test(n) ? 0.45 : 1, t = (curRoom.wt || 0.08) + gap + (rack ? b.max.x : -b.min.z) * k, p = neg ? line - t : line + t; // stand shelves: front on their local -x
+  const rot = (side === 'N' ? 0 : side === 'S' ? Math.PI : side === 'W' ? Math.PI / 2 : -Math.PI / 2) + (rack ? Math.PI / 2 : 0); return ns ? iput(n, along, p, rot, y, col) : iput(n, p, along, rot, y, col); }
+const skipDraw = (n) => { for (let k = 0; k < n; k++) rnd(); }; // keeps the room's draw in step (its people come from it) where products are no longer drawn one by one
 // storage: boxes lined up and stacked (no random scatter): rows along the area, same orientation, 2-3 high depending on their size
 function stockPile(list, x0, z0, x1, z1, n, solid) { const L = list.filter(k => proto[k]); if (!L.length) return; let placed = 0, x = x0, z = z0, rowD = 0;
-  while (placed < n) { const nm = L[placed % L.length], f = footprint(nm, 0), w = f.maxx - f.minx, d = f.maxz - f.minz, h = proto[nm].bb.max.y - proto[nm].bb.min.y;
-    if (x + w > x1) { x = x0; z += rowD + 0.15; rowD = 0; } if (z + d > z1) break; const lv = Math.max(1, Math.min(3, Math.floor(1.3 / Math.max(0.2, h))));
+  while (placed < n) { const nm = L[placed % L.length], ks = /^K_/.test(nm) ? 0.45 : 1 /* the size they are really put at: they used to float one above the other */, f0 = footprint(nm, 0), f = { minx: f0.minx * ks, maxx: f0.maxx * ks, minz: f0.minz * ks, maxz: f0.maxz * ks }, w = f.maxx - f.minx, d = f.maxz - f.minz, h = (proto[nm].bb.max.y - proto[nm].bb.min.y) * ks;
+    if (x + w > x1) { x = x0; z += rowD + 0.15; rowD = 0; } if (z + d > z1) break; const lv = Math.max(1, Math.min(3, Math.floor(1.3 / Math.max(0.15, h))));
     for (let k = 0; k < lv && placed < n; k++, placed++) iput(nm, x + w / 2 - (f.minx + f.maxx) / 2, z + d / 2 - (f.minz + f.maxz) / 2, 0, k * h, !!solid && k === 0);
     x += w + 0.1; rowD = Math.max(rowD, d); } }
 function shell(W, D, floor, wall, doorI) {
   const r = curRoom, T = 2.5;
-  r.w = W * T; r.d = D * T;
+  r.w = W * T; r.d = D * T; r.wt = proto[wall] ? Math.max(-proto[wall].bb.min.z, proto[wall].bb.max.z) : 0.08; // half the thickness of the walls
+  const fk = proto[floor] ? T / (proto[floor].bb.max.x - proto[floor].bb.min.x) : 1; // I_Floor_20 is a 1.25 m tile: laid at 2.5 m like the others (three quarters of the floor were missing)
   r.walls = { N: new THREE.Group(), S: new THREE.Group(), W: new THREE.Group(), E: new THREE.Group() };
   for (const k in r.walls) r.group.add(r.walls[k]);
-  for (let i = 0; i < W; i++) for (let j = 0; j < D; j++) iput(floor, i * T + T / 2, j * T + T / 2, 0, -topOf(floor), false);
+  for (let i = 0; i < W; i++) for (let j = 0; j < D; j++) { const o = iput(floor, i * T + T / 2, j * T + T / 2, 0, -topOf(floor), false); if (o && fk > 1.01) o.scale.set(fk, 1, fk); }
   r.wseg = r.wseg || []; r.wcols = r.wcols || [];
   const wallAt = (side, cx, cz, rot) => { const o = makeObject(wall); o.position.set(r.ox + cx, 0, r.oz + cz); o.rotation.y = rot; r.walls[side].add(o); r.wseg.push({ x: cx, z: cz, rot, len: T, m: wall }); };
   for (let i = 0; i < W; i++) {
@@ -6768,31 +6837,34 @@ function stock(items, x0, x1, z, y, rot = 0, rows = 2, sc = 1.6, depth = 0.18) {
     }
   }
 }
-function wallShelves(x, z0, z1, side, items, levels = [0.75, 1.25, 1.75]) { // planks on a side wall, along z
-  const rot = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-  for (let z = z0; z + 1.16 <= z1; z += 1.2) for (const y of levels) { iput('G_Shelf_1', x, z + 0.58, rot, y, false); stock(items, z + 0.05, z + 1.11, x, y + 0.1, Math.PI / 2, 1, 1.5); }
+function wallShelves(side, z0, z1, items, levels = [0.75, 1.25, 1.75]) { // planks on a side wall, along z, products lined up on them
+  const at = []; for (let z = z0; z + 1.16 <= z1; z += 1.2) at.push(z + 0.58); skipDraw(at.length * levels.length);
+  const win = curRoom.wt > 0.1, zs = win ? [2.5, 5, 7.5, 10].filter(z => z > z0 - 0.1 && z < z1 + 0.1) : at; // walls with a window in the middle of every 2.5 m: the planks go between the windows, not across them
+  for (const z of zs) for (const y of levels) stow(atWall(side, 'G_Shelf_1', z, null, y, false, 0), items, { run: [3, 6], rows: 2, sep: 0.05, key: y });
 }
+// what the shops really have in the packs (names checked), same kind side by side on the boards
+const SHELF_DRY = [['Jar_1_A', 'Jar_1_D', 'Jar_1_G'], ['Jar_2_A', 'Jar_2_E', 'Jar_2_I'], ['Jar_3_B', 'Jar_3_F', 'Jar_3_K'], ['BagFood_1_A'], ['BagFood_1_C'], ['BagFood_2_B'], ['Ketchap'], ['G_Can_1'], ['G_Can_2'], ['G_Can_3'], ['G_Milk_1'], ['G_Milk_2'], ['G_Milk_3'], ['G_Juice_Carton_1'], ['G_Juice_Carton_4'], ['G_Bottle_1'], ['G_Bottle_2'], ['G_Bottle_4'], ['G_Fish_Can_1'], ['G_Fish_Can_3'], ['G_Honey_Container'], ['G_Salt_Pot_1'], ['G_Food_Box']].map(n => ({ n }));
+const SHELF_BAKE = [['Bread_1_A', 'Bread_1_B', 'Bread_1_C'], ['Cake_1_A'], ['Cake_1_B'], ['Cookie_1_A', 'Cookie_2_B'], ['Donat_1_B', 'Donat_1_C', 'Donat_1_D'], ['G_Croissant'], ['G_Donut_1', 'G_Donut_2', 'G_Donut_3'], ['G_Cake_1'], ['G_Chocolate_2'], ['G_Pizza'], ['G_Cheese_1']].map(n => ({ n }));
+const SHELF_FRUIT = [['G_Apple_1'], ['G_Apple_2'], ['G_Orange'], ['G_Lemon'], ['G_Tomato'], ['G_Pear'], ['G_Peach'], ['G_Potato'], ['G_Eggplant_1'], ['G_Pepper_1'], ['G_Pepper_2'], ['G_Cucumber'], ['G_Carrot']].map(n => ({ n, r: [3, 9] }));
+const SHELF_PHARMA = [['G_Pills_1'], ['G_Pills_2'], ['G_Pills_3'], ['G_Fluid_Soap_1'], ['G_Fluid_Soap_2'], ['G_Fluid_Soap_3'], ['G_Bottle_3'], ['G_Bottle_5'], ['G_Solid_Soap_1', 'G_Solid_Soap_2']].map(n => ({ n, r: [4, 8] }));
 function buildEpicerie(food) {
   shell(5, 4, pickExisting(['I_Floor_03', 'I_Floor_05', 'I_Floor_08', 'I_Floor_12']), pickExisting(['I_Wall_02', 'I_Wall_09', 'I_Wall_10']), 2);
   const R = curRoom; R.shelves = [];
-  // fresh produce stand: Kay Lousberg vegetable crates along the west wall, two levels
-  for (let k = 0; k < 6; k++) { const n = 'CR_' + CR_NAMES[k % 4]; iput(n, 0.45, 4.6 + k * 0.7, Math.PI / 2); if (k % 2 === 0) iput('CR_' + CR_NAMES[(k + 1) % 4], 0.45, 4.6 + k * 0.7, Math.PI / 2, 0.42, false); }
   // refrigerated wall (north)
   const fr = ['G_Fridge_1', 'G_Fridge_2', 'G_Fridge_3'].filter(n => proto[n]);
   for (let k = 0; k < 9 && fr.length; k++) iput(fr[k % fr.length], 1.6 + k * 1.05, 0.55, 0);
-  // two aisles of stand shelves, products in rows on top
-  const st = proto.R_StandShelf_1_A ? 'R_StandShelf_1_A' : null, y = st ? topOf(st) : 0.9;
-  for (const [z, items] of [[3.6, GROCERY], [6.0, BAKERY]]) {
-    for (let k = 0; k < 6; k++) if (st) iput(st, 2.5 + k * 1.0, z, Math.PI / 2);
-    stock(items, 2.0, 8.0, z, y, 0, 3, 1.6, 0.16);
-    R.shelves.push(new THREE.Vector3(R.ox + 4, 0, R.oz + z + 0.9), new THREE.Vector3(R.ox + 7, 0, R.oz + z + 0.9));
+  // two aisles of stand shelves: the four boards of every shelf are filled, facing the entrance
+  for (const [z, items] of [[3.6, SHELF_DRY], [6.0, SHELF_BAKE]]) {
+    for (let k = 0; k < 6; k++) stow(iput('R_StandShelf_1_A', 2.5 + k * 1.0, z, Math.PI / 2), items, { run: [3, 7], rows: 2, sep: 0.05 });
+    skipDraw(3); R.shelves.push(new THREE.Vector3(R.ox + 4, 0, R.oz + z + 0.9), new THREE.Vector3(R.ox + 7, 0, R.oz + z + 0.9));
   }
-  // wall shelves (west) and fruit tables
-  wallShelves(0.25, 2.0, 8.2, -1, GROCERY);
-  for (const [x, z] of [[10.6, 3.4], [10.6, 5.2]]) { iput('G_Table_1', x, z); stock(PRODUCE, x - 0.6, x + 0.6, z, topOf('G_Table_1'), 0, 4, 1.8, 0.28); R.shelves.push(new THREE.Vector3(R.ox + x - 1.1, 0, R.oz + z)); }
+  wallShelves('W', 2.0, 8.2, SHELF_DRY); // west wall: planks only, nothing standing under or in front of them
+  // fruit and vegetables on the right: two tables, and the vegetable crates (they stood under the wall shelves) along the east wall, two high
+  for (const [x, z] of [[10.2, 3.4], [10.2, 5.2]]) { stow(iput('G_Table_1', x, z), SHELF_FRUIT, { run: [9, 9], sep: 0.03 }); skipDraw(4); R.shelves.push(new THREE.Vector3(R.ox + x - 1.1, 0, R.oz + z)); }
+  for (let k = 0; k < 6; k++) { atWall('E', 'CR_' + CR_NAMES[k % 4], 1.75 + k * 0.64); if (k % 2 === 0) atWall('E', 'CR_' + CR_NAMES[(k + 1) % 4], 1.75 + k * 0.64, null, topOf('CR_' + CR_NAMES[k % 4]), false); }
   for (const [n, x, z] of [['K_Food_Crate_Large_Apples', 1.0, 8.9], ['K_Food_Basket_A_Berries', 2.1, 9.3], ['K_Food_Barrel_Fish', 3.1, 8.9]]) iput(n, x, z, 0);
   // checkout: kitchen counter + screen + laptop (no cash-register model in the packs)
-  if (proto.G_Kitchen_Cabinet_1) { iput('G_Kitchen_Cabinet_1', 9.9, 7.6, 0); const t = topOf('G_Kitchen_Cabinet_1'); iput('G_Screen_1', 9.2, 7.5, Math.PI, t, false); iput('G_Laptop_1', 10.6, 7.5, Math.PI, t, false); }
+  if (proto.G_Kitchen_Cabinet_1) { iput('G_Kitchen_Cabinet_1', 9.9, 7.6, 0); const t = 0.85; /* the worktop (the model's highest point is the rim of its sink) */ iput('G_Screen_1', 8.9, 7.55, Math.PI, t, false); iput('G_Laptop_1', 10.8, 7.6, Math.PI, t, false); }
   roomNPC(9.9, 7.0, 'Idle_A-loop', 0); curRoom.counter = new THREE.Vector3(curRoom.ox + 9.9, 0, curRoom.oz + 8.5); roomNPC(5, 4.9, 'LookingAround-loop', 0); if (chance(0.5)) roomNPC(7.5, 7.2, 'Idle_B-loop', Math.PI);
 }
 // gym (the GymSign shop): reception desk at the entrance, machines on mats, free weights on the wall side, boxing corner, members training
@@ -6806,11 +6878,11 @@ function buildGym(toys) {
   counter(9.6, 10.0, 2); roomNPC(9.6, 9.3, 'Idle_A-loop', 0); R.counter = new THREE.Vector3(R.ox + 9.6, 0, R.oz + 11.2); labelAt('Accueil · abonnements', 9.6, 12.2, Math.PI);
   // machines in a row on mats, 2.6 m apart
   const spots = []; machines.forEach((g, i) => { const x = 1.8 + (i % 5) * 2.6, z = i < 5 ? 2.2 : 5.6; if (mats.length) iput(mats[i % mats.length], x, z, 0, 0.01, false); iput(g, x, z, 0); spots.push({ x, z: z + 1.5, face: Math.PI }); });
-  // free weights lined up along the left wall like on a rack
-  if (proto.R_StandShelf_1_A && weights.length) { for (let k = 0; k < Math.ceil(weights.length / 3); k++) { const z = 5.0 + k * 1.1; iput('R_StandShelf_1_A', 0.45, z, Math.PI / 2); iputOn('R_StandShelf_1_A', weights.slice(k * 3, k * 3 + 3), 0.45, z, Math.PI / 2, Math.min(3, weights.length - k * 3), 0.35); } } else weights.forEach((g, i) => iput(g, 0.6, 5.0 + i * 0.7, Math.PI / 2, 0, false)); // free weights on a real rack, not lying on the floor
+  // free weights on two racks standing flat against the left wall, on their boards (they were in the wall, the weights in the air)
+  if (proto.R_StandShelf_1_A && weights.length) { const vol = n => size(n), W2 = weights.slice().sort((p, q) => vol(p) - vol(q)); for (let k = 0; k < Math.ceil(weights.length / 3); k++) { const L3 = W2.slice(k * 3, k * 3 + 3), rk = atWall('W', 'R_StandShelf_1_A', 5.0 + k * 1.02); stow(rk, L3, { sc: 1.05, run: [2, 4], rows: 2, sep: 0.03, boards: [0, 1, 2] }); } skipDraw(weights.length); } else weights.forEach((g, i) => iput(g, 0.6, 5.0 + i * 0.7, Math.PI / 2, 0, false));
   // boxing corner + hoop
-  bigBox.slice(0, 2).forEach((b, i) => iput(b, 13.6, 1.6 + i * 2.4, -Math.PI / 2)); if (net) iput(net, 14.4, 7.4, -Math.PI / 2);
-  PLANT('large', 0.8, 11.8); PLANT('medium', 14.2, 11.8);
+  bigBox.slice(0, 2).forEach((b, i) => iput(b, 13.6, 1.6 + i * 2.4, -Math.PI / 2)); if (net) atWall('E', net, 7.4, null, 1.75, false); // the hoop hangs on the wall (it lay on the floor)
+  PLANT('large', 0.95, 11.6); PLANT('medium', 14.2, 11.8);
   const pts = spots.map(s => ({ ...s, clip: pick(['Idle_B-loop', 'LookingAround-loop']) }));
   bigBox.slice(0, 2).forEach((b, i) => pts.push({ x: 12.4, z: 1.6 + i * 2.4, face: Math.PI / 2, clip: 'FightM_Combo_A' }));
   for (let k = 0; k < Math.min(3, Math.floor(pts.length / 2)); k++) roomActor(pts.slice(k * 2).concat(pts.slice(0, k * 2)));
@@ -6836,14 +6908,16 @@ function buildJouets(toys) {
 function buildEntrepot() {
   shell(6, 4, pickExisting(['I_Floor_03', 'I_Floor_05', 'I_Floor_08', 'I_Floor_12', 'I_Floor_10', 'I_Floor_14', 'I_Floor_20']), pickExisting(['I_Wall_13', 'I_Wall_14', 'I_Wall_02']), 3);
   const kk = Object.keys(proto).filter(n => n.startsWith('K_'));
-  const big = kk.filter(n => /Containers|Pile|Stack|Barrel|Crate/.test(n)), smallk = kk.filter(n => !big.includes(n));
-  for (let row = 0; row < 3; row++) for (let i = 0; i < 6; i++) {
+  const big = kk.filter(n => /Containers|Pile|Stack|Barrel|Crate/.test(n));
+  const GOODS = [['K_Containers_Box_Small'], ['K_Containers_Box_Medium'], ['K_Containers_Box_Large'], ['K_Containers_Crate_Small_Green'], ['K_Containers_Crate_Small_Grey'], ['K_Textiles_A'], ['K_Fuel_A_Jerrycan', 'K_Fuel_B_Jerrycan'], ['K_Food_Crate_Large_Apples'], ['K_Food_Flour'], ['K_Iron_Bar', 'K_Copper_Bar'], ['K_Parts_Pile_Small']].map(n => ({ n, r: [1, 3] }));
+  const TOOLS = ['axe', 'hammer', 'mallet', 'saw', 'wrench_A', 'wrench_B', 'handplane', 'handdrill', 'bucket_metal', 'lantern', 'pickaxe', 'shovel', 'tongs', 'rope_bundle_A', 'rope_bundle_B', 'chisel', 'screwdriver_A_long_color'].map(n => ({ n: ['T_' + n], r: [1, 3] }));
+  for (let row = 0; row < 3; row++) for (let i = 0; i < 6; i++) { // goods and tools on the boards of the shelves (they hung in the air beside them)
     const x = 1.5 + i * 2.2, z = 1.2 + row * 2.6;
     if (x > 6 && x < 9 && row === 2) continue;
-    iput('R_StandShelf_1_A', x, z, 0); iputOn('R_StandShelf_1_A', row === 1 ? T_NAMES.map(n => 'T_' + n) : smallk, x, z, 0, 3, 0.4);
+    stow(iput('R_StandShelf_1_A', x, z, 0), row === 1 ? TOOLS : GOODS, { lay: row === 1, rows: row === 1 ? 1 : 2, sep: 0.04 }); skipDraw(3);
   }
-  stockPile(big.slice(0, 6), 0.8, 7.8, 14.2, 9.6, 14);
-  for (let k = 0; k < 6; k++) iput(pickExisting(CR_NAMES.map(n => 'CR_' + n)), 1 + k * 0.7, 9.4, 0); iput('T_anvil', 13.6, 8.4, 0.3); iput('T_grindstone', 12.2, 9.2);
+  stockPile(big.slice(0, 6), 0.35, 7.7, 3.2, 9.0, 14, true); // against the west side: the way in from the entrance stays free
+  for (let k = 0; k < 6; k++) iput(pickExisting(CR_NAMES.map(n => 'CR_' + n)), 1 + k * 0.7, 9.4, 0); iput('T_anvil', 13.6, 7.9, 0, 0, true, 0.6); iput('T_grindstone', 13.7, 9.05, 0, 0, true, 0.6); // (the grindstone, 2.3 m long, went through the wall and into the anvil)
   roomNPC(4, 8.8, 'LookingAround-loop', 0); roomNPC(11, 6.4, 'Idle_A-loop', Math.PI);
 }
 
@@ -7894,7 +7968,7 @@ function comptoirRows() {
 // ---- deliveries (phase 5): order destinations are real places of the city
 const DEST_SVC = { 'Restaurant de la ville': { type: 'resto' }, 'Supermarché': { svc: 'supermarche' }, 'Café / Bar': { svc: 'cafe' }, 'Hôtel': { svc: 'hotel' }, 'Magasin de meubles': { svc: 'meubles' }, 'Fleuriste': { svc: 'fleuriste' },
   'Concession auto': { svc: 'concession' }, 'Bureaux': { svc: 'bureaux' }, 'Agence immobilière': { svc: 'immobilier' }, 'Mairie (travaux publics)': { svc: 'mairie' }, 'Mairie (véhicules de service)': { svc: 'mairie' },
-  'Station-service': { job: 'gas' }, 'Garage': { job: 'garage' }, 'Agence de taxis': { job: 'taxi' }, 'Dépôt de livraison': { job: 'delivery' }, 'Entrepôt logistique': { job: 'warehouse' },
+  'Station-service': { svc: 'station' }, 'Garage': { job: 'garage' }, 'Agence de taxis': { job: 'taxi' }, 'Dépôt de livraison': { job: 'delivery' }, 'Entrepôt logistique': { job: 'warehouse' },
   'Usine de mobilier': { job: 'factory' }, 'Usine d’assemblage automobile': { job: 'factory' }, 'Chantier de la ville': { site: true } };
 function factoryPos() { const f = myFactory(), s = f ? facSpots()[f.i] : null; return s ? s.pos : player.pos; } // the player's own factory (was: the first factory of the map)
 function destPos(o) {
@@ -8540,7 +8614,8 @@ function agencyProfiles(d) { L.agency = L.agency || {}; const A = L.agency[d.id]
     list.push({ id: 'p' + GT.day + '_' + i + '_' + Math.floor(Math.random() * 1e6), name: npcFullName(), spec, xp: L2[lv].xp + Math.floor(Math.random() * ((L2[lv + 1] ? L2[lv + 1].xp : L2[lv].xp + 2000) - L2[lv].xp) * 0.5) }); }
   L.agency[d.id] = { day: GT.day, list }; return list; }
 function freePosts(co) { const e = co.employees || [], trucks = truckCount(); return { fabrication: ECO.machineCount(co) - e.filter(x => x.role === 'fabrication').length, chauffeur: trucks - e.filter(x => x.role === 'chauffeur').length }; }
-function recruitMenu(d) { const co = myCompany(); if (!co) return openMenu('🧑‍💼 Recrutement', [{ sep: 'Il te faut une entreprise (créée à la mairie) pour recruter.' }]);
+function recruitMenu(d) { menu(() => recruitRows(d)); }
+function recruitRows(d) { const co = myCompany(); if (!co) return openMenu('🧑‍💼 Recrutement', [{ sep: 'Il te faut une entreprise (créée à la mairie) pour recruter.' }]);
   const list = agencyProfiles(d), fp = freePosts(co), r = [{ sep: 'Profils du jour (renouvelés chaque jour) · postes libres : ' + Math.max(0, fp.fabrication) + ' ouvrier(s) (1 par machine), ' + Math.max(0, fp.chauffeur) + ' chauffeur(s) (1 par camion)' }];
   for (const p of list) { const lv = ECO.xpLevel(p), L2 = ECO.XP_LEVELS[lv], e = { spec: p.spec, xp: p.xp, level: 0 };
     r.push({ sep: '👤 ' + p.name + ' · ' + ECO.SPECS[p.spec] + ' · ' + L2.n + ' (' + Math.round(p.xp) + ' XP) · ' + L2.pay + ' $ / jour · vitesse ouvrier ×' + ECO.empSpeed(co, e, 'fabrication').toFixed(2) + ', chauffeur ×' + ECO.empSpeed(co, e, 'chauffeur').toFixed(2) });
@@ -8848,17 +8923,19 @@ function startFoodRun() {
 // ---- gym / sport: basketball hoops of the city pack (no gym machines in the packs)
 const hoops = [];
 function hoopNear() { if (player.inCar || inside) return null; return hoops.find(h => Math.hypot(h.x - player.pos.x, h.z - player.pos.z) < 3) || null; }
-function gymMenu(title) {
+function gymMenu(title) { menu(() => gymRows(title)); }
+function gymRows(title) {
   const active = L.gymUntil && gameNow() < L.gymUntil;
   openMenu(title || '🏀 Terrain de sport', [
     { sep: active ? 'Abonnement actif : santé max 120 %' : 'Pas d’abonnement' },
     { t: '🏋️ S’entraîner 10 s', fn: () => { closeMenu(); work(10, 0, 'Entraînement'); setTimeout(() => { L.boostUntil = gameNow() + 6 * 60; L.needs.sante = Math.min(hpMax(), L.needs.sante + 25); L.needs.sommeil = Math.max(0, L.needs.sommeil - 10); L.needs.hygiene = Math.max(0, L.needs.hygiene - 20); banner('💪 Entraînement terminé', 1400); }, 10500); }, keep: false },
-    { t: '🎟️ Abonnement hebdomadaire — 15 $', dis: active, fn: () => { if (payMoney(15)) { L.gymUntil = gameNow() + 7 * 1440; phoneNotify('🏀 Sport', 'Abonnement actif 7 jours : santé max +20 %'); } } },
+    { t: '🎟️ Abonnement hebdomadaire — 15 $', dis: active, fn: () => { if (!(L.gymUntil && gameNow() < L.gymUntil) && payMoney(15)) { L.gymUntil = gameNow() + 7 * 1440; phoneNotify('🏀 Sport', 'Abonnement actif 7 jours : santé max +20 %'); } } },
   ]);
 }
 
 // ---- counters: one entry point per building type
-function counterMenu(door) {
+function counterMenu(door) { if (['emploi', 'mairie', 'assurance', 'police'].includes(door.service)) return menu(() => counterRows(door)); return counterRows(door); }
+function counterRows(door) {
   const k = door.service || door.type;
   if (k === 'concession') return VCAT.length ? dealerUI2(door) : dealerUI(door);
   if (k === 'hotel') return hotelMenu(door);
@@ -8875,13 +8952,14 @@ function counterMenu(door) {
   if (k === 'mairie') return openMenu('🏛️ Mairie — accueil', [
     { sep: 'Eau et électricité : contrats à souscrire ou résilier sur ton téléphone (Fournisseurs)' },
     { t: myCompany() ? '🏭 Mon entreprise : ' + myCompany().name : '🏭 Créer mon entreprise', fn: () => { closeMenu(); FAC.mairie = true; FAC.cs = { step: 1 }; openFactory(); }, keep: false }, ...packMairieRows(),
-    { t: L.permis ? '🪪 Permis de conduire ✔' : '🪪 Permis de conduire — 100 $', dis: L.permis, fn: () => { if (payMoney(100)) { L.permis = true; banner('Permis obtenu', 1200); } } },
+    { t: L.taxes ? '🧾 Payer mes impôts — ' + L.taxes.toLocaleString('fr-FR') + ' $' : '🧾 Impôts : rien à payer', dis: !L.taxes, fn: () => { const n = L.taxes; moneyTag('Impôts'); if (payMoney(n)) { L.taxes = 0; banner('Impôts payés', 1200); phoneNotify('🏛️ Impôts', 'Impôts payés : ' + n.toLocaleString('fr-FR') + ' $'); } } },
+    { t: L.permis ? '🪪 Permis de conduire ✔' : '🪪 Permis de conduire — 100 $', dis: L.permis, fn: () => { if (!L.permis && payMoney(100)) { L.permis = true; banner('Permis obtenu', 1200); } } },
     { t: '🤝 Aide sociale (+50 $ si moins de 20 $)', dis: M.money + L.bank >= 20 || performance.now() - (L.aide || -1e9) < 300000, fn: () => { M.money += 50; L.aide = performance.now(); updateMissionHud(); } },
   ], 'Sans contrat d’eau pas de douche, sans électricité pas de cuisine chez toi.');
   if (k === 'banque') return bankPanel('Banque, guichet', [{ t: 'Prêts : mes dettes et prêts disponibles', fn: () => { closeMenu(); openLoans(); } }, ...(L.loan ? [{ t: 'Rembourser l’ancien prêt (' + L.loan + ' $)', fn: () => { if (payMoney(L.loan)) { L.loan = 0; phoneNotify('🏦 Banque', 'Prêt soldé'); } closeMenu(); } }] : [])]);
   if (k === 'assurance') return openMenu('🛡️ Assurance auto', [
     { sep: L.ins ? 'Contrat : ' + INSURANCE[L.ins].n + ' (rembourse ' + INSURANCE[L.ins].c * 100 + ' % des réparations)' : 'Aucun contrat' },
-    ...Object.entries(INSURANCE).map(([id, f]) => ({ t: f.n + ' — ' + f.p + ' $ / semaine · rembourse ' + f.c * 100 + ' %', dis: L.ins === id, fn: () => { if (payMoney(f.p)) { L.ins = id; L.insDay = GT.day; phoneNotify('🛡️ Assurance', f.n + ' souscrite'); } } })),
+    ...Object.entries(INSURANCE).map(([id, f]) => ({ t: f.n + ' — ' + f.p + ' $ / semaine · rembourse ' + f.c * 100 + ' %', dis: L.ins === id, fn: () => { if (L.ins !== id && payMoney(f.p)) { L.ins = id; L.insDay = GT.day; phoneNotify('🛡️ Assurance', f.n + ' souscrite'); } } })),
     { t: 'Résilier', dis: !L.ins, fn: () => { L.ins = null; } },
   ], 'Les réparations au garage et via l’appli Réparateur sont remboursées selon la formule.');
   if (k === 'police') return openMenu('🚓 Commissariat — accueil', [
@@ -8890,7 +8968,7 @@ function counterMenu(door) {
     ...impoundRows(door),
   ]);
   if (!door.service && door.type === 'jouets') return gymMenu('🏋️ Salle de sport — accueil');
-  if (!door.service) { if (k === 'epicerie') return serviceMenu({ ...door, service: 'supermarche' }); return openMenu('🧸 Caisse', [{ sep: 'Les articles se prennent directement sur les étagères (E) et sont payés à ce moment-là.' }]); }
+  if (!door.service) { if (k === 'epicerie') { const nm = shopName(door); return serviceMenu({ ...door, sname: nm, service: 'supermarche', tl: '🛒 Épicerie' }); } return openMenu('🧸 Caisse', [{ sep: 'Les articles se prennent directement sur les étagères (E) et sont payés à ce moment-là.' }]); }
   return serviceMenu(door);
 }
 const FINE_LIMIT = 150;
@@ -8994,7 +9072,9 @@ async function loadX2() {
     ...X2_PLANTS.map(n => one('x2/plants/' + n + '.gltf', 'P_' + n, 1, /large/.test(n) ? 1.35 : /medium/.test(n) ? 0.95 : 0.55)),
   ]);
 }
-const PLANT = (size, x, z) => iput(pickExisting(X2_PLANTS.filter(n => n.includes('_' + size + '_')).map(n => 'P_' + n)) || pickExisting(['I_Flower_01', 'I_Flower_03', 'I_Flower_05']), x, z, rr(0, 6));
+const PLANT = (size, x, z) => { const n = pickExisting(X2_PLANTS.filter(n => n.includes('_' + size + '_')).map(n => 'P_' + n)) || pickExisting(['I_Flower_01', 'I_Flower_03', 'I_Flower_05']), rot = rr(0, 6); if (n && proto[n]) { const f = footprint(n, rot); // the wide ones step aside: no leaves through a wall
+    for (let k = 0; k < 3; k++) for (const c of curRoom.wcols || []) { const a = [curRoom.ox + x + f.minx, curRoom.oz + z + f.minz, curRoom.ox + x + f.maxx, curRoom.oz + z + f.maxz], l = a[2] - c[0], r = c[2] - a[0], t = a[3] - c[1], b = c[3] - a[1]; if (l <= 0 || r <= 0 || t <= 0 || b <= 0) continue; const m = Math.min(l, r, t, b); if (m > 0.7) continue; if (m === l) x -= l; else if (m === r) x += r; else if (m === t) z -= t; else z += b; } }
+  return iput(n, x, z, rot); };
 function labelAt(text, x, z, rot = 0) { const s = textPlaque(text, '#1d4ed8', 1.4); s.position.set(curRoom.ox + x, 2.25, curRoom.oz + z); s.rotation.y = rot; curRoom.group.add(s); }
 const H = (n, x, z, rot = 0, y = 0, col = true) => iput('H_' + n, x, z, rot, y, col);
 // 17.5 x 15 m plan: hall in the middle, rooms on the back row and on both sides
@@ -9005,8 +9085,8 @@ function planShell(floor, wall, D = 6, W = 7) {
 }
 function waitingArea(z = 11.6) {
   const sofa = pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_07']), sofa2 = pickExisting(['I_Sofa_02', 'I_Sofa_04']) || sofa;
-  iput(sofa, 6.6, z, Math.PI / 2); iput(sofa2, 10.9, z, -Math.PI / 2); iput('I_RoomTable_01', 8.75, z);
-  PLANT('large', 5.6, 13.9); PLANT('large', 11.9, 13.9); PLANT('medium', 5.6, 5.6); PLANT('medium', 11.9, 5.6);
+  atWall('W', sofa, z, 5); atWall('E', sofa2, z, 12.5); iput('I_RoomTable_01', 6.95, z, Math.PI / 2); // both against the side walls, the table 40 cm in front of the sofa: the way from the entrance to the counter and the side doors stay free
+  PLANT('large', 6.0, 13.9); PLANT('large', 11.5, 13.9); PLANT('medium', 5.7, 5.7); PLANT('medium', 11.8, 5.7);
 }
 
 // ---- HOSPITAL (plan: Urgences, Service de soins, Consultation / Radiologie, Laboratoire / Bureau médical, Administration)
@@ -9016,23 +9096,23 @@ function buildHospital() {
   partition('z', 5, 2, 6, [2, 4]); partition('x', 10, 0, 2, []);
   partition('z', 12.5, 2, 6, [2, 4]); partition('x', 10, 5, 7, []);
   // urgences
-  labelAt('🚑 Urgences', 2.5, 0.3); H('bed_4', 1.4, 2.2, 0); H('machine_1', 0.5, 0.6, 0); H('cupboard_bottom', 3.7, 0.25, 0); H('cupboard_top', 3.7, 0.25, 0, 1.55, false); H('tray_1', 2.8, 3.2, 0); roomNPC(2.6, 2.4, 'Idle_B-loop', -Math.PI / 2);
+  labelAt('🚑 Urgences', 2.5, 0.3); H('bed_4', 1.4, 2.2, 0); H('machine_1', 0.6, 0.6, 0); atWall('N', 'H_cupboard_bottom', 3.7); atWall('N', 'H_cupboard_top', 3.7, null, 1.55, false); H('tray_1', 2.8, 3.2, 0); roomNPC(2.6, 2.4, 'Idle_B-loop', -Math.PI / 2);
   // service de soins
-  labelAt('Service de soins', 8.75, 0.3); for (const x of [6.2, 8.75, 11.3]) { H('bed_1', x, 1.5, 0); H('machine_2', x + 0.95, 0.5, 0); }
+  labelAt('Service de soins', 8.75, 0.3); for (const x of [5.9, 8.4, 10.9]) { H('bed_1', x, 1.5, 0); H('machine_2', x + 1.0, 0.5, 0); }
   roomNPC(10.0, 3.4, 'Idle_A-loop', Math.PI);
   // consultation
-  labelAt('Consultation', 15, 0.3); H('bed_2', 16.6, 1.8, 0); OFFICE(14.2, 2.2); H('cupboard_bottom', 16.6, 4.4, Math.PI); roomNPC(14.2, 3.0, 'Idle_B-loop', Math.PI);
+  labelAt('Consultation', 15, 0.3); H('bed_2', 16.6, 1.8, 0); OFFICE(14.2, 2.2); atWall('S', 'H_cupboard_bottom', 16.6, 5); roomNPC(14.2, 3.0, 'Idle_B-loop', Math.PI);
   // radiologie (no scanner in the packs: machines + exam table)
   labelAt('Radiologie', 2.5, 5.3); H('bed_2', 1.6, 7.4, Math.PI / 2); H('machine_2', 0.5, 6.0, 0); H('machine_1', 0.5, 9.0, Math.PI / 2); OFFICE(3.6, 8.9, Math.PI);
   // laboratoire
-  labelAt('Laboratoire', 2.5, 10.3); for (const z of [11.1, 12.6, 14.1]) { H('cupboard_bottom', 0.05, z, Math.PI / 2); H('cupboard_top', 0.05, z, Math.PI / 2, 1.55, false); }
+  labelAt('Laboratoire', 2.5, 10.3); for (const z of [11.1, 12.6, 14.1]) { atWall('W', 'H_cupboard_bottom', z); atWall('W', 'H_cupboard_top', z, null, 1.55, false); }
   H('tray_1', 2.8, 12.4, 0); H('machine_1', 3.8, 14.4, Math.PI); roomNPC(2.0, 12.6, 'Idle_B-loop', -Math.PI / 2);
   // bureau médical
-  labelAt('Bureau médical', 15, 5.3); OFFICE(15.0, 6.8); iput('I_Library', 17.3, 8.6, -Math.PI / 2); PLANT('medium', 13.1, 9.4); roomNPC(15.0, 7.6, 'Idle_A-loop', Math.PI);
+  labelAt('Bureau médical', 15, 5.3); OFFICE(15.0, 6.8); atWall('E', 'I_Library', 8.6); PLANT('medium', 13.1, 9.4); roomNPC(15.0, 7.6, 'Idle_A-loop', Math.PI);
   // administration
-  labelAt('Administration', 15, 10.3); OFFICE(14.1, 11.8); OFFICE(16.2, 11.8); iput('I_Library', 17.3, 14.0, -Math.PI / 2); PLANT('small', 13.1, 14.4);
+  labelAt('Administration', 15, 10.3); OFFICE(14.1, 11.8); OFFICE(16.2, 11.8); stow(atWall('E', 'I_Library', 14.0), SHELF_ARCH, { sep: 0.05 }); PLANT('small', 13.1, 14.4);
   // hall: reception + waiting room
-  counter(8.75, 6.6, 3); roomNPC(8.15, 5.95, 'Idle_A-loop', 0); roomNPC(9.35, 5.95, 'Idle_A-loop', 0); waitingArea();
+  counter(8.75, 6.6, 3); roomNPC(8.15, 5.95, 'Idle_A-loop', 0); roomNPC(9.35, 5.95, 'Idle_A-loop', 0); waitingArea(8.75); /* between the two side doors */
   labelAt('➕ Accueil', 8.75, 5.3);
   curRoom.lift = null;
 }
@@ -9067,12 +9147,12 @@ function buildConcession() {
 function buildUsine() {
   planShell('I_Floor_08', 'I_Wall_03');
   partition('x', 5, 0, 7, [1, 5]); partition('z', 7.5, 0, 2, []);
-  labelAt('Bureau de direction', 3.75, 0.3); OFFICE(3.75, 2.0); iput('I_OfficeChair_02', 3.75, 1.2, 0); iput('I_Library', 0.3, 2.4, Math.PI / 2); iput(pickExisting(['I_Sofa_06', 'I_Sofa_04']), 6.6, 3.6, -Math.PI / 2); PLANT('large', 0.7, 4.3); PLANT('small', 6.8, 0.6);
+  labelAt('Bureau de direction', 3.75, 0.3); OFFICE(3.75, 2.0); iput('I_OfficeChair_02', 3.75, 1.2, 0); iput('I_Library', 0.3, 2.4, Math.PI / 2); atWall('E', pickExisting(['I_Sofa_06', 'I_Sofa_04']), 3.6, 7.5); PLANT('large', 0.95, 4.1); PLANT('small', 6.8, 0.6);
   { const p = new THREE.Vector3(curRoom.ox + 3.75, 0, curRoom.oz + 3.25); curRoom.mgrDesk = p; const r = stopRing(0x22c55e); r.scale.setScalar(0.32); r.position.set(p.x, 0.05, p.z); curRoom.group.add(r); }
   labelAt('Salle de réunion', 12.5, 0.3); iput(pickExisting(['I_KitchenTable_02', 'I_KitchenTable_01']), 12.5, 2.4); for (const [dx, dz, r] of [[-0.5, -0.85, 0], [0.5, -0.85, 0], [-0.5, 0.85, Math.PI], [0.5, 0.85, Math.PI]]) iput('I_OfficeChair_01', 12.5 + dx, 2.4 + dz, r); iput('I_TV', 12.5, 0.25, 0, 1.2, false); PLANT('medium', 16.8, 0.6);
   labelAt('🏭 Accueil · secrétariat', 8.75, 7.8); counter(8.75, 9.0, 3); roomNPC(8.75, 8.3, 'Idle_A-loop', 0); OFFICE(5.4, 8.6); PLANT('large', 11.8, 8.2);
-  iput(pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_07']), 1.4, 11.0, Math.PI / 2); iput('I_RoomTable_01', 2.6, 11.0); iput(pickExisting(['I_Sofa_02', 'I_Sofa_04']), 16.1, 11.0, -Math.PI / 2); PLANT('large', 0.7, 14.0); PLANT('large', 16.8, 14.0);
-  if (proto.G_Cofe_Maker_1) { iput('I_RoomFurniture_05', 16.9, 6.4, -Math.PI / 2); iput('G_Cofe_Maker_1', 16.9, 6.4, -Math.PI / 2, 0.9, false); }
+  atWall('W', pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_07']), 11.0); iput('I_RoomTable_01', 1.95, 11.0, Math.PI / 2); atWall('E', pickExisting(['I_Sofa_02', 'I_Sofa_04']), 11.0); PLANT('large', 0.95, 14.0); PLANT('large', 16.6, 14.0);
+  if (proto.G_Cofe_Maker_1) coffeeCorner('E', 6.8);
   curRoom.hallBox = [6.2, 10.3, 11.3, 13.4];
 }
 function buildEntreprise() {
@@ -9081,11 +9161,11 @@ function buildEntreprise() {
   partition('x', 10, 0, 2, []);
   labelAt('Open space', 2.5, 0.3); for (const [x, z] of [[1.4, 1.6], [3.6, 1.6], [1.4, 4.4], [3.6, 4.4]]) { OFFICE(x, z); if (chance(0.7)) roomNPC(x, z + 0.8, 'Idle_B-loop', Math.PI); }
   labelAt('Salle de réunion', 8.75, 0.3); iput(pickExisting(['I_KitchenTable_02', 'I_KitchenTable_01']), 8.75, 2.4); for (const [dx, dz, r] of [[-0.5, -0.85, 0], [0.5, -0.85, 0], [-0.5, 0.85, Math.PI], [0.5, 0.85, Math.PI]]) iput('I_OfficeChair_01', 8.75 + dx, 2.4 + dz, r); iput('I_TV', 8.75, 0.25, 0, 1.2, false); PLANT('medium', 5.6, 0.6);
-  labelAt('Direction', 15, 0.3); OFFICE(15, 2.2); iput('I_Library', 17.2, 3.0, -Math.PI / 2); iput(pickExisting(['I_Sofa_06', 'I_Sofa_04']), 15, 5.6, Math.PI); PLANT('large', 13.2, 0.6); roomNPC(15, 3.0, 'Idle_B-loop', Math.PI);
+  labelAt('Direction', 15, 0.3); OFFICE(15, 2.2); iput('I_Library', 17.2, 3.0, -Math.PI / 2); atWall('S', pickExisting(['I_Sofa_06', 'I_Sofa_04']), 15, 7.5); PLANT('large', 13.4, 0.9); roomNPC(15, 3.0, 'Idle_B-loop', Math.PI);
   labelAt('Bureau', 15, 7.8); OFFICE(15, 9.6); PLANT('small', 17.0, 8.4);
   labelAt('Cafétéria', 2.5, 7.8); iput(pickExisting(['I_KitchenTable_01', 'I_KitchenTable_03']), 2.5, 12.0); for (const [dx, dz, r] of [[-0.5, -0.85, 0], [0.5, -0.85, 0], [-0.5, 0.85, Math.PI], [0.5, 0.85, Math.PI]]) iput('I_KitchenChair_01', 2.5 + dx, 12.0 + dz, r);
-  if (proto.G_Fridge_2) iput('G_Fridge_2', 0.5, 8.4, Math.PI / 2); if (proto.G_Cofe_Maker_1) iput('G_Cofe_Maker_1', 0.4, 9.6, Math.PI / 2, 0.8, false);
-  partition('x', 12.5, 5, 7, [5]); /* toilets closed off from the office */ labelAt('Toilettes', 15, 12.8); iput('I_Toilet_01', 16.9, 13.9, -Math.PI / 2); iput('I_Toilet_02', 14.1, 14.4, Math.PI);
+  if (proto.G_Fridge_2) atWall('W', 'G_Fridge_2', 8.4); if (proto.G_Cofe_Maker_1) coffeeCorner('S', 2.3, 10); // (the coffee machine hung in the air)
+  partition('x', 12.5, 5, 7, [5]); /* toilets closed off from the office */ labelAt('Toilettes', 15, 12.8); toilet('E', 13.7); toilet('S', 14.1);
   labelAt('🏢 Entreprise', 8.75, 7.8); counter(8.75, 9.0, 3); roomNPC(8.75, 8.3, 'Idle_A-loop', 0); PLANT('large', 6.0, 13.8); PLANT('large', 11.5, 13.8);
   curRoom.hallBox = [6.2, 11.3, 11.2, 13.4];
 }
@@ -9096,9 +9176,9 @@ function buildPolice() {
   partition('z', 5, 0, 6, [1, 4]); partition('x', 7.5, 0, 2, []); partition('z', 12.5, 0, 6, [1, 4]); partition('x', 7.5, 5, 7, []);
   labelAt('Bureau du commandant', 2.5, 0.3); OFFICE(2.5, 2.4); iput('I_Library', 0.3, 3.4, Math.PI / 2); PLANT('medium', 4.4, 0.6); roomNPC(2.5, 3.2, 'Idle_B-loop', Math.PI);
   labelAt('Bureaux enquête', 2.5, 7.8); OFFICE(1.6, 10.2); OFFICE(3.6, 10.2); iput('I_Library', 0.3, 13.6, Math.PI / 2); roomNPC(1.6, 11.0, 'Idle_B-loop', Math.PI);
-  labelAt('Cellules', 15, 0.3); iput('Fence_1_A_3', 15.0, 4.2, Math.PI / 2, 0, true); // one 4 m barred front inside the cell room iput('Bench_1_A', 15, 0.7, 0); iput('I_Toilet_01', 17.0, 0.5, -Math.PI / 2); if (chance(0.7)) roomNPC(14.4, 1.6, 'Idle_A-loop', Math.PI);
+  labelAt('Cellules', 15, 0.3); { const f = iput('Fence_1_A_3', 15.1, 2.75, Math.PI / 2, 0, true); if (f) { f.scale.z = 1.1; const c = f.userData.col; if (c) { c[0] = curRoom.ox + 12.9; c[2] = curRoom.ox + 17.3; } } } /* barred front, behind the doorway (it cut the doorway in two) */ iput('Bench_1_A', 14.6, 0.55, Math.PI / 2); toilet('E', 1.2);
   labelAt('Interrogatoire', 15, 7.8); iput(pickExisting(['I_KitchenTable_01']), 15, 10.6); iput('I_OfficeChair_02', 15, 9.7, 0); iput('I_OfficeChair_02', 15, 11.5, Math.PI); iput('I_Lamp_02', 17.1, 8.4);
-  labelAt('🚓 Accueil', 8.75, 0.3); counter(8.75, 2.6, 3); roomNPC(8.75, 1.9, 'Idle_A-loop', 0); waitingArea(10.6);
+  labelAt('🚓 Accueil', 8.75, 0.3); counter(8.75, 2.6, 3); roomNPC(8.75, 1.9, 'Idle_A-loop', 0); waitingArea(7.9);
   curRoom.hallBox = [6.2, 11.3, 12.4, 13.4];
 }
 
@@ -9122,7 +9202,7 @@ function buildMairie() {
   labelAt('Salle du conseil', 8.75, 0.3); for (const dx of [-1.2, 1.2]) iput(pickExisting(['I_KitchenTable_02', 'I_KitchenTable_01']), 8.75 + dx, 2.2); for (const dx of [-1.7, -0.6, 0.6, 1.7]) { iput('I_OfficeChair_02', 8.75 + dx, 1.3, 0); iput('I_OfficeChair_02', 8.75 + dx, 3.1, Math.PI); } PLANT('large', 5.6, 0.6); PLANT('large', 11.9, 0.6);
   labelAt('Bureau du maire', 15, 0.3); OFFICE(15, 2.2); iput('I_Library', 17.2, 2.6, -Math.PI / 2); iput(pickExisting(['I_Fireplace_02', 'I_Fireplace_01']), 15, 4.6, Math.PI); roomNPC(15, 3.0, 'Idle_B-loop', Math.PI);
   labelAt('État civil', 2.5, 5.3); OFFICE(1.5, 7.2); OFFICE(3.6, 7.2); OFFICE(2.5, 11.4); roomNPC(1.5, 8.0, 'Idle_B-loop', Math.PI); iput('I_Library', 0.3, 13.6, Math.PI / 2);
-  labelAt('Archives', 15, 5.3); for (const z of [7.0, 9.5, 12.0]) { iput('I_Library', 13.4, z, Math.PI / 2); iput('I_Library', 17.2, z, -Math.PI / 2); } stockPile(['K_Containers_Box_Small', 'K_Containers_Box_Medium'], 14.4, 6.5, 16.2, 14, 5);
+  labelAt('Archives', 15, 5.3); for (const z of [6.3, 10.7, 12.4]) stow(atWall('W', 'I_Library', z, 12.5), SHELF_ARCH, { sep: 0.05 }); for (const z of [7.0, 9.5, 12.0]) stow(atWall('E', 'I_Library', z), SHELF_ARCH, { sep: 0.05 }); // along both walls, none in front of the door, the boxes on the shelves
   labelAt('🏛️ Mairie', 8.75, 5.3); counter(8.75, 6.6, 3); roomNPC(8.75, 5.95, 'Idle_A-loop', 0); waitingArea();
 }
 
@@ -9139,29 +9219,29 @@ function buildAppart() {
   const rec = (o) => { if (o) (curRoom.defF = curRoom.defF || []).push(o); return o; };
   const fur = EMPTY ? () => null : (...a) => rec(iput(...a)); // movable furniture only when furnished
   // bedroom 1 (north-west)
-  labelAt('Chambre', 2.5, 0.3); fur(pickExisting(['I_Bed2_01', 'I_Bed2_02', 'I_Bed1_01']), 2.5, 1.6, 0); fur('I_Bed_Table_01', 0.6, 0.4); fur('I_Lamp_03', 0.6, 0.4, 0, topOf('I_Bed_Table_01'), false); fur('I_Bed_Table_02', 4.4, 0.4);
+  labelAt('Chambre', 2.5, 0.3); { const bd = pickExisting(['I_Bed2_01', 'I_Bed2_02', 'I_Bed1_01']), hw = bd ? (proto[bd].bb.max.x - proto[bd].bb.min.x) / 2 + 0.3 : 1.2; if (bd) fur(bd, 2.5, (curRoom.wt || 0.08) + 0.03 - proto[bd].bb.min.z, 0); fur('I_Bed_Table_01', 2.5 - hw, 0.4); fur('I_Lamp_03', 2.5 - hw, 0.4, 0, topOf('I_Bed_Table_01'), false); fur('I_Bed_Table_02', 2.5 + hw, 0.4); } // head of the bed on the wall, bedside tables beside it
   fur(pickExisting(['I_Catpet_04', 'I_Catpet_05']), 2.5, 4.3, 0, 0.01, false); EMPTY || rec(PLANT('small', 4.4, 5.6));
   // bedroom 2 (south-west) with wardrobe
-  fur(pickExisting(['I_Bed1_01', 'I_Bed1_02']), 1.4, 10.6, Math.PI / 2); fur(pickExisting(['I_RoomFurniture_01', 'I_RoomFurniture_02', 'I_RoomFurniture_03']), 4.6, 7.6, -Math.PI / 2); fur('I_Bed_Table_01', 0.5, 8.6); EMPTY || rec(PLANT('medium', 4.4, 12.0));
+  fur(pickExisting(['I_Bed1_01', 'I_Bed1_02']), 1.4, 10.6, Math.PI / 2); stow(fur(pickExisting(['I_RoomFurniture_01', 'I_RoomFurniture_02', 'I_RoomFurniture_03']), 4.6, 7.6, -Math.PI / 2), BOOKSHELF, SHELF_BOOKS); fur('I_Bed_Table_01', 0.35, 9.35); EMPTY || rec(PLANT('medium', 4.3, 11.8));
   // kitchen + dining (north, centre)
   const tops = ['I_KitchenTabletop1_01', 'I_KitchenTabletop1_02', 'I_KitchenTabletop1_03', 'I_KitchenTabletop1_04'];
-  let kx = 5.8; for (let i = 0; i < 5; i++) { const n = i === 2 ? 'I_Oven' : pickExisting(tops); iput(n, kx, 0.4, 0); if (i !== 2) iputOn(n, KITCHEN_OBJ, kx, 0.4, 0, 1, 0.2); kx += 1.14; } iput('I_RangeHood', 5.8 + 2 * 1.14, 0.25, 0, 1.75, false);
+  let kx = 5.8; for (let i = 0; i < 5; i++) { const n = kitchenUnit(i === 2 ? 'I_Oven' : pickExisting(tops), kx); if (i !== 2 && n) worktopItem(n, KITCHEN_OBJ, kx); kx += 1.14; } iput('I_RangeHood', 5.8 + 2 * 1.14, 0.25, 0, 1.75, false);
   if (proto.G_Fridge_2) iput('G_Fridge_2', 11.6, 0.5, 0);
   fur(pickExisting(['I_KitchenTable_01', 'I_KitchenTable_02', 'I_KitchenTable_03']), 8.75, 4.3, 0);
   for (const [dx, dz, r] of [[-0.55, -0.85, 0], [0.55, -0.85, 0], [-0.55, 0.85, Math.PI], [0.55, 0.85, Math.PI]]) fur(pickExisting(['I_KitchenChair_01', 'I_KitchenChair_02']), 8.75 + dx, 4.3 + dz, r);
   if (!EMPTY) iputOn('I_KitchenTable_01', ['I_Plate_01', 'I_Cup_02', 'I_Pizza_01', 'I_Watermelon_01'], 8.75, 4.3, 0, 3, 0.5);
   // living room (south, centre): sofa facing the TV
-  fur(pickExisting(['I_Catpet_01', 'I_Catpet_02', 'I_Catpet_03']), 8.75, 9.4, 0, 0.01, false);
-  // sofa and TV in the south part of the living room, clear of the bedroom / office doors (x = 5 and x = 12.5, z 7.5-10) and of the entrance (x 8.1-9.4)
-  fur(pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_05', 'I_Sofa_07']), 5.9, 11.35, -Math.PI / 2); fur('I_RoomTable_01', 7.1, 11.35);
-  fur('I_TV_Shelf', 12.0, 11.35, -Math.PI / 2, 0.45, false); fur('I_RoomTable_01', 11.95, 11.35, -Math.PI / 2); fur('I_TV', 12.0, 11.35, -Math.PI / 2, topOf('I_RoomTable_01'), false);
-  fur('I_Lamp_01', 5.6, 5.8); EMPTY || rec(PLANT('large', 10.6, 12.0)); fur('I_Library', 12.2, 6.4, -Math.PI / 2); if (!EMPTY) iputOn('I_Library', BOOKS, 12.2, 6.4, -Math.PI / 2, 0);
+  fur(pickExisting(['I_Catpet_01', 'I_Catpet_02', 'I_Catpet_03']), 7.8, 9.45, Math.PI / 2, 0.01, false);
+  // the sofa faces the television (it faced the bedroom wall, half inside it), 1.1 m behind it left free in front of the bedroom door (x = 5, z 8.3-9.2); the way from the entrance (x 8.1-9.4) to the kitchen stays free
+  fur(pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_05', 'I_Sofa_07']), 6.3, 9.45, Math.PI / 2); fur('I_RoomTable_01', 7.8, 9.45, Math.PI / 2);
+  fur('I_RoomTable_01', 11.98, 10.4, -Math.PI / 2); fur('I_TV', 12.05, 10.4, -Math.PI / 2, topOf('I_RoomTable_01'), false); stow(fur('I_TV_Shelf', 12.22, 10.4, -Math.PI / 2, 1.62, false), BOOKSHELF, { ...SHELF_BOOKS, sep: 0.35 }); // the shelf hangs above the television (it was laid inside its table)
+  fur('I_Lamp_01', 5.6, 5.8); EMPTY || rec(PLANT('large', 10.5, 11.6)); fur('I_Library', 12.2, 6.4, -Math.PI / 2); if (!EMPTY) iputOn('I_Library', BOOKS, 12.2, 6.4, -Math.PI / 2, 0);
   // bathroom (north-east)
-  labelAt('Salle de bain', 15, 0.3); iput('I_Bath', 16.4, 2.0, Math.PI / 2); iput(pickExisting(['I_Toilet_01', 'I_Toilet_02']), 13.3, 0.5, 0); iput('I_Washer_01', 14.6, 0.45, 0); // (was beside the bathroom door and blocked it)
-  iput(pickExisting(['I_ShowerCarpet_01', 'I_ShowerCarpet_02']), 15.2, 2.0, Math.PI / 2, 0.01, false); iput('I_Towel_01', 17.3, 4.0, -Math.PI / 2, 1.2, false);
+  labelAt('Salle de bain', 15, 0.3); iput('I_Bath', 16.95, 2.0, Math.PI / 2); skipDraw(1); toilet('N', 13.3); atWall('N', 'I_Washer_01', 14.7); // (was beside the bathroom door and blocked it)
+  iput(pickExisting(['I_ShowerCarpet_01', 'I_ShowerCarpet_02']), 16.0, 2.0, Math.PI / 2, 0.01, false); iput('I_Towel_01', 17.3, 4.0, -Math.PI / 2, 1.2, false);
   // bedroom 3 / office (south-east)
   fur('I_PC_Table', 15.2, 7.4, 0); fur('I_PC_Screen', 15.2, 7.3, 0, topOf('I_PC_Table'), false); fur('I_OfficeChair_01', 15.2, 8.2, Math.PI);
-  fur(pickExisting(['I_Bed1_01', 'I_Bed1_03']), 16.4, 11.0, -Math.PI / 2); EMPTY || rec(PLANT('small', 13.1, 12.0));
+  fur(pickExisting(['I_Bed1_01', 'I_Bed1_03']), 16.12, 11.0, -Math.PI / 2); EMPTY || rec(PLANT('small', 13.1, 12.0));
   if (!curRoom.door || !curRoom.door.unit || curRoom.door.npc) { roomActor(FLAT2_POINTS); if (chance(0.6)) roomActor(FLAT2_POINTS); }
   curRoom.flat2 = true;
 }
@@ -9173,16 +9253,16 @@ function flatSpots(room) {
 function buildRestoPlan() {
   planShell(pickExisting(['I_Floor_10', 'I_Floor_14', 'I_Floor_20']), pickExisting(['I_Wall_06', 'I_Wall_07', 'I_Wall_08']));
   partition('z', 5, 0, 2, [1]); partition('z', 12.5, 0, 4, [1, 3]); partition('x', 5, 5, 7, []); partition('x', 10, 5, 7, []);
-  labelAt('Réserve', 2.5, 0.3); for (const x of [1.0, 2.6, 4.2]) iput('I_Library', x, 0.25, 0); stockPile(['K_Containers_Box_Medium', 'K_Containers_Box_Small', 'K_Containers_Box_Large'], 0.5, 1.2, 3.2, 2.9, 7, true); /* between the shelves and the door: 1.8 m left free in front of the reserve door */
+  labelAt('Réserve', 2.5, 0.3); for (const x of [1.0, 2.6, 4.2]) stow(atWall('N', 'I_Library', x), SHELF_FOOD, { sep: 0.04 }); stockPile(['K_Containers_Box_Large'], 0.12, 2.0, 0.6, 3.6, 6, true); /* the stores are on the shelves; only big boxes on the floor, along the side wall, nothing in front of the shelves */
   labelAt('Cuisine', 8.75, 0.3);
   const line = ['R_Furnit_A_1_A', 'R_Owen_A', 'R_Furnit_A_4_A', 'R_Sink_A', 'R_Furnit_A_6_A'];
   let x = 5.4; for (const n of line) { if (!proto[n]) continue; const f = footprint(n, 0); iput(n, x + (f.maxx - f.minx) / 2, 0.5, 0); if (n !== 'R_Owen_A' && n !== 'R_Sink_A') iputOn(n, ['R_Pan_1_A', 'R_CookingPot_1_A', 'R_CuttingBoard_1_A', 'R_Bowl_1_A'], x + (f.maxx - f.minx) / 2, 0.5, 0, 2, 0.3); x += f.maxx - f.minx; }
-  if (proto.G_Fridge_2) iput('G_Fridge_2', 12.0, 0.5, 0);
+  if (proto.G_Fridge_2) iput('G_Fridge_2', 11.85, 0.55, 0);
   roomNPC(7.5, 1.7, 'Idle_A-loop', Math.PI); roomNPC(10.2, 1.7, 'Idle_B-loop', Math.PI);
-  labelAt('Vestiaire', 15, 0.3); iput(pickExisting(['I_RoomFurniture_01', 'I_RoomFurniture_02']), 15, 0.4, 0); iput('Bench_1_A', 15, 3.6, 0, 0, true, 0.7);
-  labelAt('Toilettes', 15, 5.3); iput('I_Toilet_01', 14.8, 9.4, Math.PI); /* not right behind the door any more */ iput('I_Toilet_02', 16.8, 9.4, Math.PI);
+  labelAt('Vestiaire', 15, 0.3); stow(atWall('N', pickExisting(['I_RoomFurniture_01', 'I_RoomFurniture_02']), 15), [{ n: ['G_Cap_1', 'G_Cap_2', 'G_Cap_3'], r: [1, 1] }, { n: ['K_Textiles_A'], r: [1, 1] }, { n: ['G_Box_3'], r: [1, 1] }], { sep: 0.03 }); iput('Bench_1_A', 15, 3.6, 0, 0, true, 0.7);
+  labelAt('Toilettes', 15, 5.3); toilet('S', 14.8, 10); /* not right behind the door any more */ toilet('S', 16.6, 10);
   // counter facing the dining room
-  counter(8.75, 3.6, 3); /* one piece shorter and the right-hand tables 40 cm to the left: the doors of the cloakroom and of the toilets were blocked (50 cm left) */ { const cm = pickExisting(['CoffeeMachine_1_A', 'CoffeeMachine_1_C', 'CoffeeMachine_1_E']); if (cm) iput(cm, 7.4, 3.6, Math.PI, 1.0, false); }
+  counter(8.75, 3.6, 3); /* one piece shorter and the right-hand tables 40 cm to the left: the doors of the cloakroom and of the toilets were blocked (50 cm left) */ { const cm = pickExisting(['CoffeeMachine_1_A', 'CoffeeMachine_1_C', 'CoffeeMachine_1_E']); if (cm) iput(cm, 7.4, 3.6, Math.PI, topOf('I_Bar_01'), false); /* on the counter, not inside it */ }
   roomNPC(8.75, 2.9, 'Idle_A-loop', 0); curRoom.counter = new THREE.Vector3(curRoom.ox + 8.75, 0, curRoom.oz + 4.9);
   const dishes = ['R_Dish_1_PlateReady', 'R_Dish_3_Ready', 'R_ChessBurger_Ready', 'R_Coffy_A', 'R_Cake_3_Ready'];
   curRoom.seats = [];
@@ -9193,8 +9273,10 @@ function buildRestoPlan() {
     curRoom.seats.push({ x: curRoom.ox + tx + 0.45, z: curRoom.oz + tz + 0.85, rot: 0 });
     if (chance(0.6)) { const c = roomNPC(tx - 0.45, tz - 0.85, 'Idle_B-loop', 0); if (c) sitters.push(c); }
   }
-  PLANT('large', 4.4, 14.2); PLANT('large', 13.1, 14.2); // (no plant in the middle of the dining room any more: it stood in the aisle between the door and the counter)
+  PLANT('large', 4.4, 14.0); PLANT('large', 13.0, 14.0); // (no plant in the middle of the dining room any more: it stood in the aisle between the door and the counter)
 }
+// coffee machine standing on its sideboard, against a wall
+function coffeeCorner(side, along, line = null) { const f = atWall(side, 'I_RoomFurniture_05', along, line); if (f) iput('G_Cofe_Maker_1', f.position.x - curRoom.ox, f.position.z - curRoom.oz, f.rotation.y, topOf('I_RoomFurniture_05'), false, 0.75); }
 // ---- AGENCIES (plan "Accueil": two offices, reception, lounge, coffee corner) — intérim, immobilier, assurance, banque
 function buildAgency(kind) {
   planShell(pickExisting(['I_Floor_08', 'I_Floor_12']), pickExisting(IW));
@@ -9204,12 +9286,12 @@ function buildAgency(kind) {
   labelAt(T[1], 2.5, 0.3); OFFICE(2.5, 2.2); iput('I_Library', 0.3, 2.6, Math.PI / 2); for (const dx of [-0.5, 0.5]) iput('I_OfficeChair_02', 2.5 + dx, 3.6, Math.PI); roomNPC(2.5, 3.0, 'Idle_B-loop', Math.PI);
   labelAt(T[2], 15, 0.3);
   { OFFICE(15, 2.2); iput('I_Library', 17.2, 2.6, -Math.PI / 2); for (const dx of [-0.5, 0.5]) iput('I_OfficeChair_02', 15 + dx, 3.6, Math.PI); roomNPC(15, 3.0, 'Idle_B-loop', Math.PI); }
-  // lounge
-  iput(pickExisting(['I_Catpet_01', 'I_Catpet_02']), 8.75, 10.2, 0, 0.01, false); iput('I_RoomTable_01', 8.75, 10.2);
-  for (const [x, z, r] of [[7.5, 9.3, Math.PI / 4], [10.0, 9.3, -Math.PI / 4], [7.5, 11.1, 3 * Math.PI / 4], [10.0, 11.1, -3 * Math.PI / 4]]) iput(pickExisting(['I_Sofa_06', 'I_Sofa_08', 'I_Sofa_04']), x, z, r);
-  iput(pickExisting(['I_Sofa_01', 'I_Sofa_03']), 0.9, 10.5, Math.PI / 2); PLANT('medium', 0.6, 8.0); iput('I_Lamp_01', 0.6, 13.2);
-  if (proto.G_Cofe_Maker_1) { iput('I_RoomFurniture_05', 16.9, 10.5, -Math.PI / 2); iput('G_Cofe_Maker_1', 16.9, 10.5, -Math.PI / 2, 0.9, false); }
-  PLANT('large', 16.8, 13.8); PLANT('large', 5.4, 13.8); PLANT('medium', 12.1, 13.8);
+  // lounge, on the left: the way from the entrance to the counter stays free
+  iput(pickExisting(['I_Catpet_01', 'I_Catpet_02']), 2.0, 10.5, Math.PI / 2, 0.01, false); iput('I_RoomTable_01', 2.0, 10.5, Math.PI / 2);
+  for (const [x, z, r] of [[1.95, 8.15, 0], [4.1, 9.8, -Math.PI / 2], [4.1, 11.2, -Math.PI / 2], [1.95, 12.85, Math.PI]]) iput(pickExisting(['I_Sofa_06', 'I_Sofa_08', 'I_Sofa_04']), x, z, r); // armchairs set around the table with room to sit down (they were pushed into it and into each other)
+  atWall('W', pickExisting(['I_Sofa_01', 'I_Sofa_03']), 10.5); PLANT('medium', 0.7, 6.6); iput('I_Lamp_01', 0.6, 13.4);
+  if (proto.G_Cofe_Maker_1) coffeeCorner('E', 10.5);
+  PLANT('large', 16.6, 13.8); PLANT('large', 5.4, 13.8); PLANT('medium', 12.1, 13.8);
   curRoom.hallBox = [6.0, 11.5, 12.2, 13.4];
 }
 // ---- BANK (Dec 2026: 27.5 x 20 m instead of 17.5 x 15 m): large hall with nothing standing between the entrance and the counter, lounges along the side walls,
@@ -9224,10 +9306,10 @@ function buildBanque() {
   labelAt('Coffre', 23.75, 0.3); for (const [n, x, z] of [['K_Gold_Bars_Stack_Large', 21.2, 1.0], ['K_Money_Pile_Large', 23.0, 1.0], ['K_Money_Bills_Stack_Large', 24.8, 1.0], ['K_Gold_Bars_Stack_Medium', 26.5, 1.2], ['K_Gems_Chest', 26.5, 3.0], ['K_Money_Coins_Stack_Large', 20.8, 3.2]]) iput(n, x, z, 0);
   // two lounges against the side walls; the middle of the hall (x 7 to 20.5) stays free
   for (const x of [3.6, 23.9]) { iput(pickExisting(['I_Catpet_01', 'I_Catpet_02']), x, 11.5, 0, 0.01, false); iput('I_RoomTable_01', x, 11.5);
-    for (const [dx, dz, r] of [[-1.25, -0.9, Math.PI / 4], [1.25, -0.9, -Math.PI / 4], [-1.25, 0.9, 3 * Math.PI / 4], [1.25, 0.9, -3 * Math.PI / 4]]) iput(pickExisting(['I_Sofa_06', 'I_Sofa_08', 'I_Sofa_04']), x + dx, 11.5 + dz, r); }
-  iput(pickExisting(['I_Sofa_01', 'I_Sofa_03']), 0.9, 16.2, Math.PI / 2); iput('I_Lamp_01', 0.6, 18.4);
-  if (proto.G_Cofe_Maker_1) { iput('I_RoomFurniture_05', 26.9, 16.2, -Math.PI / 2); iput('G_Cofe_Maker_1', 26.95, 16.2, -Math.PI / 2, topOf('I_RoomFurniture_05'), false, 0.75); }
-  PLANT('medium', 0.7, 7.4); PLANT('medium', 26.8, 7.4); PLANT('large', 26.7, 19.0); PLANT('large', 10.2, 19.2); PLANT('large', 17.3, 19.2);
+    for (const [dx, dz, r] of [[-1.7, -1.45, Math.PI / 4], [1.7, -1.45, -Math.PI / 4], [-1.7, 1.45, 3 * Math.PI / 4], [1.7, 1.45, -3 * Math.PI / 4]]) iput(pickExisting(['I_Sofa_06', 'I_Sofa_08', 'I_Sofa_04']), x + dx, 11.5 + dz, r); }
+  atWall('W', pickExisting(['I_Sofa_01', 'I_Sofa_03']), 16.2); iput('I_Lamp_01', 0.6, 18.4);
+  if (proto.G_Cofe_Maker_1) coffeeCorner('E', 16.2);
+  PLANT('medium', 0.7, 7.4); PLANT('medium', 26.8, 7.4); PLANT('large', 26.6, 18.9); PLANT('large', 10.2, 19.2); PLANT('large', 17.3, 19.2);
   curRoom.hallBox = [8.5, 19.0, 7.5, 14.5];
 }
 // ================================================================ REAL ESTATE: several flats per building, residences and investments
@@ -9608,8 +9690,8 @@ function buildHotelRoom() { // suite 12.5 x 10 m: bedroom (back left), hall with
   partition('z', 10, 0, 2, [1]);          // bathroom door (x = 10, z 2.5..5)
   partition('x', 5, 4, 5, []);            // bathroom / living room wall (z = 5, x 10..12.5)
   // bedroom
-  iface(pickExisting(['I_Bed2_01', 'I_Bed2_02']), 2.5, 1.7, 0, 1); iput('I_Bed_Table_01', 0.6, 0.45); iput('I_Bed_Table_02', 4.4, 0.45); iput(pickExisting(['I_Lamp_03', 'I_Lamp_04']), 0.6, 0.45, 0, topOf('I_Bed_Table_01'), false);
-  if (proto.R_StandShelf_1_A) iface('R_StandShelf_1_A', 0.45, 3.4, 1, 0); PLANT('small', 0.6, 4.5);
+  atWall('N', pickExisting(['I_Bed2_01', 'I_Bed2_02']), 2.5); iput('I_Bed_Table_01', 1.6, 0.4); iput('I_Bed_Table_02', 3.4, 0.4); iput(pickExisting(['I_Lamp_03', 'I_Lamp_04']), 1.6, 0.4, 0, topOf('I_Bed_Table_01'), false); // the bedside tables beside the bed
+  stow(atWall('W', 'R_StandShelf_1_A', 3.2), BOOKSHELF, { ...SHELF_BOOKS, boards: [1, 2] }); PLANT('small', 0.5, 4.45);
   // hall: writing desk against the back wall, chair tucked in front of it (corridor kept free)
   iput(pickExisting(['I_KitchenTable_01', 'I_KitchenTable_03']), 7.5, 0.9); iface('I_KitchenChair_01', 7.5, 1.75, 0, -1);
   // bathroom
@@ -9748,14 +9830,15 @@ async function covGet(d, v, mode) { // rent or buy a goods vehicle for the compa
   L.gps = car.obj.position.clone(); L.gpsLabel = v.tname + ' · ' + co.name;
   phoneNotify('🚚 ' + co.name, v.tname + ' ' + (mode === 'rent' ? 'loué ' + fmt$(cost) + ' / mois' : 'acheté ' + fmt$(cost)) + ' : il t’attend ' + where + ' · ' + covSlots(car) + ' emplacements (' + covSlots(car) * ECO.PILE + ' unités)');
   banner('🚚 ' + v.tname + (mode === 'rent' ? ' loué' : ' acheté') + ' : il t’attend ' + where + ' (GPS)', 2400); return car; }
-function covReturn(car, why) { // end of a rental (by the player, or unpaid rent / no company any more): the vehicle goes back to the dealership
-  const co = myCompany(), k = carKey(car), C = (L.cargo || {})[k], P = (co && co.dlvLoad && co.dlvLoad[k]) || [];
-  if (!why) { if (player.inCar === car) { banner('Descends du véhicule pour le rendre', 1600); return false; }
-    if ((C && Object.values(C).some(q => q > 0)) || P.length || trunkUsed(car) || (co && (co.orders || []).some(o => o.state === 'acceptée' && o.mode && o.veh === k && (o.mode !== 'self' || o.loaded)))) { banner('⚠️ Ce véhicule est chargé ou en livraison : termine d’abord (chargement, colis, coffre)', 2600); return false; } }
-  if (player.inCar === car) player.inCar = null;
+function vehBusy(car) { const co = myCompany(), k = carKey(car), C = (L.cargo || {})[k], P = (co && co.dlvLoad && co.dlvLoad[k]) || []; // goods, parcels or bags on board, or a delivery accepted with it
+  return !!((C && Object.values(C).some(q => q > 0)) || P.length || trunkUsed(car) || (co && (co.orders || []).some(o => o.state === 'acceptée' && o.mode && o.veh === k && (o.mode !== 'self' || o.loaded)))); }
+function vehGone(car) { const co = myCompany(), k = carKey(car); if (player.inCar === car) player.inCar = null;
   scene.remove(car.obj); const i = parkedPlayerCars.indexOf(car); if (i >= 0) parkedPlayerCars.splice(i, 1); const j = (L.owned || []).indexOf(car); if (j >= 0) L.owned.splice(j, 1);
-  if (L.cargo) delete L.cargo[k]; if (co && co.dlvLoad) delete co.dlvLoad[k]; L.parkedCars = (L.parkedCars || []).filter(s => s.car !== car); if (GAR.sel === car) GAR.sel = null;
-  setTimeout(trimDrivers, 0); phoneNotify('🚚 Location', (car.name || 'Véhicule') + ' rendu à la concession' + (why ? ' (' + why + ')' : '')); return true; }
+  if (L.cargo) delete L.cargo[k]; if (co && co.dlvLoad) delete co.dlvLoad[k]; if (L.tickets) delete L.tickets[k]; L.parkedCars = (L.parkedCars || []).filter(s => s.car !== car); if (L.street && L.street.car === car) L.street = null; if (GAR.sel === car) GAR.sel = null; setTimeout(trimDrivers, 0); }
+function covReturn(car, why) { // end of a rental (by the player, or unpaid rent / no company any more): the vehicle goes back to the dealership
+  if (!why) { if (player.inCar === car) { banner('Descends du véhicule pour le rendre', 1600); return false; }
+    if (vehBusy(car)) { banner('⚠️ Ce véhicule est chargé ou en livraison : termine d’abord (chargement, colis, coffre)', 2600); return false; } }
+  vehGone(car); phoneNotify('🚚 Location', (car.name || 'Véhicule') + ' rendu à la concession' + (why ? ' (' + why + ')' : '')); return true; }
 async function loadVCat() {
   try { const [info] = await Promise.all([fetch(BASE + 'vmp/info.json').then(r => r.json()), loadVFix()]); VCAT = info.map(i => ({ n: i.n, cat: i.cat, ...vehSpecs(i.n, i.cat) })); for (const v of VCAT) if (VMP_OFF.has(v.n)) v.hide = true; } catch (e) { VCAT = []; }
 }
@@ -9823,7 +9906,20 @@ function vSpecTiles(v, hl) { const t = (k, ic, val, sub) => '<div class="vs' + (
     + t('places', '💺', v.seats, v.seats > 1 ? 'places' : 'place') + t('coffre', '🧳', v.trunk.toLocaleString('fr-FR') + ' L', 'coffre') + t('puissance', '⚡', v.noFuel ? '—' : v.power + ' ch', v.noFuel ? 'à pédales' : (v.electric ? 'batterie ' : 'réservoir ') + v.tank + (v.electric ? ' kWh' : ' L')) + '</div>'; }
 function chipRow(parent, label, items, cur, onPick) { const r = document.createElement('div'); r.className = 'dchips'; if (label) { const l = document.createElement('span'); l.textContent = label; r.append(l); }
   for (const [k, lab] of items) { const b = document.createElement('button'); b.textContent = lab; if (k === cur) b.className = 'on'; b.onclick = () => onPick(k); r.append(b); } parent.append(r); return r; }
+// ---- the dealership buys back the player's vehicles (24 Dec 2026): half of the catalogue price in perfect condition, less with a worn engine and worn tyres (never under a quarter); the vehicle must be parked in front
+const SELL_NEAR = 70;
+function sellPrice(car) { carInit(car); const v = car.vmp && VCAT.find(q => q.n === car.vmp); return v ? Math.max(50, Math.round(v.price * 0.5 * (0.5 + 0.35 * car.hp / 100 + 0.15 * car.tire / 100) / 10) * 10) : 200; }
+function sellWhy(d, car) { // '' when the vehicle can be sold here, else what to do first
+  if (car.co && car.co.mode === 'rent') return 'En location : à rendre depuis sa fiche'; if ((L.impound || []).some(i => i.car === car)) return 'À la fourrière : récupère-le au commissariat'; if (player.inCar === car) return 'Descends du véhicule';
+  const m = Math.round(Math.hypot(car.obj.position.x - d.x, car.obj.position.z - d.z)); if (m > SELL_NEAR) return 'Gare-le devant la concession (il est à ' + (m < 1000 ? m + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km') + ')';
+  return vehBusy(car) ? 'Vide d’abord le coffre et le chargement' : ''; }
+function sellCar(d, car) { if (!(L.owned || []).includes(car) || sellWhy(d, car)) return 0; const p = sellPrice(car), n = car.name || 'Véhicule'; vehGone(car); moneyTag('Vente de véhicule'); L.bank += p; updateMissionHud(); phoneNotify('🚗 Concession', n + ' vendu : +' + fmt$(p) + ' sur ton compte'); toast(n + ' vendu · +' + fmt$(p), 'gain'); saveGame(true); return p; }
+function dealerSell(d, m) { const grid = mk('div', 'dgrid sell'), list = (L.owned || []).slice().sort((a, b) => !!sellWhy(d, a) - !!sellWhy(d, b)); m.append(mk('p', 'dwarn', 'Reprise à la moitié du prix neuf, moins l’usure (moteur, pneus). Payée sur ton compte en banque.'), grid);
+  if (!list.length) grid.append(mk('p', 'dwarn', 'Tu n’as aucun véhicule à vendre.'));
+  for (const car of list) { const v = car.vmp && VCAT.find(q => q.n === car.vmp), p = sellPrice(car), why = sellWhy(d, car), c = mk('div', 'dcar', (v ? vThumbImg(v) : '') + '<div class="dtop"><b></b><span class="dtype">' + (v ? v.tname : 'Véhicule') + '</span></div><div class="dprice">' + (car.co && car.co.mode === 'rent' ? 'Loué' : fmt$(p)) + '</div><div class="vspecs"><div class="vs"><i>⚙️</i><b>' + Math.round(car.hp) + ' %</b><small>moteur</small></div><div class="vs"><i>🛞</i><b>' + Math.round(car.tire) + ' %</b><small>pneus</small></div><div class="vs"><i>📍</i><b>' + car.km.toFixed(0) + ' km</b><small>au compteur</small></div><div class="vs"><i>🏷️</i><b>' + (v ? fmt$(v.price) : '—') + '</b><small>prix neuf</small></div></div>');
+    c.querySelector('.dtop b').textContent = car.name || 'Mon véhicule'; const b = btn$('dbuy', why || 'Vendre', null, !!why); b.onclick = () => { b.textContent = 'Confirmer : +' + fmt$(p); b.classList.add('ok'); b.onclick = () => { b.disabled = true; sellCar(d, car); dealerUI2(d); }; }; c.append(b); grid.append(c); } }
 async function dealerUI2(d) {
+  if (DSTATE.cat === 'sell' && document.getElementById('menu').style.display !== 'flex') DSTATE.cat = 'car'; // opened again: the catalogue first
   UI.open = true; keys.clear(); if (document.pointerLockElement) document.exitPointerLock();
   const m = document.getElementById('menu'); if (m._px) stageOff(); m._px = null; m._title = ''; m.className = 'wide'; m.style.display = 'flex'; m.innerHTML = ''; m._refresh = null;
   const h = mk('header', 'pxh', ic$('wheel') + '<div class="pxt"><b></b><small>Touche une photo pour voir le véhicule en 3D</small></div><div class="pxw"><span>' + ic$('cash') + n$(M.money) + ' $</span><span>' + ic$('card') + n$(L.bank) + ' $</span></div>'), x0 = btn$('pxx', '✕', closeMenu); x0.title = 'Fermer (Échap)'; x0.setAttribute('aria-label', 'Fermer'); h.append(x0); h.querySelector('b').textContent = 'Concession · ' + CITY_NAME[cityKeyAt(d.x, d.z)]; m.append(h);
@@ -9831,6 +9927,8 @@ async function dealerUI2(d) {
   const tabs = document.createElement('div'); tabs.className = 'dtabs'; bar.append(tabs);
   const base = (cat) => VCAT.filter(v => v.cat === cat && !v.hide && soldHere(v.n, d.x, d.z));
   for (const [k, lab] of Object.entries(VCATN)) { const n = base(k).length; if (!n) continue; const b = document.createElement('button'); b.innerHTML = '<span></span> <small>' + n + '</small>'; b.firstChild.textContent = lab; b.className = DSTATE.cat === k ? 'on' : ''; b.onclick = () => { DSTATE.cat = k; DSTATE.page = 0; DSTATE.type = ''; DSTATE.energy = ''; dealerUI2(d); }; tabs.append(b); }
+  if ((L.owned || []).length || DSTATE.cat === 'sell') { const b = document.createElement('button'); b.innerHTML = '<span>Vendre le mien</span> <small>' + (L.owned || []).length + '</small>'; b.className = 'dsell' + (DSTATE.cat === 'sell' ? ' on' : ''); b.onclick = () => { DSTATE.cat = 'sell'; dealerUI2(d); }; tabs.append(b); }
+  if (DSTATE.cat === 'sell') { h.querySelector('small').textContent = 'Choisis le véhicule à vendre'; return dealerSell(d, m); }
   const all = base(DSTATE.cat), types = [...new Set(all.map(v => v.tname))].sort();
   if (types.length > 1) chipRow(bar, 'Catégorie', [['', 'Toutes']].concat(types.map(t => [t, t + ' (' + all.filter(v => v.tname === t).length + ')'])), DSTATE.type, (k) => { DSTATE.type = k; DSTATE.page = 0; dealerUI2(d); });
   if (all.some(v => v.electric) && all.some(v => !v.electric && !v.noFuel)) chipRow(bar, 'Énergie', [['', 'Toutes'], ['th', '⛽ Thermique'], ['el', '🔋 Électrique']], DSTATE.energy, (k) => { DSTATE.energy = k; DSTATE.page = 0; dealerUI2(d); });
@@ -10175,7 +10273,7 @@ function airCargoMenu(d) { const RAIL = d.net === 'rail', A0 = RAIL ? (L.railc |
 function vehPins(car, sel, pick) { const s = STG.box, P = car.vmp && proto['V_' + car.vmp], w = P && P.wheelInfo ? P.wheelInfo.filter(q => q.c.x < 0).sort((a, b) => a.c.z - b.c.z)[0] : null, big = s.z > 6.5, en = car.electric || car.mot === 'elec', V = (x, y, z) => new THREE.Vector3(x, y, z), L2 = [
     { k: 'moteur', t: 'Moteur', ic: 'settings', pct: car.hp, p: V(0, s.y * (big ? 0.42 : 0.5), -s.z * 0.4), yaw: Math.PI - 0.55 }, { k: 'pneus', t: 'Pneus', ic: 'wheel', pct: car.tire, p: w ? V(w.c.x * 1.02, w.c.y + 0.24, w.c.z) : V(-s.x / 2, s.y * 0.18, -s.z * 0.3), yaw: -Math.PI / 2 - 0.5 } ];
   if (!car.noFuel) L2.push({ k: 'plein', t: en ? 'Batterie' : 'Réservoir', ic: 'bolt', pct: car.fuel ?? 100, p: V(s.x / 2, s.y * 0.42, s.z * 0.22), yaw: Math.PI / 2 - 0.4 }); L2.push({ k: 'coffre', t: big ? 'Chargement' : 'Coffre', ic: big ? 'box' : 'bag', p: V(0, s.y * 0.62, s.z * 0.42), yaw: 0.5 }); return L2.map(p => Object.assign(p, { on: p.k === sel, fn: () => pick(p.k) })); }
-function vehStage(host, car, sel, pick, theme) { const nm = car.vmp ? 'V_' + car.vmp : (car.obj && ((car.obj.userData && car.obj.userData.name) || '')); stageSet('veh:' + (nm || 'x') + carKey(car), nm ? [{ n: nm }] : [], theme || 'auto'); if (nm && !proto[nm] && car.vmp) loadVeh(car.vmp).then(() => { STG.key = ''; if (host.isConnected) { host.innerHTML = ''; vehStage(host, car, sel, pick, theme); } }).catch(() => {}); stageMount(host, { pins: vehPins(car, sel, pick) }); }
+function vehStage(host, car, sel, pick, theme, only) { const nm = car.vmp ? 'V_' + car.vmp : (car.obj && ((car.obj.userData && car.obj.userData.name) || '')); stageSet('veh:' + (nm || 'x') + carKey(car), nm ? [{ n: nm }] : [], theme || 'auto'); if (nm && !proto[nm] && car.vmp) loadVeh(car.vmp).then(() => { STG.key = ''; if (host.isConnected) { host.innerHTML = ''; vehStage(host, car, sel, pick, theme, only); } }).catch(() => {}); stageMount(host, { pins: vehPins(car, sel, pick).filter(p => !only || only.includes(p.k)) }); }
 const vehRange = (c) => { const r = fuelRate(c) * MOTORS[c.mot].cons * TIRES[c.tg].cons; return r > 0 ? (c.fuel ?? 100) / r / 1000 : 0; };
 // my vehicle (E next to the car, or from the phone)
 function vehiclePanel(car) { carInit(car); car.trunk = car.trunk || {}; const cap = trunkSlots(car), v = car.vmp ? VCAT.find(q => q.n === car.vmp) : null, near = nearOwnCarOnFoot() === car && !player.inCar, T = TIRES[car.tg], Mo = MOTORS[car.mot], en = car.electric || car.mot === 'elec', redraw = () => vehiclePanel(car), co = myCompany(), kind = 'veh:' + carKey(car), fresh = document.getElementById('menu')._px !== kind; if (fresh) PX.veh = 'bord'; const tab = PX.veh;
@@ -10199,7 +10297,7 @@ function vehiclePanel(car) { carInit(car); car.trunk = car.trunk || {}; const ca
 // garage: the vehicle on the lift, its two worn parts, the parts to fit
 function garageMenu(first) { const list = (L.owned || []).slice().sort((a, b) => (b === first) - (a === first) || (b.used || 0) - (a.used || 0)); if (!list.length) { banner('Aucun véhicule à toi', 1400); return; } if (first && document.getElementById('menu')._px !== 'garage') GAR.sel = first;
   const c = carInit(GAR.sel && list.includes(GAR.sel) ? GAR.sel : list[0]), redraw = () => garageMenu(first), b = pxOpen('garage', { ic: 'hammer', title: 'Garage', sub: 'Choisis une pièce : tu vois l’effet et le prix avant de payer.' }); GAR.sel = c; b.classList.add('split'); if (!['moteur', 'pneus'].includes(PX.gar)) PX.gar = 'moteur'; const tab = PX.gar;
-  const st = mk('div', 'pxstage'); b.append(st); vehStage(st, c, tab, (k) => { if (k === 'moteur' || k === 'pneus') PX.gar = k; redraw(); }); st.append(mk('div', 'stgb', '<b></b><span>' + c.km.toFixed(0) + ' km au compteur</span>')); st.querySelector('.stgb b').textContent = c.name || 'Véhicule';
+  const st = mk('div', 'pxstage'); b.append(st); vehStage(st, c, tab, (k) => { PX.gar = k; redraw(); }, undefined, ['moteur', 'pneus']); st.append(mk('div', 'stgb', '<b></b><span>' + c.km.toFixed(0) + ' km au compteur</span>')); st.querySelector('.stgb b').textContent = c.name || 'Véhicule';
   if (list.length > 1) { const s = mk('div', 'strip'); s.dataset.ks = 'strip'; for (const v of list) { carInit(v); const q = v.vmp && VCAT.find(x => x.n === v.vmp), t = btn$(v === c ? 'on' : '', (q ? vThumbImg(q) : ic$('wheel')) + '<span></span>', () => { GAR.sel = v; redraw(); }); t.querySelector('span').textContent = v.name || 'Véhicule'; s.append(t); } st.append(s); }
   const r = mk('div', 'pxside'); r.dataset.ks = 'g' + tab; b.append(r); const w = mk('nav', 'seg'); for (const [k, t, ic, p] of [['moteur', 'Moteur', 'settings', c.hp], ['pneus', 'Pneus', 'wheel', c.tire]]) w.append(btn$(k === tab ? 'on' : '', ic$(ic) + '<span>' + t + ' ' + Math.round(p) + ' %</span>', () => { PX.gar = k; redraw(); })); r.append(w);
   const cmp = (lab, now, nx, max, low) => '<div class="cmp"><span>' + lab + '</span><i><u class="' + (nx === now ? '' : (nx > now) === !low ? 'up' : 'dn') + '" style="width:' + Math.min(100, nx / max * 100) + '%"></u><s style="left:' + Math.min(99, now / max * 100) + '%"></s></i><b>' + String(nx).replace('.', ',') + '</b></div>';
@@ -10331,13 +10429,13 @@ function buildLobby(door) {
   serviceShell(pickExisting(['I_Floor_08', 'I_Floor_12', 'I_Floor_03']));
   counter(7.5, 6.0, 3); roomNPC(7.5, 5.45, 'Idle_A-loop', 0);
   if (proto.G_Screen_1) iput('G_Screen_1', 6.3, 6.0, Math.PI, topOf('I_Bar_01'), false);
-  iput(pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_07']), 2.3, 9.0, Math.PI); iput('I_RoomTable_01', 2.3, 7.8);
-  iput(pickExisting(['I_Sofa_02', 'I_Sofa_04']), 13.0, 9.0, Math.PI); DECO(0.6, 5.8); DECO(14.4, 5.8);
+  atWall('S', pickExisting(['I_Sofa_01', 'I_Sofa_03', 'I_Sofa_07']), 2.4); iput('I_RoomTable_01', 1.85, 8.05);
+  atWall('S', pickExisting(['I_Sofa_02', 'I_Sofa_04']), 13.0); DECO(0.6, 5.8); DECO(14.4, 5.8);
   iput('I_Clock_04', 14.85, 7.6, -Math.PI / 2, 1.8, false);
   if (door.kind === 'appart') {
     // mailboxes + stairs/lift corridor in the back
-    for (let k = 0; k < 4; k++) if (proto.PostBox_2_A) iput('PostBox_2_A', 0.4, 6.4 + k * 0.7, Math.PI / 2, 0, true, 0.8);
-    iput('I_Picture_04', 0.15, 8.4, Math.PI / 2, 1.5, false); roomLabel('🛗 Ascenseur', 11.25);
+    for (let k = 0; k < 4; k++) if (proto.PostBox_2_A) iput('PostBox_2_A', 0.12, 6.5 + k * 0.52, 0, 0.95, false, 0.8); // letter boxes on the wall, side by side, at hand height (they stood on the floor, sideways)
+    iput('I_Picture_04', 0.15, 8.9, Math.PI / 2, 1.5, false); roomLabel('🛗 Ascenseur', 11.25);
     for (const x of [1.5, 3.5]) iput('I_Library', x, 0.25, 0);
     R.lift = new THREE.Vector3(R.ox + 11.2, 0, R.oz + 2.4);
     roomNPC(3.0, 7.8, 'LookingAround-loop', 0.4);
@@ -10372,11 +10470,12 @@ function lobbyPrompt() {
   if (r.lift && near(r.lift, 1.8)) return unitsOf(inside.door.of).some(u => isRes(u.id)) ? 'E : monter à mon appartement' : 'Ascenseur — réservé aux résidents';
   return '';
 }
-function hospitalMenu() {
+function hospitalMenu() { menu(hospitalRows); }
+function hospitalRows() {
   openMenu('🏥 Hôpital — accueil', [
-    { t: '🩺 Se faire soigner (60 $)', fn: () => { if (payMoney(60)) { L.needs.sante = 100; L.sick = false; banner('Soigné', 1200); } }, keep: false },
+    { t: '🩺 Se faire soigner — 60 $' + (L.needs.sante >= 99.5 && !L.sick ? ' (tu es en pleine forme)' : ''), dis: L.needs.sante >= 99.5 && !L.sick, fn: () => { if (payMoney(60)) { L.needs.sante = 100; L.sick = false; banner('Soigné', 1200); } }, keep: false },
     { t: J.job === 'ambulancier' ? 'Quitter le métier d’ambulancier' : '🚑 Devenir ambulancier', fn: () => { clearTask(); J.job = J.job === 'ambulancier' ? null : 'ambulancier'; J.cooldown = 1; updateJobHud(); banner(J.job ? '🚑 Tu es ambulancier' : 'Métier quitté', 1500); }, keep: false },
-    { t: '💊 Acheter un médicament (20 $)', fn: () => { if (payMoney(20)) give('medicament'); } },
+    { t: '💊 Acheter un médicament — 20 $', fn: () => { if (payMoney(20)) give('medicament'); } },
   ]);
 }
 
@@ -11708,13 +11807,13 @@ function start() {
           const vs = [VCAT.find(v => v.cat === 'car' && !v.hide && !v.business && v.price > 20000), VCAT.find(v => covOk(v) && v.type === 'semi'), VCAT.find(v => covOk(v) && v.type === 'fourg')].filter(Boolean);
           for (const [i, v] of vs.entries()) { await loadVeh(v.n); const o = makeObject('V_' + v.n), p = w.park[i] || w.park[0]; o.position.set(p.x, SW + 0.24, p.z); scene.add(o); const c = { obj: o, speed: 0, owned: true, fuel: [64, 38, 81][i], hp: [82, 47, 96][i], tire: [58, 71, 22][i], km: [128.4, 940.2, 31][i], name: v.n.replace(/_/g, ' '), vmp: v.n, cons: v.cons, tank: v.tank, power: v.power, electric: v.electric, trunk: i ? {} : { eau: 2, pain: 1 } }; if (i) c.co = { mode: i === 1 ? 'rent' : 'buy', day: GT.day, rent: covRent(v.price) }; parkedPlayerCars.push(c); L.owned.push(c); }
           Object.assign(L.inv, { eau: 2, pain: 1, medicament: 1, cafe: 1 }); ipackDone = true; try { await loadInteriorPack(); } catch (e) {}
-          const UB = { L, M, J, GT, ECO, WH, FAC, PH, UI, VCAT, THREE, depots, doors, player, proto, menu, closeMenu, openMenu, warehouseMenu, vehiclePanel, garageMenu, openFactory, closeFactory, facRender, depotMenu, depotStore, airCargoMenu, airDepots, railDepots, trainMenu, RAILST, comptoirRows, comptoirMenu, serviceMenu, dealerUI2, togglePhone, phoneGo, phoneHome, phoneNotify, wevStart, wevState, wxState, finInit, finEvent, myWh, myCompany, usineDeskMenu, facSpots, cargoOf, step, serviceMenu, gymMenu, tableUI, restoCounterMenu, counterMenu, hotelMenu, hospitalMenu, financeMenu, GAR, farmOfficeMenu, farmSeedMenu, recruitMenu, lobbyUnitsMenu, stageTick, STG, PX, JR, jrState, jrAdd, journalBig, dealerView, bankPanel, finSession, marketTick, updateWeather, resOffers, saveGame, loadGame, loadVeh, updateWorldEvents, wevEnd, usineIdx, tableUI2: 0, openPossessions, openInventory, closeInv, flightMenu, airfields, enterDoor, openLoans, ecoState, dlvEcoTick, useItem };
+          const UB = { L, M, J, GT, ECO, WH, FAC, PH, UI, VCAT, THREE, depots, doors, player, proto, menu, closeMenu, openMenu, warehouseMenu, vehiclePanel, garageMenu, openFactory, closeFactory, facRender, depotMenu, depotStore, airCargoMenu, airDepots, railDepots, trainMenu, RAILST, comptoirRows, comptoirMenu, serviceMenu, dealerUI2, togglePhone, phoneGo, phoneHome, phoneNotify, wevStart, wevState, wxState, finInit, finEvent, myWh, myCompany, usineDeskMenu, facSpots, cargoOf, step, serviceMenu, gymMenu, tableUI, restoCounterMenu, counterMenu, hotelMenu, hospitalMenu, financeMenu, GAR, farmOfficeMenu, farmSeedMenu, recruitMenu, lobbyUnitsMenu, stageTick, STG, PX, JR, jrState, jrAdd, journalBig, dealerView, bankPanel, finSession, marketTick, updateWeather, resOffers, saveGame, loadGame, loadVeh, updateWorldEvents, wevEnd, usineIdx, tableUI2: 0, openPossessions, openInventory, closeInv, flightMenu, airfields, enterDoor, openLoans, ecoState, dlvEcoTick, useItem, lifeAction, lifePrompt, jobPrompt, jobAction, interiorAction, interiorPrompt, exitInterior, jobSpots, SERVICES, INT_TYPES, openInventoryList, financesMenu, openChest, toggleDeco, farmHouseMenu, farmData, BOURSE, openBourse, closeBourse, deskAction, hotelRoomDoor, lobbyFor, unitsOf, acquire, goUnit, scene, camera, cam, game, clearTask, myFactory, residences, syncHome, propOf, updateTaxes, updateLife, updateInterior, updateJobs, bizDaily, F_: () => L.fin, inside_: () => inside, SHOT_: () => SHOT, roomSpot, homeRoom, cars, parkedPlayerCars, sellAll, payMoney, give, take, ITEMS, JOBS, FARM, plots, seenIds: 0, shopName, resName, cityAt, cityKeyAt, isResidence, PH_: () => PH, taxiPrompt, TX_: () => TX, vipSubscribe, vipCall, vipBoard, gameNow, updateSignals, updateCars, updateRouteTraffic, keys, cloudPush, FURN, PLANTS, DECO_ALL, hoops, benches, sit, updateDayNight, renderer, renderer_: 0, SW, impoundRows, openPhoneApp: 0, wevOn, depotStore, kitAction, nearDoor, collide, propCols, loadLateAirport, FL_: () => FL, SELL_: 0, tableUI, consume, sleepNow, confirmPlace, startPlace, decoCheck, FARM_CROPS, farmPlotAction, farmTick, setPlot, almUpcoming, finDaily: typeof finDaily === 'function' ? finDaily : null, pumpSpots, repairSpots, toggleCar, destPos, nearestSpot, hospitalDoor, makeObject, footprint, topOf, actors, sitters, BOARDS, stow, flatRefit, furnOf, EDIT, editTplSet, intFurniture, intKey, L_: 0 };
           window.__ui = (code) => new Function(...Object.keys(UB), 'return (' + code + ')')(...Object.values(UB)); window.__UB = UB; window.LOOKREADY = 1; })();
       } else if (auto === 'wbench') { /* world bench: the town as it is built, read and photographed from outside with window.__ui(code) */
         game.on = true; window.PENDING = (async () => {
           for (const e of document.body.children) if (e !== renderer.domElement && e.tagName !== 'SCRIPT') e.style.visibility = 'hidden'; setFreeCam(true);
           const T = { say: 0 }; const shot = async (px, py, pz, tx, ty, tz) => { camera.position.set(px, py, pz); controls.target.set(tx, ty, tz); controls.update(); camera.updateMatrixWorld(); await new Promise(r => setTimeout(r, 50)); };
-          const UB = { THREE, scene, camera, controls, renderer, proto, buckets, PUTLOG, PUTREC, doors, peds, updateCars, updateRouteTraffic, updateSignals, updateGates, updateTaxi, loadVeh, RVEH, RROUTES, FREEN, NETW, TRS, OBS, roomIn, sideFree, rearGap, wayGap, parkedPlayerCars, intersections, lightState, buses, EVB, gates, callouts, LXC, SCNY, buildBoats, updateBoats, WATER_U, meshH, actors, sitters, benches, TOWNS, HALF, SW, WORLD, GT, player, makeObject, textPlaque, cityGrids, cityAt, updatePedLife, updateActors, CHUNKS, INSTC, L, shot, skinned, makeChar, propCols, lots, T, LAZY, lazyMesh, mergeSlab, cullCity, ADS, WALL_ADS, addAdSites, placeAdBoards, placeWallAds, enterDoor, exitInterior, step, setFreeCam, footprint, ROOM: () => ({ inside, curRoom }), SIGNLOG, SERVICES, BOARD_FACE, propCollider, PROP_COL, adsList, adPoster, adsRefresh, adTex, cgrid, TREECOL, EVB, parkedSpots, WORLD_ROADS, cars, collide, groundY, worldH, embD, RT, P, lineX, gateBlock, wevStart, wevEnd, wevState, wevBox, extraCols, TERRAIN, cliffBlock, SURF, surfAt, meshH, collideTrees, CG, SCELLS, updatePlayerCar, updatePlayerFoot, wevProps, keys, parkedPlayerCars, toggleCar, cam, game, embH, roadAt, RAIL, railAt, RAILST, TRK, LXC, lxWait, trainMenu, trainGo, updateTrip, updateTrain, getTRIP: () => TRIP, libEnsureAll, GRASS, updateGrass, WORLD, M, L, GT, jobPrompt, jobAction, closeMenu, LAWNS, nearRiver, mountainH, placed, lots, BUILD, EVPS: () => EVP };
+          const UB = { THREE, scene, camera, controls, renderer, proto, buckets, PUTLOG, PUTREC, doors, peds, updateCars, updateRouteTraffic, updateSignals, updateGates, updateTaxi, loadVeh, RVEH, RROUTES, FREEN, NETW, TRS, OBS, roomIn, sideFree, rearGap, wayGap, parkedPlayerCars, intersections, lightState, buses, EVB, gates, callouts, LXC, SCNY, buildBoats, updateBoats, WATER_U, meshH, actors, sitters, benches, TOWNS, HALF, SW, WORLD, GT, player, makeObject, textPlaque, cityGrids, cityAt, updatePedLife, updateActors, CHUNKS, INSTC, L, shot, skinned, makeChar, propCols, lots, T, LAZY, lazyMesh, mergeSlab, cullCity, ADS, WALL_ADS, addAdSites, placeAdBoards, placeWallAds, enterDoor, exitInterior, step, setFreeCam, footprint, ROOM: () => ({ inside, curRoom }), SIGNLOG, SERVICES, BOARD_FACE, propCollider, PROP_COL, adsList, adPoster, adsRefresh, adTex, cgrid, TREECOL, EVB, parkedSpots, WORLD_ROADS, cars, collide, groundY, worldH, embD, RT, P, lineX, gateBlock, wevStart, wevEnd, wevState, wevBox, extraCols, TERRAIN, cliffBlock, SURF, surfAt, updateDayNight, updateWeather, WX, meshH, collideTrees, CG, SCELLS, updatePlayerCar, updatePlayerFoot, wevProps, keys, parkedPlayerCars, toggleCar, cam, game, embH, roadAt, RAIL, railAt, RAILST, TRK, LXC, lxWait, trainMenu, trainGo, updateTrip, updateTrain, getTRIP: () => TRIP, libEnsureAll, GRASS, updateGrass, WORLD, M, L, GT, jobPrompt, jobAction, closeMenu, LAWNS, nearRiver, mountainH, placed, lots, BUILD, EVPS: () => EVP };
           window.__ui = (code) => new Function(...Object.keys(UB), 'return (' + code + ')')(...Object.values(UB)); window.LOOKREADY = 1; })();
       } else if (auto === 'multilook') { game.on = true; window.PENDING = (async () => { const sleep = (ms) => new Promise(r => setTimeout(r, ms));
           try { addAdSites(); placeAdBoards(); } catch (e) { console.log('ads err ' + e.message); }

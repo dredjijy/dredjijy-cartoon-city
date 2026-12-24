@@ -485,11 +485,12 @@ export const zonesFree = (zones, nowS) => zones.filter(z => !z.by || z.until <= 
 // =====================================================================
 // Phase 7 — missions de ressources au comptoir général (GDD §20.7.1, §20.8)
 // =====================================================================
-export const RES_MISSION_DEST = ['Chantier de la ville', 'Usine de mobilier', 'Usine d’assemblage automobile', 'Station-service', 'Entrepôt logistique'];
+// each kind of goods goes to places that use it (was: any goods to any place, and « Entrepôt logistique » was the depot the player loads at)
+export const RES_MISSION_DEST = { bois: ['Usine de mobilier', 'Chantier de la ville'], pierre: ['Chantier de la ville'], sable: ['Chantier de la ville'], argile: ['Chantier de la ville'], fer: ['Usine d’assemblage automobile'], cuivre: ['Usine d’assemblage automobile'], argent: ['Usine d’assemblage automobile'], or: ['Usine d’assemblage automobile'], food: ['Supermarché', 'Restaurant de la ville'] };
 export function newResMission(nowMin, rnd = Math.random) {
   if (rnd() < 0.25) { const total = 60; return { id: 'r' + nowMin.toString(36) + Math.floor(rnd() * 1e6).toString(36), res: 'moteur', total, taken: 0, delivered: 0, load: 0, dest: 'Garage', pay: Math.round(total * 18 * (0.8 + rnd() * 0.3) + 80), deadline: nowMin + 600 + total * 4 }; } // §9.1 : approvisionnement des garages (ex. 60 moteurs de l'entrepôt fournisseur au garage)
   const ids = Object.keys(RAW), res = ids[Math.floor(rnd() * ids.length)], total = 10 * Math.round(6 + rnd() * 30); // 60 à 360 unités
-  const dest = RES_MISSION_DEST[Math.floor(rnd() * RES_MISSION_DEST.length)];
+  const D = RES_MISSION_DEST[res] || RES_MISSION_DEST.food, dest = D[Math.floor(rnd() * D.length)];
   const pay = Math.round(total * RAW[res].p * (0.5 + rnd() * 0.3) + 80);
   return { id: 'r' + nowMin.toString(36) + Math.floor(rnd() * 1e6).toString(36), res, total, taken: 0, delivered: 0, load: 0, dest, pay, deadline: nowMin + 600 + Math.round(total * 4) };
 }
