@@ -807,7 +807,7 @@ function freezeStatic() { let n = 0; if (Q.get('nofreeze')) return 0; // compari
 const GRASS = { ims: null, cx: 1e9, cz: 1e9, t: 0, R: ({ bas: 20, moyen: 28, haut: 38 })[QUAL] || 28, step: ({ bas: 1.9, moyen: 1.55, haut: 1.35 })[QUAL] || 1.55 };
 function nearRiver(x, z) { const P = WORLD.river; if (!P) return false; for (let k = 0; k + 1 < P.length; k++) { const [ax, az] = P[k], [bx, bz] = P[k + 1]; if (Math.min(ax, bx) - 14 > x || Math.max(ax, bx) + 14 < x || Math.min(az, bz) - 14 > z || Math.max(az, bz) + 14 < z) continue; const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, s = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2)); if (Math.hypot(x - ax - vx * s, z - az - vz * s) < 11) return true; } return false; }
 const GRC = new Map(); function grassRoad(x, z) { const k = Math.floor(x / 4) + ',' + Math.floor(z / 4); let v = GRC.get(k); if (v === undefined) { v = !!(WORLD.nearRoad && WORLD.nearRoad(Math.floor(x / 4) * 4 + 2, Math.floor(z / 4) * 4 + 2, 6)) || nearRiver(Math.floor(x / 4) * 4 + 2, Math.floor(z / 4) * 4 + 2) || NOGREEN.some(r => x > r[0] - 2 && x < r[2] + 2 && z > r[1] - 2 && z < r[3] + 2) && !WORLD.forests.some(f => x > f.rect[0] && x < f.rect[2] && z > f.rect[1] && z < f.rect[3]); if (GRC.size > 60000) GRC.clear(); GRC.set(k, v); } return v; }
-function grassOK(x, z) { if (Math.abs(x) < HALF + 8 && Math.abs(z) < HALF + 8) return false; for (const T of TOWNS) if (Math.abs(x - T.x) < T.h + 8 && Math.abs(z - T.z) < T.h + 8) return false;
+function grassOK(x, z) { if (Math.abs(x) < HALF + 8 && Math.abs(z) < HALF + 8) return false; { const F = WORLD.farm && WORLD.farm.rect; if (F && x > F[0] - 1 && x < F[2] + 1 && z > F[1] - 1 && z < F[3] + 1) return false; } /* Valley Farm: mown lawn (tufts came up through the yard, the pavements and the fields) */ for (const T of TOWNS) if (Math.abs(x - T.x) < T.h + 8 && Math.abs(z - T.z) < T.h + 8) return false;
   if (z > WORLD.beachZ - 30 || (flatF(x, z) < 0.06 && grassRoad(x, z)) || desertW(x, z) > 0.35 || WORLD.lakes.some(([, lx, lz, r]) => Math.hypot(x - lx, (z - lz) / 0.75) < r + 4)) return false;
   const L = levelAt(x, z); if (L > 0) { const C = HILL.C, fx = ((x - TERRAIN.o) % C + C) % C, fz = ((z - TERRAIN.o) % C + C) % C; if (fx < 2.5 || fx > C - 2.5 || fz < 2.5 || fz > C - 2.5) { for (const [a, b] of [[-C, 0], [C, 0], [0, -C], [0, C]]) if (levelAt(x + a, z + b) !== L) return false; } }
   return true; }
@@ -1401,7 +1401,7 @@ const WORLD = { R: 2700, play: 2400, seaZ: 1900, beachZ: 1820, /* Dec 2026: Vill
     { n: 'Village du Lac', road: [[-1050, 18], [-1050, -340]], station: false },
     { n: 'Village de la Plage', road: [[38, 900], [400, 900]], station: true },
     { n: 'Village du Moulin', road: [[18, 1050], [-380, 1050]], station: false } ],
-  farm: { n: 'Valley Farm', rect: [914, -621, 1114, -471], road: [[1014, 18], [1014, -471]] },
+  farm: { n: 'Valley Farm', rect: [914, -621, 1114, -471], road: [[1014, 18], [1014, -545]], gate: [1014, -471], stop: [1014, -494] }, // the road ends at the corner of the farm's loop, 74 m after the gate
   forests: [{ n: 'Forêt du Nord-Ouest', rect: [-1003, -810, -697, -590], depot: [-850, -570] }, { n: 'Forêt du Nord', rect: [432, -1111, 738, -891], depot: [585, -871] },
     { n: 'Forêt de l’Est', rect: [897, 890, 1203, 1110], depot: [1050, 1130] }, { n: 'Forêt du Sud', rect: [-953, 1140, -647, 1360], depot: [-800, 1380] }], // depots on the south side of every forest (their yard opens south)
   // the same airport (user airport pack) for every city: runway centre rx, rz; a = layout angle (0: runway along X, terminal to the south);
@@ -1610,7 +1610,7 @@ function embD(x, z) { if (!EMB_ON) return 1e9;
   if (!EMB.g || EMB.n !== WORLD_ROADS.length) { EMB.n = WORLD_ROADS.length; EMB.g = new Map(); const C = 64; for (const r of WORLD_ROADS) { if (r.rail || r.icx) continue; const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts; for (let i = 0; i + 1 < P2.length; i++) { const j0 = !r.closed && i === 0 ? roadJoined(P2[0], r) : 0, j1 = !r.closed && i === P2.length - 2 ? roadJoined(P2[i + 1], r) : 0, e0 = j0 || P2[i], e1 = j1 || P2[i + 1], sg = [e0[0], e0[1], e1[0], e1[1], r.w / 2, j0 === null, j1 === null]; const R2 = r.w / 2 + 12; // [5] / [6]: free road end (no bank spilling past it into a yard)
       for (let gx = Math.floor((Math.min(sg[0], sg[2]) - R2) / C); gx <= Math.floor((Math.max(sg[0], sg[2]) + R2) / C); gx++) for (let gz = Math.floor((Math.min(sg[1], sg[3]) - R2) / C); gz <= Math.floor((Math.max(sg[1], sg[3]) + R2) / C); gz++) { const k = gx * 100003 + gz; let l = EMB.g.get(k); if (!l) EMB.g.set(k, l = []); l.push(sg); } } } }
   let d = 1e9; const top = RT - 0.06;
-  const boxes = EMB.b || (EMB.b = Object.values(WORLD.cities).map(([cx, cz]) => [cx, cz, WORLD.townN * P / 2 + 6]).concat([[0, 0, HALF + 6]], (WORLD.aires || []).map(A => [A.x, A.z, 80]))); for (const [bx, bz, bh] of boxes) { const dd = Math.max(Math.abs(x - bx), Math.abs(z - bz)) - bh; if (dd < d) d = dd + 4; }
+  const boxes = EMB.b || (EMB.b = Object.values(WORLD.cities).map(([cx, cz]) => [cx, cz, WORLD.townN * P / 2 + 6]).concat([[0, 0, HALF + 6]], (WORLD.aires || []).map(A => [A.x, A.z, 80]), WORLD.farm ? [[(WORLD.farm.rect[0] + WORLD.farm.rect[2]) / 2, (WORLD.farm.rect[1] + WORLD.farm.rect[3]) / 2, (WORLD.farm.rect[2] - WORLD.farm.rect[0]) / 2 + 12, (WORLD.farm.rect[3] - WORLD.farm.rect[1]) / 2 + 12]] : [])); /* Valley Farm: level with its roads up to the fence */ for (const [bx, bz, bh, bv = bh] of boxes) { const dd = Math.max(Math.abs(x - bx) - bh, Math.abs(z - bz) - bv); if (dd < d) d = dd + 4; }
   const l = EMB.g.get(Math.floor(x / 64) * 100003 + Math.floor(z / 64)); if (l) for (const sg of l) { if (sg[5] || sg[6]) { const vx = sg[2] - sg[0], vz = sg[3] - sg[1], t = ((x - sg[0]) * vx + (z - sg[1]) * vz) / (vx * vx + vz * vz || 1); if ((t < 0 && sg[5]) || (t > 1 && sg[6])) continue; } const dd = distSeg(x, z, sg) - sg[4]; if (dd < d) d = dd; }
   return d; }
 // plateaus: the ground is split in 10 m cells, each at a whole level (6.67 m steps); the edges are dressed with the Hill_Top / Hill_Cliff modules (KayKit Forest Nature, scaled x3.33)
@@ -2629,51 +2629,59 @@ function buildVillage(v, idx) { // common plan of the 4 villages: main street + 
     for (const [s2, o2] of [[124, 20], [176, 20], [124, 62], [176, 62], [150, 66]]) { const [x2, z2] = W2(s2, o2); if (TRS.length) put(pick(TRS), x2, 0, z2, rr(0, 6), rr(1.3, 1.8)); } }
   groundSign('🏡 ' + v.n, '#2e7d32', b[0] - ux * 200 + px * 9, b[1] - uz * 200 + pz * 9, Math.atan2(ux, uz), 0.06);
 }
-function buildValleyFarm() { // GDD §12: 12 plots, personal farm, house, office, depot/warehouse, car park, 2 delivery zones — organised in 4 areas
-  const F = WORLD.farm, [x0, z0, x1, z1] = F.rect, xc = (x0 + x1) / 2, ex = (L) => L.filter(n => proto[n]);
-  zoneGround(F.rect, 0x8fc25a);
-  const dirt = new THREE.MeshStandardMaterial({ color: 0xb79a68, roughness: 1 }), field = new THREE.MeshStandardMaterial({ color: 0x8a6a3e, roughness: 1 });
-  // outer fence, gate at the entrance (south side, road from the motorway exit)
-  for (let x = x0; x <= x1; x += 4) { put('Fence_1_A_3', x, 0, z0, Math.PI / 2); if (Math.abs(x - xc) > 6) put('Fence_1_A_3', x, 0, z1, Math.PI / 2); }
-  for (let z = z0; z <= z1; z += 4) { put('Fence_1_A_3', x0, 0, z, 0); put('Fence_1_A_3', x1, 0, z, 0); }
-  groundSign('🌾 ' + F.n, '#558b2f', xc + 12, z1 + 4, Math.PI, 0.06);
-  // hedges and trees along the fence (inside), leaving the gate free
-  const TRS = Object.keys(proto).filter(n => /^Tree_[A-F]_\d_?$/.test(n)); const _u = 0, BU = Object.keys(proto).filter(n => /^Bush_1_[A-C]_\d$/.test(n));
-  for (let s = 0; s < 1; s += 0.025) for (const [px, pz] of [[x0 + 3 + s * (x1 - x0 - 6), z0 + 3], [x0 + 3, z0 + 3 + s * (z1 - z0 - 6)], [x1 - 3, z0 + 3 + s * (z1 - z0 - 6)]]) { if (TRS.length && WR() < 0.35) put(pick(TRS), px + rr(-1, 1), 0, pz + rr(-1, 1), rr(0, 6), rr(1.1, 1.6)); else if (BU.length) put(pick(BU), px, 0, pz, rr(0, 6), rr(1.2, 1.7)); }
-  // 1. FARMYARD at the entrance: packed-earth yard, house + office side by side (west), depot/warehouse (east) with its two delivery zones, car park at the gate
-  flat(170, 70, xc, 0.075, z1 - 38, dirt);
-  const house = pickP(/^Building_1_[23]_/) || 'Building_1_1_A'; putC(house, x0 + 24, z1 - 52, 0, faceRot(house, 0));
-  const off = smallHouses()[0]; if (off) { putC(off, x0 + 50, z1 - 52, 0, faceRot(off, 0)); groundSign('🏢 Bureau', '#455a64', x0 + 50, z1 - 40, 0, 0.09); }
-  { const DH = ['Building_3_2_A', 'Building_3_2_C', 'Building_3_2_E'].find(n => proto[n]); if (DH) { const r = faceRot(DH, 0), f = footprint(DH, r), hw = (f.maxx - f.minx) / 2 * DEPOT_S, hd = (f.maxz - f.minz) / 2 * DEPOT_S; putC(DH, x1 - 30, z1 - 48, 0, r, DEPOT_S); extraCols.push([x1 - 30 - hw, z1 - 48 - hd, x1 - 30 + hw, z1 - 48 + hd]); } } groundSign('📦 Dépôt / entrepôt de la ferme', '#5d4037', x1 - 30, z1 - 28, 0, 0.09);
-  [[0x1e88e5, 'Zone A (arrivées)'], [0xfb8c00, 'Zone B (départs)']].forEach(([c, lab], i) => { const zx = x1 - 50 + i * 12, zz = z1 - 22; flat(9, 12, zx, 0.09, zz, new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, transparent: true, opacity: 0.6 })); groundSign(lab, i ? '#e65100' : '#1565c0', zx, zz + 8, 0, 0.1); });
-  { // the farmhouse, the office and the depot work: a marker at each door (E), the depot is a real depot (stock, vehicle, market, pickups), zones A/B load and unload
-    const front = (n, sc = 1) => { const f = footprint(n, faceRot(n, 0)); return (f.maxz - f.minz) / 2 * sc; }, spot = (kind, x, z, col, label, extra) => { const pos = new THREE.Vector3(x, 0, z), mk = makeMarker(col, 5); mk.position.copy(pos); jobSpots.push(Object.assign({ kind, def: { label }, pos, mk }, extra || {})); return pos; };
-    const eu = n => (ENTR[modelBase(n)] || [])[1] || 0; spot('farmhouse', x0 + 24 + eu(house), z1 - 52 + front(house) + 1.6, 0x8d6e63, '🏠 Maison de la ferme'); if (off) spot('farmoffice', x0 + 50 + eu(off), z1 - 52 + front(off) + 1.6, 0x455a64, '🏢 Bureau de la ferme');
-    const DH = ['Building_3_2_A', 'Building_3_2_C', 'Building_3_2_E'].find(n => proto[n]); FARM.dep = { kind: 'ferme', name: F.n || 'Valley Farm', pos: null };
-    FARM.dep.pos = spot('depot', x1 - 30, z1 - 48 + (DH ? front(DH, DEPOT_S) : 8) + 2, 0x6d4c41, '📦 Dépôt de la ferme', { dep: FARM.dep });
-    F.zones = [{ k: 'A', x: x1 - 50, z: z1 - 22, hw: 4.5, hd: 6 }, { k: 'B', x: x1 - 38, z: z1 - 22, hw: 4.5, hd: 6 }]; }
-  lotSurface((a, w) => [xc + a, z1 - 12 + w], -18, 18, -8, 8, [[-4.5, -15, -10, 5], [-4.5, 10, 15, 5], [4.5, -15, -10, 5], [4.5, 10, 15, 5]]); // drawn on the yard's ramp by buildSurf (24 Dec 2026: flat tiles, half hidden by the ramp)
-  // farm stand (job + selling vegetables) in front of the office
-  const mpos = new THREE.Vector3(x0 + 70, 0, z1 - 30); if (proto.MarketSign_1_A) put('MarketSign_1_A', mpos.x, 0, mpos.z - 2.5, 0);
-  for (const [n, dx] of [['K_Food_Crate_Large_Apples', 2], ['K_Food_Basket_A_Berries', -2]]) if (proto[n]) put(n, mpos.x + dx, 0, mpos.z - 2, 0, 1.6);
-  const mk = makeMarker(JOBS.fermier.color, 6); mk.position.copy(mpos); jobSpots.push({ kind: 'farm', def: { label: '🌾 Valley Farm', job: 'fermier' }, pos: mpos, mk });
-  // 2. STORAGE next to the depot: pallets, crates, barrels, wood, hay stacks
-  const ST = ex(['Pallet_1_1', 'Barrel_1_1', 'WoodStock_1', 'K_Containers_Crate_Large', 'K_Containers_Box_Large', 'K_Containers_Pile_Medium', 'K_Pallet_Wood_Covered_A', 'K_Food_Barrel_Fish']);
-  for (let k = 0; k < 16 && ST.length; k++) put(ST[k % ST.length], x1 - 12 + rr(-3, 3), 0, z1 - 70 + k * 2.6, rr(-0.2, 0.2), 1.2);
-  // central farm track from the yard to the fields and the pasture
-  flat(6, z1 - z0 - 80, xc, 0.08, z0 + (z1 - z0 - 80) / 2 + 6, dirt);
-  // 3. CROPS (north-west): the 12 player plots in a 4 x 3 grid with walkways, then a wheat field and ripe fields
-  flat(60, 62, x0 + 37, 0.078, z0 + 37, field);
-  for (let k = 0; k < 12; k++) { const pl = { x: x0 + 15 + (k % 4) * 14, z: z0 + 16 + Math.floor(k / 4) * 21, r: 0, state: 'vide', crop: null, ready: 0 }; plots.push(pl); setPlot(pl); } // default layout; the farmer moves them from the office (saved in L.farm)
-  const WH = ex(['N_Wheat_1']), FL2 = ex(['N_Field_1_2_A', 'N_Field_1_2_B', 'N_Field_2_2_A', 'N_Field_2_2_C']);
-  for (let k = 0; k < 8; k++) { const fx = x0 + 78 + (k % 2) * 9, fz = z0 + 14 + Math.floor(k / 2) * 15; if (FL2.length) put(FL2[k % FL2.length], fx, 0.02, fz, 0); if (WH.length) for (let q = 0; q < 14; q++) put(WH[0], fx + rr(-2.2, 2.2), 0.05, fz + rr(-6, 6), rr(0, 6), rr(1.1, 1.5)); }
-  // 4. PASTURE (north-east), fenced: sheep, hay bales, water trough barrel
-  const px0 = xc + 12, px1 = x1 - 4, pz0 = z0 + 4, pz1 = z0 + 70;
-  for (let x = px0; x <= px1; x += 4) { put('Fence_1_A_3', x, 0, pz1, Math.PI / 2); } for (let z = pz0; z <= pz1; z += 4) put('Fence_1_A_3', px0, 0, z, 0);
-  for (let k = 0; k < 9; k++) put(pick(ex(['N_Hay_1_A', 'N_Hay_2_A', 'N_Hay_1_C'])), px0 + 8 + rr(0, 14), 0, pz0 + 8 + rr(0, 20), rr(0, 6));
-  const GR = Object.keys(proto).filter(n => /^Grass_[A-E]_\d_?$/.test(n)); for (let k = 0; k < 60 && GR.length; k++) put(pick(GR), rr(px0 + 3, px1 - 3), 0, rr(pz0 + 3, pz1 - 3), rr(0, 6), rr(1, 1.6));
-  for (let k = 0; k < 10; k++) if (proto.N_Sheep) { const o = makeObject('N_Sheep'); o.position.set(rr(px0 + 10, px1 - 8), 0, rr(pz0 + 10, pz1 - 8)); scene.add(o); sheep.push({ o, a: rr(0, 6), t: rr(0, 4), box: [px0 + 3, pz0 + 3, px1 - 3, pz1 - 3] }); }
+// VALLEY FARM (GDD §12), plan of 25 Dec 2026. u: metres to the east of the entrance road, d: metres to the north of the gate.
+// The entrance road goes in and makes one loop (city road, right angles, no dead end). Inside the loop: the depot, its two loading zones on a lane open at both ends, the truck park.
+// West of the entrance road: car park, stand, office, house, then the sheep. North of the loop: the fields, in beds framed by pavement. Nothing else stands in the farm.
+const FARM_Y = RT - 0.06; // the whole farm is level with its roads (embD): no bank, no step
+const FARM_PLAN = { loop: [84, 14, 74], yard: [4, 34, 80, 50], bays: [22, 20, 62, 34], cars: [-36, 22, -6, 42], pasture: [-94, 64, -10, 144], // yard, bays, cars, pasture: [u0, d0, u1, d1]
+  beds: [[4, 82, 44, 98], [48, 82, 88, 98], [4, 102, 44, 118], [48, 102, 88, 118], [4, 122, 44, 138], [48, 122, 88, 138]], slots: [-16.5, -9.9, -3.3, 3.3, 9.9, 16.5] };
+function buildValleyFarm() {
+  const F = WORLD.farm, [x0, , , z1] = F.rect, xc = (x0 + F.rect[2]) / 2, z0 = F.rect[1], Y = FARM_Y, PL = FARM_PLAN, W = (u, d) => [xc + u, z1 - d];
+  // the rest of the world draws from one random sequence: it is left exactly where the previous farm left it, so everything built after the farm stays identical
+  for (let k = 0; k < 1293; k++) rnd(); for (let k = 0; k < 120; k++) WR(); const seedEnd = seed, R = srand(keyHash('Valley Farm')), rb = (a, b) => a + (b - a) * R();
+  const area = (u0, d0, u1, d1, y, mat) => flat(u1 - u0, d1 - d0, xc + (u0 + u1) / 2, y, z1 - (d0 + d1) / 2, mat);
+  const line = (u0, d0, u1, d1) => area(Math.min(u0, u1) - (u0 === u1 ? 0.08 : 0), Math.min(d0, d1) - (d0 === d1 ? 0.08 : 0), Math.max(u0, u1) + (u0 === u1 ? 0.08 : 0), Math.max(d0, d1) + (d0 === d1 ? 0.08 : 0), Y + 0.1, paintMat);
+  const pave = (u0, d0, u1, d1) => { put._raw = 1; for (let u = u0 + 1; u < u1; u += 2) for (let d = d0 + 1; d < d1; d += 2) { const [x, z] = W(u, d); put('StreetTile_1_A_1', x, Y + 0.03, z, 0); } put._raw = 0; };
+  const fence = (u0, d0, u1, d1) => { const n0 = 'WallFence_1_1_A', L = Math.hypot(u1 - u0, d1 - d0); if (!proto[n0] || L < 1) return; const b = proto[n0].bb, l0 = b.max.x - b.min.x, n = Math.max(1, Math.round(L / l0)), al = Math.abs(d1 - d0) < 0.01, sx = L / n / l0; // wooden fence of the pack
+    put._raw = 1; put._inst = 1; put._sx = sx; for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, [x, z] = W(u0 + (u1 - u0) * t, d0 + (d1 - d0) * t); put(n0, x, Y, z, al ? 0 : Math.PI / 2); } put._raw = 0; put._inst = 0; put._sx = 0;
+    const [xa, za] = W(u0, d0), [xb, zb] = W(u1, d1); propCols.push([Math.min(xa, xb) - 0.12, Math.min(za, zb) - 0.12, Math.max(xa, xb) + 0.12, Math.max(za, zb) + 0.12]); };
+  zoneGround(F.rect, 0x8fc25a).position.y = Y + 0.03;
+  // ---- the loop, joined to the entrance road at a T and at a corner
+  const [lu, ls, ln] = PL.loop, st = (a, b) => { road([W(...a), W(...b)]); const r = WORLD_ROADS[WORLD_ROADS.length - 1]; r.noScn = true; };
+  st([0, ln], [lu, ln]); st([lu, ln], [lu, ls]); st([lu, ls], [0, ls]);
+  // ---- fence all around, open at the entrance road only
+  fence(-100, 0, -6.4, 0); fence(4.6, 0, 100, 0); fence(-100, 150, 100, 150); fence(-100, 0, -100, 150); fence(100, 0, 100, 150);
+  // ---- yard of the depot: a lane open on the entrance road and on the far side of the loop (a truck never has to reverse out), truck park opposite the loading zones
+  const [yu0, yd0, yu1, yd1] = PL.yard, [bu0, bd0, bu1, bd1] = PL.bays;
+  area(yu0, yd0, yu1, yd1, Y + 0.07, asphaltMat); area(bu0, bd0, bu1, bd1, Y + 0.07, asphaltMat);
+  for (let u = bu0; u <= bu1; u += 5) line(u, bd0 + 0.2, u, bd1 - 0.6); line(bu0, bd0 + 0.2, bu1, bd0 + 0.2); // 8 truck bays of 5 x 14 m
+  F.zones = [['A', 24, 0x1e88e5], ['B', 60, 0xfb8c00]].map(([k, u, col]) => { const hw = 7, hd = 2.9, d = yd1 - 3.2; area(u - hw, d - hd, u + hw, d + hd, Y + 0.085, new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, transparent: true, opacity: 0.6 }));
+    line(u - hw, d - hd, u + hw, d - hd); line(u - hw, d + hd, u + hw, d + hd); line(u - hw, d - hd, u - hw, d + hd); line(u + hw, d - hd, u + hw, d + hd); const [x, z] = W(u, d); return { k, x, z, hw, hd }; }); // A: unload into the depot, B: load from the depot
+  // ---- car park of the farm, in front of the stand, the office and the house
+  const [cu0, cd0, cu1, cd1] = PL.cars; area(cu0, cd0, cu1, cd1, Y + 0.07, asphaltMat); area(cu1, 28, -4, 36, Y + 0.07, asphaltMat);
+  for (let k = 0; k <= 9; k++) { const u = cu0 + 1.2 + k * 3; line(u, cd0 + 0.3, u, cd0 + 5.1); line(u, cd1 - 5.1, u, cd1 - 0.3); }
+  // ---- pavements: along the roads, in front of the buildings, around every bed
+  pave(-6, 0, -4, 28); pave(-6, 36, -4, 78); pave(-66, 42, -6, 46); // entrance road, buildings
+  pave(4, 18, 80, 20); pave(4, 68, 80, 70); for (const u of [4, 78]) { pave(u, 20, u + 2, yd0); pave(u, yd1, u + 2, 68); } pave(30, yd1, 54, 54); // block of the depot, its quay
+  pave(-6, 78, 90, 82); pave(0, 82, 4, 140); pave(44, 82, 48, 140); pave(88, 82, 90, 140); for (const [d0, d1] of [[98, 102], [118, 122], [138, 140]]) { pave(4, d0, 44, d1); pave(48, d0, 88, d1); } // fields
+  // ---- buildings: the same models as before, their door on the pavement (E at the door)
+  const own = (n, alt) => proto[n] ? n : alt(), spot = (kind, u, d, col, label, extra) => { const [x, z] = W(u, d), pos = new THREE.Vector3(x, Y + 0.13, z), mk = makeMarker(col, 5); mk.position.copy(pos); jobSpots.push(Object.assign({ kind, def: { label }, pos, mk }, extra || {})); return pos; };
+  const stand = (n, u, d, sc = 1) => { const r = faceRot(n, 0), f = footprint(n, r), hd = (f.maxz - f.minz) / 2 * sc, [x, z] = W(u, d + hd); put._raw = 1; const s0 = extraCols.length; putC(n, x, z, 0, r, sc); put._raw = 0; if (extraCols.length === s0) { const hw = (f.maxx - f.minx) / 2 * sc; extraCols.push([x - hw, z - hd, x + hw, z + hd]); } return u + ((ENTR[modelBase(n)] || [])[1] || 0) * sc; }; // front of the building on the line d; returns where its door is
+  const house = own('Building_1_3_G', () => pickP(/^Building_1_[23]_/) || 'Building_1_1_A'), off = own('Building_9_2_M', () => smallHouses()[0]), hall = ['Building_3_2_A', 'Building_3_2_C', 'Building_3_2_E'].find(n => proto[n]);
+  spot('farmhouse', stand(house, -58, 47), 44.9, 0x8d6e63, '🏠 Maison de la ferme'); if (off) spot('farmoffice', stand(off, -36, 47), 44.9, 0x455a64, '🏢 Bureau de la ferme');
+  FARM.dep = { kind: 'ferme', name: F.n || 'Valley Farm', pos: null }; FARM.dep.pos = spot('depot', hall ? stand(hall, 42, 54.2, DEPOT_S) : 42, 52, 0x6d4c41, '📦 Dépôt de la ferme', { dep: FARM.dep });
+  { const [x, z] = W(-16, 48.7); if (proto.Kiosk_1_E) { put._raw = 1; put('Kiosk_1_E', x, 0, z, FARM_STAND_ROT); put._raw = 0; } const mk = makeMarker(JOBS.fermier.color, 6), pos = new THREE.Vector3(x, Y + 0.13, z1 - 44.4); mk.position.copy(pos); jobSpots.push({ kind: 'farm', def: { label: '🌾 Valley Farm', job: 'fermier' }, pos, mk }); } // farm stand: job + sale of the harvest
+  // ---- fields: beds of soil; the 12 parcels fill the two beds along the road by default, the farmer moves them from the office (saved in L.farm)
+  const soil = new THREE.MeshStandardMaterial({ color: 0x8a6a3e, roughness: 1 }); PL.beds.forEach(b => area(...b, Y + 0.055, soil));
+  for (let k = 0; k < 12; k++) { const b = PL.beds[Math.floor(k / 6)], [x, z] = W((b[0] + b[2]) / 2 + PL.slots[k % 6], (b[1] + b[3]) / 2), pl = { x, z, r: 0, state: 'vide', crop: null, ready: 0 }; plots.push(pl); setPlot(pl); }
+  // ---- sheep
+  const [pu0, pd0, pu1, pd1] = PL.pasture; fence(pu0, pd0, pu1, pd0); fence(pu0, pd1, pu1, pd1); fence(pu0, pd0, pu0, pd1); fence(pu1, pd0, pu1, pd1);
+  for (let k = 0; k < 10; k++) if (proto.N_Sheep) { const o = makeObject('N_Sheep'), [x, z] = W(rb(pu0 + 8, pu1 - 8), rb(pd0 + 8, pd1 - 8)); o.position.set(x, Y + 0.03, z); scene.add(o); sheep.push({ o, a: rb(0, 6), t: rb(0, 4), box: [xc + pu0 + 3, z1 - pd1 + 3, xc + pu1 - 3, z1 - pd0 - 3] }); }
+  // ---- a few street lamps, so that the yard can be used at night
+  if (proto.StreetLamp_3_A) for (const [u, d, a, b] of [[-5.2, 22, -1, 0], [-5.2, 56, -1, 0], [42, 69, 0, 1], [31, 53.2, 0, 1], [53, 53.2, 0, 1]]) /* never at a bend or at the T: a long truck cuts across the pavement there */ { const [x, z] = W(u, d); put('StreetLamp_3_A', x, Y + 0.13, z, Math.atan2(a, b)); }
+  seed = seedEnd;
 }
+const FARM_STAND_ROT = -Math.PI / 2; // its counter on the pavement
 const NODE_MODEL = { pierre: [/^N_Rock_/, 1.6], fer: [/^K_Iron_Nugget/, 3], cuivre: [/^K_Copper_Nugget/, 3], argent: [/^K_Silver_Nugget/, 3], or: [/^K_Gold_Nugget/, 3], sable: [/^SandHill_/, 0.45], bois: [/^N_(Conifer|Big|Poplar)_Tree/, 1.4] }; // argile: no clay model in the packs
 function harvestZone(rect, list) { const [a, b, c, d] = rect;
   for (const [res, n] of list) { const M = NODE_MODEL[res]; if (!M) continue; for (let k = 0; k < n; k++) { const name = pickP(M[0]); if (!name) break; const pos = new THREE.Vector3(rr(a + 6, c - 6), 0, rr(b + 6, d - 6)), sc = M[1] * rr(0.85, 1.15); for (let t = 0; t < 8 && WORLD.nearRoad && WORLD.nearRoad(pos.x, pos.z, 6); t++) { if (t % 2) pos.z += pos.z < (b + d) / 2 ? 9 : -9; else pos.x += pos.x < (a + c) / 2 ? -9 : 9; } // never on a track crossing the zone (no extra random draw)
@@ -2916,7 +2924,7 @@ function buildWorld() {
   highway([[-R0 - 6, ax], [C.ouest[0] + TH, ax]], EX); highway([[R0 + 6, ax], [C.est[0] - TH, ax]], EX);
   // exit roads (one lane each way) to the villages and Valley Farm, short tracks from the outer road to the quarries: no other junction
   for (const A of W.airports) road(A.road || [A.gate, ...A.via]).air = true;
-  for (const v of W.villages) { road(v.road); WORLD_ROADS[WORLD_ROADS.length - 1].icName = v.n; } road(W.farm.road); WORLD_ROADS[WORLD_ROADS.length - 1].icName = 'Valley Farm'; for (const q of W.quarries) road(q.road);
+  for (const v of W.villages) { road(v.road); WORLD_ROADS[WORLD_ROADS.length - 1].icName = v.n; } road(W.farm.road); WORLD_ROADS[WORLD_ROADS.length - 1].icName = 'Valley Farm'; WORLD_ROADS[WORLD_ROADS.length - 1].scn = [W.farm.road[0], W.farm.gate]; /* roadside scenery: up to the gate */ for (const q of W.quarries) road(q.road);
   // service areas (both carriageways): the exit lane of the motorway becomes a one-way service road (Road1) past the pumps, a parking loop (Road2_T_Parking_Entrance, Road1_Parking1 aisles, corners) and back into the entry lane
   for (const A of W.aires) NOGREEN.push([A.x - 80, A.z - 80, A.x + 80, A.z + 80]); // no scattered tree on the service roads
   // service areas, one on each side of the 2x2 road (city pack only): the junction piece's side arm, an access road, a service road along the carriageway with a parking pocket,
@@ -3248,7 +3256,7 @@ function buildNet() { if (NETW.on) return NETW; NETW.on = true; const W = NETW, 
     if (!n) { n = at(e[0], e[1]); n.dead = true; } q.end[k] = n; }
   for (const q of RD) for (let i = 1; i + 1 < q.p.length; i++) { const [a, b, c] = [q.p[i - 1], q.p[i], q.p[i + 1]]; if (Math.abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) > 1) at(b[0], b[1]); }
   for (const q of RD) for (const J of q.r.junctions || []) if (J.inter) at(J.x, J.z).inter = J.inter;
-  for (const q of RD) { const r = q.r, tot = q.p.reduce((s, p, i) => i ? s + Math.hypot(p[0] - q.p[i - 1][0], p[1] - q.p[i - 1][1]) : 0, 0), wt = r.hw ? 1 : tot > 1500 ? 1 : /Village/.test(r.icName || '') ? 0.3 : tot < 130 ? 0.6 : 0.12;
+  for (const q of RD) { const r = q.r, tot = q.p.reduce((s, p, i) => i ? s + Math.hypot(p[0] - q.p[i - 1][0], p[1] - q.p[i - 1][1]) : 0, 0), wt = r.noScn ? 0.04 /* Valley Farm: a car now and then, the yard is for the farmer's trucks */ : r.hw ? 1 : tot > 1500 ? 1 : /Village/.test(r.icName || '') ? 0.3 : tot < 130 ? 0.6 : 0.12;
     const K = []; let acc = 0; for (let i = 0; i + 1 < q.p.length; i++) { const [ax, az] = q.p[i], [bx, bz] = q.p[i + 1], m = Math.hypot(bx - ax, bz - az) || 1, vx = (bx - ax) / m, vz = (bz - az) / m; for (const n of RN) { const t = (n.x - ax) * vx + (n.z - az) * vz, d = Math.abs((n.x - ax) * vz - (n.z - az) * vx); if (d < 1.5 && t > -6 && t < m + 6 && (t > -0.5 || i === 0) && (t < m + 0.5 || i === q.p.length - 2)) K.push([acc + t, n]); } acc += m; }
     if (q.end[0]) K.push([-5, q.end[0]]); if (q.end[1]) K.push([acc + 5, q.end[1]]); K.sort((a, b) => a[0] - b[0]); let last = null; for (const [, n] of K) { if (last && n !== last && !E.some(e => (e.a === last && e.b === n) || (e.a === n && e.b === last))) edge(last, n, r.hw ? 'hw' : 'road', 'o', !!r.hw, wt); if (n !== last) last = n; } }
   // two pieces in line without a junction: one road; pieces too short for a vehicle or cut off from the network: no traffic
@@ -3882,7 +3890,7 @@ function buildScenery() {
     massif: (P, p, L) => { for (const t of [0.28, 0.72]) { const c = L * t; flowers(...P(c, 4.4), p, 13, 2.3); bush(...P(c - 2.4, 6.4), p); bush(...P(c + 1.2, 7), p); } if (R() < 0.7) tree(...P(L * 0.5, RR(9, 13)), p); },
     clairiere: (P, p, L) => { for (let k = 0; k < 4; k++) tuft(...P(RR(0, L), RR(2, 10)), p); flowers(...P(RR(6, L - 6), RR(4, 8)), p, 7, 1.6); } };
   const pickSc = (last, p) => { const w = p.nm === 'desert' ? { allee: 1, bosquet: 1.8, rocaille: 3, massif: 0.8, clairiere: 1.4, fleuri: 0.5 } : { allee: 2.2, bosquet: 2.6, rocaille: 1.5, massif: 1.8, clairiere: 0.7, fleuri: 1.9 }; let T = 0; for (const k in w) if (k !== last) T += w[k]; let r = R() * T; for (const k in w) if (k !== last && (r -= w[k]) <= 0) return k; return 'bosquet'; };
-  for (const r of WORLD_ROADS) { if (r.rail) continue; const P2 = r.closed ? r.pts.concat([r.pts[0]]) : r.pts, hw = r.hw ? 1.4 : 0; // motorways: behind the guard rail
+  for (const r of WORLD_ROADS) { if (r.rail || r.noScn) continue; const P2 = r.scn ? [r.pts[0], r.scn[1]] : (r.closed ? r.pts.concat([r.pts[0]]) : r.pts), hw = r.hw ? 1.4 : 0; // motorways: behind the guard rail
     for (let i = 0; i + 1 < P2.length; i++) { const [ax, az] = P2[i], [bx, bz] = P2[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 14) continue; const ux = (bx - ax) / L, uz = (bz - az) / L;
       for (const sd of [-1, 1]) { const at = (t, w) => [ax + ux * t + uz * sd * (4 + hw + w), az + uz * t - ux * sd * (4 + hw + w)]; let last = ''; // w: metres from the edge of the road
         for (let t = RR(2, 12); t < L - 8;) { const len = Math.min(RR(26, 40), L - t), p = pal(...at(t + len / 2, 6)); const sc = pickSc(last, p); last = sc; iso([ax, az, sd, Math.round(t)].join(), () => { if (R() <= Math.min(1, LOW + 0.15)) SC[sc]((a, w) => at(t + a, w), p, len); }); t += len + RR(0, 5); }
@@ -4903,15 +4911,15 @@ const CROPV = { tomate: { m: 'FP_Tomato_Plant', nz: 7, sc: 1.1 }, carotte: { m: 
   chou: { m: 'FP_Cabbage', nz: 12, sc: 1.25 }, tournesol: { m: 'FP_Sunflower', nz: 7, sc: 1 }, fruits: { m: null, nz: 9, sc: 1 } };
 const FIELD_RIDGES = [-2.0, -1.15, -0.2, 0.6, 1.5, 2.3], FIELD_TOP = 0.26; // across the parcel, and the height of the ridge tops (measured on N_Field_1_1_A)
 for (const [k, c] of Object.entries(FARM_CROPS)) PRICES[k] = c.price; // sold at the farm stand (not at the ore counters)
-const FARM_YIELD = 10, FARM_LIB = ['G_Strawberry', ...['Tomato_Plant', 'Carrot_Plant', 'Potato_Plant', 'Corn_Stalk', 'Wheat_Crop', 'Pumpkin_Plant', 'Cabbage', 'Sunflower', 'Soil_Patch', 'Irrigated_Soil_Patch'].flatMap(n => ['FP_' + n, 'FP_' + n + '_L']), ...['Shovel_in_Soil', 'Watering_Can', 'Scarecrow', 'Wheelbarrow', 'Wooden_Barrel', 'Wooden_Bucket', 'Produce_Wicker_Basket', 'Filled_Vegetable_Crate', 'Empty_Produce_Crate', 'Burlap_Sack', 'Potato', 'Corn', 'Hay_Bale', 'Pumpkin', 'Apple_Harvest_Basket'].map(n => 'FP_' + n)], FARM = { place: null, ghost: null, block: null, lib: 0, zoneIn: null, dep: null };
+const FARM_YIELD = 10, FARM_LIB = ['G_Strawberry', ...['Tomato_Plant', 'Carrot_Plant', 'Potato_Plant', 'Corn_Stalk', 'Wheat_Crop', 'Pumpkin_Plant', 'Cabbage', 'Sunflower', 'Soil_Patch', 'Irrigated_Soil_Patch'].flatMap(n => ['FP_' + n, 'FP_' + n + '_L']), ...['Shovel_in_Soil', 'Watering_Can', 'Scarecrow', 'Produce_Wicker_Basket', 'Filled_Vegetable_Crate', 'Empty_Produce_Crate', 'Burlap_Sack', 'Potato', 'Corn', 'Hay_Bale', 'Pumpkin', 'Apple_Harvest_Basket'].map(n => 'FP_' + n)], FARM = { place: null, ghost: null, block: null, lib: 0, zoneIn: null, dep: null };
 const PLOT_HW = 2.7, PLOT_HD = 6.75; // half size of a parcel (N_Field_1_1_A, 5.25 x 13.38 m)
 const cropName = (c) => (FARM_CROPS[c] && FARM_CROPS[c].lab) || ECO.itemName(c);
 const farmSec = (min) => { const s = Math.max(0, Math.round(min * DAY_SEC / 1440)); return s < 90 ? s + ' s' : Math.round(s / 60) + ' min'; }; // game minutes shown as real time
 function farmData() { // the farm in the save (L.farm): seed packets and the 12 parcels (position, turn, state, crop, ripe time)
-  const F = L.farm || (L.farm = { v: 1, seeds: {} }); if (!F.seeds) F.seeds = {};
-  if (F.parcels !== plots) { if (Array.isArray(F.parcels)) F.parcels.forEach((q, i) => { const pl = plots[i]; if (!pl || !q) return; for (const k of ['x', 'z', 'r', 'state', 'crop', 'ready']) if (q[k] !== undefined) pl[k] = q[k];
+  const F = L.farm || (L.farm = { v: 2, seeds: {} }); if (!F.seeds) F.seeds = {}; const KP = (F.v || 1) >= 2 ? ['x', 'z', 'r', 'state', 'crop', 'ready'] : ['state', 'crop', 'ready']; // v2 = plan of 25 Dec 2026: parcels saved on the former plan keep their crop and go to the new beds
+  if (F.parcels !== plots) { if (Array.isArray(F.parcels)) F.parcels.forEach((q, i) => { const pl = plots[i]; if (!pl || !q) return; for (const k of KP) if (q[k] !== undefined) pl[k] = q[k];
       if (!['vide', 'seme', 'pousse', 'mur'].includes(pl.state)) pl.state = 'vide'; if (pl.state !== 'vide' && !FARM_CROPS[pl.crop]) pl.crop = 'carotte'; if (pl.state === 'vide') pl.crop = null; });
-    F.parcels = plots; FARM.block = null; plots.forEach(setPlot); }
+    F.parcels = plots; F.v = 2; FARM.block = null; plots.forEach(setPlot); }
   return F; }
 function plotRect(pl, m = 0) { const hw = pl.r ? PLOT_HD : PLOT_HW, hd = pl.r ? PLOT_HW : PLOT_HD; return [pl.x - hw - m, pl.z - hd - m, pl.x + hw + m, pl.z + hd + m]; }
 function plotAt(x, z) { for (const pl of plots) { const R = plotRect(pl, 0.5); if (x > R[0] && x < R[2] && z > R[1] && z < R[3]) return pl; } return null; }
@@ -4929,7 +4937,7 @@ function setPlot(pl) { // the parcel's look: plowed soil, shoots, young plants, 
   const one = (n, lx, lz, sc = 1, y = 0, r = 0) => { const [x, z] = W(lx, lz); farmInst(g, n, [[x, z, r + th, 1, y]], sc); };
   const rows = (nx, nz, jit) => { const pts = []; for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const [x, z] = W(-1.9 + 3.8 * (nx > 1 ? i / (nx - 1) : 0.5) + (rnd() - 0.5) * jit, -6.0 + 11.1 * (nz > 1 ? j / (nz - 1) : 0.5) + (rnd() - 0.5) * jit); pts.push([x, z, rnd() * 6.28, 0.85 + rnd() * 0.3]); } return pts; };
   const on = (pts, y) => pts.map(p => [p[0] + (rnd() - 0.5) * 0.25, p[1] + (rnd() - 0.5) * 0.25, rnd() * 6.28, 0.9 + rnd() * 0.2, y]);
-  const C = pl.crop, st = pl.state, V = CROPV[C] || CROPV.tomate, nearG = new THREE.Group(), farG = new THREE.Group(); g.add(nearG, farG); g.userData.lod = [nearG, farG]; farG.visible = false;
+  const C = pl.crop, st = pl.state, V = CROPV[C] || CROPV.tomate, SCARE = Math.max(0, plots.indexOf(pl)) % 6 === 2 /* one scarecrow for six parcels: they stand side by side now */, nearG = new THREE.Group(), farG = new THREE.Group(); g.add(nearG, farG); g.userData.lod = [nearG, farG]; farG.visible = false;
   const grid = () => { const pts = []; for (const rx of FIELD_RIDGES) for (let j = 0; j < V.nz; j++) { const [x, z] = W(rx + (rnd() - 0.5) * 0.08, -6.0 + 11.1 * j / (V.nz - 1) + (rnd() - 0.5) * 0.25); pts.push([x, z, rnd() * 6.28, 0.9 + rnd() * 0.2, FIELD_TOP]); } return pts; }; // one row per ridge, the head of the parcel (+z) kept for the scarecrow and the tools
   const both = (n, pts, sc) => { farmInst(nearG, n, pts, sc); farmInst(farG, n + '_L', pts, sc); farG.traverse(o => { if (o.isInstancedMesh) o.castShadow = false; }); }, at = (n, lx, lz, sc = 1, y = 0, r = 0) => { const [x, z] = W(lx, lz); farmInst(nearG, n, [[x, z, r + th, 1, y]], sc); };
   one('N_Field_1_1_A', 0, 0); // ploughed soil, under every stage
@@ -4937,10 +4945,10 @@ function setPlot(pl) { // the parcel's look: plowed soil, shoots, young plants, 
   else if (st === 'seme') { both('FP_Soil_Patch', grid().map(p => (p[2] = th + Math.round(rnd()) * Math.PI, p[3] = 1, p[4] = FIELD_TOP - 0.05, p)), 1); at('FP_Watering_Can', 1.6, 6.15, 1, 0, -0.5); }
   else if (st === 'pousse') { const P = grid(); both('FP_Irrigated_Soil_Patch', P.map(p => [p[0], p[1], th + Math.round(rnd()) * Math.PI, 1, FIELD_TOP - 0.05]), 1);
     if (V.m) both(V.m, P.map(q => [q[0], q[1], q[2], q[3] * 0.45, FIELD_TOP]), V.sc); else farmInst(nearG, 'N_Lettuce_A', P.map(q => [q[0], q[1], q[2], q[3] * 0.6, FIELD_TOP]), 1);
-    at('FP_Scarecrow', 0, 6.05, 0.9, 0, Math.PI); at('FP_Wooden_Barrel', -2.05, 6.1, 0.9); at('FP_Wooden_Bucket', -1.35, 6.25, 0.9, 0, 0.6); }
+    if (SCARE) at('FP_Scarecrow', 0, 6.05, 0.9, 0, Math.PI); }
   else if (st === 'mur') { const P = grid();
     if (V.m) both(V.m, P, V.sc); else { farmInst(nearG, 'N_Lettuce_A', P, 0.8); farmInst(nearG, 'G_Strawberry', on(P, FIELD_TOP + 0.3), 9); }
-    at('FP_Scarecrow', 0, 6.05, 0.9, 0, Math.PI); at('FP_Wheelbarrow', 2.0, 6.1, 1, 0, Math.PI / 2 + 0.15);
+    if (SCARE) at('FP_Scarecrow', 0, 6.05, 0.9, 0, Math.PI); // the crate, the basket or the bags of the harvest stay: they tell from afar that the parcel is ripe
     if (C === 'tomate') { at('FP_Produce_Wicker_Basket', -2.0, 6.1); at('FP_Produce_Wicker_Basket', -1.4, 6.3, 1, 0, 0.7); }
     else if (C === 'carotte') { at('FP_Filled_Vegetable_Crate', -1.85, 6.15, 1, 0, 0.1); at('FP_Empty_Produce_Crate', -1.15, 6.35, 1, 0, -0.3); }
     else if (C === 'pomme_de_terre') { at('FP_Burlap_Sack', -2.0, 6.1, 1, 0, 0.5); at('FP_Burlap_Sack', -1.35, 6.3, 0.9, 0, -0.4); for (let k = 0; k < 6; k++) at('FP_Potato', -1.9 + k * 0.17, 5.75 + (k % 2) * 0.12, 1.4, 0, k); }
@@ -4950,11 +4958,12 @@ function setPlot(pl) { // the parcel's look: plowed soil, shoots, young plants, 
     else if (C === 'citrouille') for (let k = 0; k < 4; k++) at('FP_Pumpkin', -2.05 + (k % 2) * 0.45, 5.95 + (k >> 1) * 0.45, 1, 0, k * 1.3);
     else if (C === 'chou') { at('FP_Empty_Produce_Crate', -1.8, 6.15, 1, 0, 0.2); at('FP_Cabbage', -1.85, 6.15, 0.7, 0.1); at('FP_Cabbage', -1.65, 6.1, 0.7, 0.1, 1.2); }
     else if (C === 'tournesol') at('FP_Burlap_Sack', -1.9, 6.15, 1, 0, 0.4); }
-  scene.add(g); PLOTO.set(pl, g);
+  g.position.y = FARM_Y; scene.add(g); PLOTO.set(pl, g);
 }
 function farmBlocks() { // where a parcel cannot go: the yard, the track, the pasture and every object already placed in the farm (fences, trees, buildings, fields, crates…)
-  if (FARM.block) return FARM.block; const F = WORLD.farm, [x0, z0, x1, z1] = F.rect, xc = (x0 + x1) / 2, B = [[xc - 86, z1 - 74, xc + 86, z1 + 2, 'la cour de la ferme'], [xc - 5, z0, xc + 5, z1, 'le chemin de la ferme'], [xc + 10, z0, x1, z0 + 72, 'le pâturage']];
-  for (const q of PUTLOG) { if (q[1] < x0 - 2 || q[1] > x1 + 2 || q[3] < z0 - 2 || q[3] > z1 + 2 || !proto[q[0]] || /^(Grass|Flower)/.test(q[0])) continue; const f = sFoot(q[0], q[1], q[3], q[4] || 0, q[5] || 1); B.push([f[0], f[1], f[2], f[3], /^Fence/.test(q[0]) ? 'la clôture' : /^(Tree|Bush)/.test(q[0]) ? 'la haie' : 'un objet de la ferme']); }
+  if (FARM.block) return FARM.block; const F = WORLD.farm, [x0, z0, x1, z1] = F.rect, xc = (x0 + x1) / 2, Q = (q, n, m = 0.3) => [xc + q[0] - m, z1 - q[3] - m, xc + q[2] + m, z1 - q[1] + m, n], PL = FARM_PLAN, [lu, ls, ln] = PL.loop;
+  const B = [Q(PL.yard, 'la cour du dépôt'), Q(PL.bays, 'le parking des camions'), Q(PL.cars, 'le parking'), Q(PL.pasture, 'le pâturage'), Q([-6, 0, 4, ln + 4], 'la route'), Q([4, ln - 4, lu + 4, ln + 4], 'la route'), Q([lu - 4, ls - 4, lu + 4, ln + 4], 'la route'), Q([4, ls - 4, lu + 4, ls + 4], 'la route')];
+  for (const q of PUTLOG) { if (q[1] < x0 - 2 || q[1] > x1 + 2 || q[3] < z0 - 2 || q[3] > z1 + 2 || !proto[q[0]] || /^(Grass|Flower|Road_A)/.test(q[0])) continue; const f = sFoot(q[0], q[1], q[3], q[4] || 0, q[5] || 1); B.push([f[0], f[1], f[2], f[3], /^WallFence/.test(q[0]) ? 'la clôture' : /^StreetTile/.test(q[0]) ? 'le trottoir' : 'un bâtiment de la ferme']); }
   return (FARM.block = B); }
 function farmFree(x, z, r, self) { // '' when the parcel fits there, else what is in the way
   const F = WORLD.farm; if (!F) return 'hors de la ferme'; const [x0, z0, x1, z1] = F.rect, R = plotRect({ x, z, r }); if (R[0] < x0 + 4 || R[2] > x1 - 4 || R[1] < z0 + 4 || R[3] > z1 - 4) return 'hors de la ferme';
@@ -4964,11 +4973,11 @@ function farmFree(x, z, r, self) { // '' when the parcel fits there, else what i
 function farmGhost() { if (FARM.ghost) return FARM.ghost; const g = new THREE.Group(), pg = new THREE.PlaneGeometry(PLOT_HW * 2, PLOT_HD * 2);
   const m = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ color: 0x43a047, transparent: true, opacity: 0.45, depthWrite: false })); m.rotation.x = -Math.PI / 2; g.add(m);
   const e = new THREE.LineSegments(new THREE.EdgesGeometry(pg), new THREE.LineBasicMaterial({ color: 0xffffff })); e.rotation.x = -Math.PI / 2; e.position.y = 0.03; g.add(e); return (FARM.ghost = g); }
-function farmPlaceStart(pl) { closeMenu(); FARM.place = { pl, r: pl.r || 0, x: pl.x, z: pl.z, why: '' }; scene.add(farmGhost()); farmPlaceTick(); banner('📐 Parcelle ' + (plots.indexOf(pl) + 1) + ' : marche jusqu’à l’endroit voulu, le cadre te suit · E : poser · R / ↻ : tourner · Échap / ✋ : annuler', 4500); }
+function farmPlaceStart(pl) { closeMenu(); if (inside) exitInterior(true); /* chosen at the desk: back outside, in the farm */ FARM.place = { pl, r: pl.r || 0, x: pl.x, z: pl.z, why: '' }; scene.add(farmGhost()); farmPlaceTick(); banner('📐 Parcelle ' + (plots.indexOf(pl) + 1) + ' : marche jusqu’à l’endroit voulu, le cadre te suit · E : poser · R / ↻ : tourner · Échap / ✋ : annuler', 4500); }
 function farmPlaceEnd() { FARM.place = null; if (FARM.ghost) scene.remove(FARM.ghost); }
 function farmPlaceTick() { const P = FARM.place; if (!P) return; if (player.inCar || inside || player.onBus) { farmPlaceEnd(); return; }
   const h = player.heading; P.x = Math.round((player.pos.x + Math.sin(h) * 9) * 2) / 2; P.z = Math.round((player.pos.z + Math.cos(h) * 9) * 2) / 2; P.why = farmFree(P.x, P.z, P.r, P.pl);
-  const g = FARM.ghost; g.position.set(P.x, 0.45, P.z); g.rotation.y = P.r ? Math.PI / 2 : 0; g.children[0].material.color.setHex(P.why ? 0xe53935 : 0x43a047); }
+  const g = FARM.ghost; g.position.set(P.x, FARM_Y + 0.45, P.z); g.rotation.y = P.r ? Math.PI / 2 : 0; g.children[0].material.color.setHex(P.why ? 0xe53935 : 0x43a047); }
 function farmPlaceKey(code) { const P = FARM.place; if (!P) return false;
   if (code === 'KeyR') { P.r = P.r ? 0 : 1; farmPlaceTick(); return true; }
   if (code === 'KeyX' || code === 'Escape') { farmPlaceEnd(); banner('Déplacement annulé', 1000); return true; }
@@ -5001,11 +5010,45 @@ function farmSeedMenu() { const F = farmData(), rows = [{ sep: '1 sachet sème u
 function farmBuySeeds(c, n) { const d = FARM_CROPS[c]; if (!payMoney(d.seed * n)) return; const F = farmData(); F.seeds[c] = (F.seeds[c] || 0) + n; banner(d.ic + ' +' + n + ' sachet' + (n > 1 ? 's' : '') + ' de ' + cropName(c).toLowerCase() + ' (−' + d.seed * n + ' $)', 1400); farmSeedMenu(); }
 function farmParcelMenu() { const rows = plots.map((pl, i) => ({ t: '📐 Parcelle ' + (i + 1) + ' · ' + plotState(pl), fn: () => farmPlaceStart(pl) }));
   rows.push({ t: '⬅️ Retour au bureau', fn: () => farmOfficeMenu(), keep: true }); openMenu('📐 Mes parcelles', rows, 'Choisis une parcelle : un cadre te suit, vert si l’endroit est libre. Marche jusqu’à l’endroit voulu dans la ferme et appuie sur E (la culture suit la parcelle).'); }
-function farmHouseMenu() { if (J.job !== 'fermier') { openMenu('🏠 Maison de la ferme', [{ t: '🧑‍🌾 Devenir fermier pour l’habiter', fn: () => { farmBecome(); farmHouseMenu(); }, keep: true }], 'La maison du fermier de Valley Farm.'); return; }
-  openMenu('🏠 Maison de la ferme', [
-    { t: '😴 Dormir 8 h (les cultures continuent de pousser)', fn: () => { closeMenu(); sleepNow(100); } },
-    { t: '🚿 Se laver', fn: () => { L.needs.hygiene = 100; closeMenu(); banner('🚿 Tout propre !', 1400); } },
-    { t: '🍽️ Manger, boire (inventaire)', fn: () => { closeMenu(); openInventory(); } }], 'La maison du fermier : repos et toilette, sans contrat d’eau ni d’électricité.'); }
+// ---- inside the farmhouse and the office (25 Dec 2026): furniture and characters of the packs only
+const FARM_ROOM_LIB = ['FP_Burlap_Sack', 'FP_Filled_Vegetable_Crate', 'FP_Produce_Wicker_Basket', 'G_Fridge_7'];
+function farmDoor(kind) { const D = FARM.doors || (FARM.doors = {}); if (D[kind]) return D[kind]; const s = jobSpots.find(s => s.kind === kind); return (D[kind] = { id: kind === 'farmhouse' ? 90001 : 90002, x: s.pos.x, z: s.pos.z, out: [0, 1], type: kind, built: null, pr: kind === 'farmhouse' ? 'maison de la ferme' : 'bureau de la ferme (graines, parcelles)' }); }
+const inFarm = (x, z) => { const F = WORLD.farm && WORLD.farm.rect; return !!F && x > F[0] - 2 && x < F[2] + 2 && z > F[1] - 2 && z < F[3] + 2; };
+function farmMoveCars(list) { // vehicles parked in the farm on its former plan would stand in a building, a fence or a field: they wait in the truck bays, then in the car park
+  const F = WORLD.farm; if (!F) return; const xc = (F.rect[0] + F.rect[2]) / 2, z1 = F.rect[3], [bu0, bd0, , bd1] = FARM_PLAN.bays, [cu0, cd0, , cd1] = FARM_PLAN.cars; let k = 0;
+  for (const q of list) if (inFarm(q.x, q.z)) { if (k < 8) { q.x = xc + bu0 + 2.5 + 5 * k; q.z = z1 - (bd0 + bd1) / 2; q.r = 0; } else { const j = (k - 8) % 18, up = j >= 9; q.x = xc + cu0 + 2.7 + 3 * (j % 9); q.z = z1 - (up ? cd1 - 2.7 : cd0 + 2.7); q.r = up ? Math.PI : 0; } k++; } }
+function farmGoods(L2) { for (const [n, x, z, r, sc] of L2) if (proto[n]) iput(n, x, z, r || 0, 0, true, sc || 1); } // a little of the harvest, along a wall
+function buildFarmOffice() { // 10 x 7.5 m: the manager at his desk, facing the entrance; the files behind him, the harvest samples on the right, a sofa to wait on the left
+  const R = curRoom; R.wallName = pickExisting(['I_Wall_01']); shell(4, 3, pickExisting(['I_Floor_10']), R.wallName, 2);
+  const X = 5, Z = 2.95; iput('I_Catpet_04', X, 4.35, 0, 0.01, false);
+  iput('I_OfficeTable_02', X, Z, Math.PI); iput('I_PC_Screen', X - 0.42, Z + 0.1, Math.PI + 0.25, topOf('I_OfficeTable_02'), false); iput('I_PC_Keyboard', X - 0.12, Z - 0.22, Math.PI, topOf('I_OfficeTable_02'), false); iput('I_NoteBook_01', X + 0.45, Z - 0.05, 0.2, topOf('I_OfficeTable_02'), false); iput('I_OfficeChair_01', X, Z - 0.8, 0);
+  const ch = makeChar(skinned.Character_5_2_1 ? 'Character_5_2_1' : Object.keys(skinned)[0]); ch.o.position.set(R.ox + X, 0.05, R.oz + Z - 0.72); ch.o.rotation.y = 0; play(ch, 'Idle_B-loop'); R.npcs.push(ch); R.group.add(ch.o); ch.typing = true; sitters.push(ch); // the manager, seated behind his desk, hands towards the keyboard
+  for (const dx of [-1.25, 1.25]) iput('I_KitchenChair_01', X + dx, Z + 1.15, Math.PI); // visitors
+  R.counter = new THREE.Vector3(R.ox + X, 0, R.oz + Z + 1.35);
+  for (const x of [1.0, 2.2]) stow(atWall('N', 'I_Library', x), SHELF_ARCH, { sep: 0.05 }); iput('I_Clock_04', 3.55, 0.14, 0, 1.75, false);
+  for (const x of [7.7, 8.8]) stow(atWall('N', 'R_StandShelf_1_A', x), [['G_Carrot'], ['G_Potato'], ['G_Tomato'], ['G_Eggplant_1']].map(n => ({ n, r: [3, 7] })), { sc: 0.95, sep: 0.04, rows: 1 });
+  farmGoods([['FP_Burlap_Sack', 9.45, 1.5, 0.2], ['FP_Burlap_Sack', 9.45, 2.15, -0.3], ['FP_Filled_Vegetable_Crate', 9.4, 3.0, Math.PI / 2]]);
+  atWall('W', 'I_Sofa_03', 4.7); iput('I_RoomTable_01', 2.0, 4.7, Math.PI / 2); coffeeCorner('E', 5.2); DECO(0.6, 6.9);
+}
+function buildFarmHouse() { // 15 x 10 m: living room with the kitchen on the right, bedroom and bathroom on the left
+  const R = curRoom; R.wallName = pickExisting(['I_Wall_02']); shell(6, 4, pickExisting(['I_Floor_03']), R.wallName, 3);
+  partition('z', 5, 0, 2, [1]); partition('x', 5, 0, 2, []); partition('z', 5, 2, 4, [2]);
+  labelAt('Chambre', 2.5, 0.3); atWall('N', 'I_Bed1_01', 2.3); for (const dx of [-1.25, 1.25]) iput('I_Bed_Table_01', 2.3 + dx, 0.38); iput('I_Lamp_03', 1.05, 0.38, 0, topOf('I_Bed_Table_01'), false); atWall('W', 'I_RoomFurniture_08', 4.1); iput('I_Catpet_03', 2.4, 3.6, 0, 0.01, false);
+  labelAt('Salle de bain', 2.5, 5.3); for (const x of [1.25, 3.75]) for (const z of [6.25, 8.75]) iput('I_Floor_08', x, z, 0, 0.012 - topOf('I_Floor_08'), false); atWall('W', 'I_Bath', 8.3); toilet('S', 3.9); atWall('S', 'I_ShowerTable_01', 2.4); atWall('S', 'I_ShowerMirror_01', 2.4, null, 1.15, false); iput('I_ShowerCarpet_01', 1.35, 8.3, 0, 0.024, false); atWall('N', 'I_Washer_01', 0.8, 5.12);
+  // kitchen line, then the big table
+  const low = 'I_KitchenTabletop1_03'; let kx = 6.2; for (const n of ['I_KitchenTabletop1_01', 'I_KitchenTabletop1_02', 'I_Oven', 'I_KitchenTabletop1_03', 'I_KitchenTabletop1_03']) { const u = kitchenUnit(proto[n] ? n : low, kx); if (n === low) worktopItem(u, KITCHEN_OBJ, kx); kx += 1.14; } iput('I_RangeHood', 6.2 + 2 * 1.14, 0.25, 0, 1.75, false); iput(proto.G_Fridge_7 ? 'G_Fridge_7' : 'G_Fridge_2', 12.15, 0.6, 0);
+  iput('I_KitchenTable_01', 9.6, 3.7, 0); for (const [dx, dz, r] of [[-0.45, -0.85, 0], [0.45, -0.85, 0], [-0.45, 0.85, Math.PI], [0.45, 0.85, Math.PI]]) iput('I_KitchenChair_01', 9.6 + dx, 3.7 + dz, r); for (const [n, dx, dz] of [['I_Plate_01', -0.45, -0.2], ['I_Cup_01', -0.1, -0.25], ['I_Plate_01', 0.45, 0.2], ['I_Bread', 0.05, 0.1]]) if (proto[n]) iput(n, 9.6 + dx, 3.7 + dz, 0, topOf('I_KitchenTable_01'), false);
+  farmGoods([['FP_Produce_Wicker_Basket', 14.45, 0.6, 0.3], ['FP_Filled_Vegetable_Crate', 13.55, 0.55, 0], ['FP_Burlap_Sack', 14.5, 1.4, -0.2]]);
+  // living room: the sofa faces the fireplace
+  atWall('E', 'I_Fireplace_01', 6.6); iput('I_Sofa_07', 11.3, 6.6, Math.PI / 2); iput('I_Catpet_01', 13.0, 6.6, Math.PI / 2, 0.01, false); iput('I_RoomTable_01', 12.9, 6.6, Math.PI / 2); iput('I_Lamp_01', 11.0, 8.2); atWall('E', 'I_Library', 9.0); atWall('W', 'I_RoomFurniture_07', 8.9, 5.12);
+  R.spots = { bed: new THREE.Vector3(R.ox + 2.4, 0, R.oz + 3.1), bath: new THREE.Vector3(R.ox + 1.7, 0, R.oz + 8.3), kitchen: new THREE.Vector3(R.ox + 8.4, 0, R.oz + 1.5) };
+}
+function farmHouseNear() { const r = inside && inside.door.type === 'farmhouse' && inside.room; if (!r || !r.spots) return ''; let best = '', bd = 1.9; for (const k in r.spots) { const d = Math.hypot(r.spots[k].x - player.pos.x, r.spots[k].z - player.pos.z); if (d < bd) { bd = d; best = k; } } return best; }
+const farmHousePrompt = () => { const w = farmHouseNear(); return !w ? '' : J.job !== 'fermier' ? 'E : devenir fermier pour habiter ici' : { bed: 'E : dormir 8 h', bath: 'E : se laver', kitchen: 'E : cuisiner, manger (inventaire)' }[w]; };
+function farmHouseUse() { const w = farmHouseNear(); if (!w) return false; if (J.job !== 'fermier') { farmHouseMenu(); return true; } // no water or electricity contract here: the house goes with the job
+  if (w === 'bed') sleepNow(100); else if (w === 'bath') { L.needs.hygiene = 100; banner('🚿 Tout propre !', 1400); } else openInventory(); return true; }
+function farmHouseMenu() { // only for a visitor: once hired, the bed, the bath and the kitchen of the house are used directly
+  openMenu('🏠 Maison de la ferme', [{ t: '🧑‍🌾 Devenir fermier pour l’habiter', fn: () => { farmBecome(); closeMenu(); } }], 'La maison va avec le métier de fermier : lit, bain et cuisine, sans contrat d’eau ni d’électricité.'); }
 function farmZoneTick() { // delivery zones of the depot: stop a vehicle on A (arrivées) = unload into the depot, on B (départs) = load from the depot
   const F = WORLD.farm, car = player.inCar; if (!F || !F.zones || !FARM.dep) return; let zin = null;
   if (car && car.obj && Math.abs(car.speed || 0) <= 0.6) for (const zn of F.zones) if (Math.abs(car.obj.position.x - zn.x) < zn.hw && Math.abs(car.obj.position.z - zn.z) < zn.hd) zin = zn;
@@ -5119,8 +5162,7 @@ function jobAction() {
     if (s.kind === 'dealer') { if (car) return false; VCAT.length ? dealerUI2(s.door) : dealerUI(s.door); return true; }
     if (s.def.sell) { if (car && s.kind !== 'warehouse') { sellAll(); return true; } if (car) return false; if (s.kind === 'warehouse') { comptoirMenu(); return true; } openMenu(s.kind === 'warehouse' ? '📦 Comptoir général de stockage' : s.def.label || '🏭', [...(s.kind === 'factory' ? (myFactory() && facSpots()[L.fac.i] === s ? [{ t: '🏭 Gestion de mon usine', fn: () => { closeMenu(); openFactory(); }, keep: false }] : (s.big ? [{ sep: '🏭 Usine générale de ' + s.owner + ' · propriété privée, pas à vendre' }] : factoryRows(facSpots().indexOf(s)))) : []), ...(s.kind === 'warehouse' ? comptoirRows() : []), { t: '💰 Vendre mes ressources (' + invCount() + ')', fn: () => sellAll() }, { t: '🏭 Travailler 25 s (+40 $)', fn: () => { closeMenu(); work(25, 40, s.kind === 'factory' ? 'Travail à l’usine' : 'Manutention'); }, keep: false }]); return true; }
     if (s.kind === 'farm' && J.job === 'fermier' && farmBag()) { sellAll(['legumes', ...Object.keys(FARM_CROPS)]); return true; }
-    if (s.kind === 'farmoffice') { if (car) return false; farmOfficeMenu(); return true; }
-    if (s.kind === 'farmhouse') { if (car) return false; farmHouseMenu(); return true; }
+    if (s.kind === 'farmoffice' || s.kind === 'farmhouse') { if (car) return false; enterDoor(farmDoor(s.kind)); return true; } // both have a real inside
     if (s.kind === 'depot') { depotMenu(s.dep); return true; }
     if (s.kind === 'air') { if (!car) flightMenu(s.air); return !car; }
     if (s.kind === 'train') { if (!car) trainMenu(s.st); return !car; }
@@ -5274,8 +5316,8 @@ function jobPrompt() {
     if (s.def.garage) return player.inCar ? 'E : garage (moteur, pneus)' : (L.owned || []).length ? 'E : garage · mes véhicules' : 'E : garage';
     if (s.kind === 'delivery' && J.task && J.task.type === 'deliver' && J.task.stage === 'load') return 'E : charger les colis';
     if (s.kind === 'farm' && J.job === 'fermier' && farmBag()) return 'E : vendre ta récolte (' + farmBag() + ')';
-    if (s.kind === 'farmoffice') return player.inCar ? 'Bureau de la ferme : descends du véhicule' : 'E : bureau de la ferme (graines, parcelles)';
-    if (s.kind === 'farmhouse') return player.inCar ? 'Maison de la ferme : descends du véhicule' : 'E : maison de la ferme';
+    if (s.kind === 'farmoffice') return player.inCar ? 'Bureau de la ferme : descends du véhicule' : 'E : entrer · bureau de la ferme (graines, parcelles)';
+    if (s.kind === 'farmhouse') return player.inCar ? 'Maison de la ferme : descends du véhicule' : 'E : entrer · maison de la ferme';
     if (s.kind === 'aircargo') return s.ac.net === 'rail' ? 'E : gare de marchandises (charger / décharger)' : 'E : dépôt fret aérien (charger / décharger)';
     if (s.kind === 'air') return player.inCar ? 'Aérodrome : descends du véhicule' : 'E : prendre un vol';
     if (s.kind === 'train') return player.inCar ? 'Gare : descends du véhicule' : 'E : prendre le train';
@@ -5296,7 +5338,7 @@ function updateJobHud() {
   const jb = JOBS[J.job], t = J.task, tgt = jobTarget();
   const inv = Object.entries(J.inv).map(([k, v]) => v + ' ' + (FARM_CROPS[k] ? cropName(k).toLowerCase() : k)).join(' · ');
   let goal = t ? t.goal : { fermier: 'Graines au bureau de la ferme, puis sème, arrose et récolte tes parcelles de Valley Farm', recolteur: 'Récolte pierre, bois et minerais en forêt ou à la carrière (suis le GPS), vends à l’entrepôt ou une usine', pompier: 'En attente d’une alerte…', ambulancier: 'En attente d’une urgence…', taxi: 'En attente d’un client…', livreur: 'Préparation de la tournée…' }[J.job];
-  const dist = tgt ? Math.round(Math.hypot(tgt.x - player.pos.x, tgt.z - player.pos.z)) + ' m' : '';
+  const dist = tgt && !inside ? Math.round(Math.hypot(tgt.x - player.pos.x, tgt.z - player.pos.z)) + ' m' : '';
   const html = [jb.icon + ' ' + jb.label + (t && t.limit ? ' · ' + Math.max(0, Math.ceil(t.limit - t.t)) + ' s' : ''), goal, (dist ? 'Objectif à ' + dist : '') + (inv ? (dist ? ' · ' : '') + 'Sac : ' + inv : '')];
   if (el._last !== html.join('|')) { el._last = html.join('|'); el.innerHTML = ''; html.forEach((h, i) => { const s = document.createElement(i ? 'span' : 'b'); s.textContent = h; el.append(s); }); }
 }
@@ -5709,7 +5751,7 @@ addEventListener('keydown', (e) => {
 });
 
 // ---- inventory
-function inCuisine() { return inside && ['appart', 'resto'].includes(inside.door.type); }
+function inCuisine() { return inside && ['appart', 'resto', 'farmhouse'].includes(inside.door.type); }
 // ---- product pictures: each item is drawn from its own 3D model of the packs (rendered once, cached as an image)
 const ITEM_MODEL = {
   eau: ['G_Bottle_1', 'G_Bottle_2'], soda: ['G_Can_1', 'G_Can_2'], cafe: ['R_Coffy_A', 'G_Cofe_Cup_1'], lait: ['R_Milk_1_A', 'G_Milk_1'], jus: ['G_Juice_Carton_1'],
@@ -5914,6 +5956,26 @@ function busClear() { const DS = doors.filter(d => !d.unit && d.out), moved = []
       if (o.pc) for (let i = o.pc[0]; i < o.pc[1]; i++) propCols[i] = [0, 0, 0, 0]; put._raw = 1; put(n, x + st.ux * k, y, z + st.uz * k, rot, sc); put._raw = 0; }
     st.pos.x += st.ux * k; st.pos.z += st.uz * k; st.segT += k / (P - 2 * STOP); moved.push(st.name + ' ' + k); }
   console.log('BUSCLEAR ' + JSON.stringify(moved)); }
+// street furniture caught in the trunk of a tree (outside the main city nothing checked it; the palms of Ville Portuaire are thick): it slides along the pavement to the first free place
+function trunkClear() { const SMALL = /^(Trashbin|Trashbag|BinB|BinG|Hydrant|BikePlace|PostBox|Parkomat)/, TREE = /^(Tree_|BE_Palm)/, C = 6, G = new Map(), key = (x, z) => Math.floor(x / C) + ',' + Math.floor(z / C), add = (e) => { const k = key(e.x, e.z); let l = G.get(k); if (!l) G.set(k, l = []); l.push(e); }, moved = [], todo = [];
+  for (const r of PUTREC) { const L = PUTLOG[r.log]; if (!L || !r.key || !proto[L[0]] || L[2] > 4 || (!TREE.test(L[0]) && !SPROP.test(L[0]) && !SMALL.test(L[0]) && !/^(StreetTile|PT_StreetTile|Table_|Chair_|Parasol)/.test(L[0]))) continue; const tr = TREE.test(L[0]) ? (/^BE_/.test(L[0]) ? 0.62 : 0.5) : 0, tile = /StreetTile/.test(L[0]), e = { x: L[1], z: L[3], r, L, tr, tile, f: tile || tr ? null : sFoot(L[0], L[1], L[3], L[4] || 0, L[5] || 1) }; add(e); if (SMALL.test(L[0])) todo.push(e); }
+  const near = (x, z) => { const o = [], a = Math.floor(x / C), b = Math.floor(z / C); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const l = G.get((a + i) + ',' + (b + j)); if (l) o.push(...l); } return o; };
+  const DS = doors.filter(d => !d.unit && d.out), atDoor = (x, z) => DS.some(d => { const rx = x - d.x, rz = z - d.z, out = rx * d.out[0] + rz * d.out[1]; return out > -1 && out < 4.2 && Math.abs(rx * -d.out[1] + rz * d.out[0]) < 1.8; });
+  for (const e of todo) { const [n, x0, y, z0, rot, sc] = e.L, hx = (e.f[2] - e.f[0]) / 2, hz = (e.f[3] - e.f[1]) / 2, cx = (e.f[0] + e.f[2]) / 2 - x0, cz = (e.f[1] + e.f[3]) / 2 - z0, N = near(x0, z0);
+    const inTree = (x, z, m) => N.some(q => q.tr && Math.abs(q.x - x - cx) < hx + q.tr + m && Math.abs(q.z - z - cz) < hz + q.tr + m); if (!inTree(x0, z0, -0.35)) continue;
+    const ok = (x, z) => !inTree(x, z, 0.15) && !atDoor(x, z) && N.some(q => q.tile && Math.abs(q.x - x) < 0.9 && Math.abs(q.z - z) < 0.9) && !N.some(q => q !== e && q.f && x + cx + hx + 0.1 > q.f[0] && x + cx - hx - 0.1 < q.f[2] && z + cz + hz + 0.1 > q.f[1] && z + cz - hz - 0.1 < q.f[3]);
+    let to = null; for (let d = 0.8; d <= 4 && !to; d += 0.4) for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (ok(x0 + ux * d, z0 + uz * d)) { to = [x0 + ux * d, z0 + uz * d]; break; }
+    hideInstance({ key: e.r.key, idx: e.r.idx }); PUTLOG[e.r.log] = ['__gone', 0, 0, 0, 0, 1]; if (e.r.pc) for (let i = e.r.pc[0]; i < e.r.pc[1]; i++) propCols[i] = [0, 0, 0, 0];
+    if (n === 'Parkomat') { const p = parkomats.findIndex(p => Math.abs(p.x - x0) < 0.01 && Math.abs(p.z - z0) < 0.01); if (p >= 0) parkomats.splice(p, 1); }
+    if (to) { put._raw = 1; put(n, to[0], y, to[1], rot, sc); put._raw = 0; e.x = to[0]; e.z = to[1]; e.f = [to[0] + cx - hx, to[1] + cz - hz, to[0] + cx + hx, to[1] + cz + hz]; } else e.f = null; moved.push(n + '@' + Math.round(x0) + ',' + Math.round(z0) + (to ? '>' + Math.hypot(to[0] - x0, to[1] - z0).toFixed(1) : ' enlevé')); }
+  for (const l of [...G.values()]) for (const t of l) if (/^Table_/.test(t.L[0]) && t.f) for (const e of near(t.x, t.z)) { // a trunk through the table of a terrace: the tree moves, not the table nor the people sitting there
+    if (!e.tr || e.x < t.f[0] - 0.5 || e.x > t.f[2] + 0.5 || e.z < t.f[1] - 0.5 || e.z > t.f[3] + 0.5) continue; const [n, x0, y, z0, rot, sc] = e.L, N = near(x0, z0), r = e.tr + 0.2;
+    const ok = (x, z) => !atDoor(x, z) && !doors.some(d => { const p = d.bld && d.bld.p; return p && x > p.x0 - 1.4 && x < p.x1 + 1.4 && z > p.z0 - 1.4 && z < p.z1 + 1.4; }) && N.some(q => q.tile && Math.abs(q.x - x) < 0.9 && Math.abs(q.z - z) < 0.9) && !N.some(q => q !== e && (q.tr ? Math.hypot(q.x - x, q.z - z) < 2.5 : q.f && x + r > q.f[0] && x - r < q.f[2] && z + r > q.f[1] && z - r < q.f[3]));
+    let to = null; for (let d = 1; d <= 5.5 && !to; d += 0.5) for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (ok(x0 + ux * d, z0 + uz * d)) { to = [x0 + ux * d, z0 + uz * d]; break; }
+    hideInstance({ key: e.r.key, idx: e.r.idx }); PUTLOG[e.r.log] = ['__gone', 0, 0, 0, 0, 1]; if (e.r.pc) for (let i = e.r.pc[0]; i < e.r.pc[1]; i++) propCols[i] = [0, 0, 0, 0];
+    const c = TREECOL.get(Math.floor(x0 / 6) + ',' + Math.floor(z0 / 6)); if (c) for (let k = 0; k < c.length; k += 3) if (Math.abs(c[k] - x0) < 0.05 && Math.abs(c[k + 1] - z0) < 0.05) { c.splice(k, 3); break; }
+    if (to) { put._raw = 1; put._force = 1; put(n, to[0], y, to[1], rot, sc); put._raw = 0; put._force = 0; e.x = to[0]; e.z = to[1]; } else e.tr = 0; moved.push(n + '@' + Math.round(x0) + ',' + Math.round(z0) + (to ? '>' + Math.hypot(to[0] - x0, to[1] - z0).toFixed(1) : ' enlevé') + ' (table)'); }
+  console.log('TRUNKCLEAR ' + moved.length + ' ' + JSON.stringify(moved.slice(0, 60))); }
 // point of the front of a building: u metres to the right of its middle (seen from the street), dep metres behind the front of its box
 function facadeAt(d, u, dep) { const P = d.bld && d.bld.p; if (!P) return null; const ox = d.out[0], oz = d.out[1], ax = Math.abs(ox) > 0.5, cx = ax ? (ox > 0 ? P.x1 : P.x0) : (P.x0 + P.x1) / 2, cz = ax ? (P.z0 + P.z1) / 2 : oz > 0 ? P.z1 : P.z0; return { x: cx + oz * u - ox * dep, z: cz - ox * u - oz * dep }; }
 // every entrance ring goes in front of the real door of the building
@@ -5955,7 +6017,7 @@ async function assignServices() {
   { const DOFF = { Building_19: 2.3 }; /* metres from the facade centre to the model's real door, along the facade */ for (const d of doors) { const b = d.bld && d.bld.nm && modelBase(d.bld.nm), fam = b && b.replace(/_\d+$/, ''); const o = DOFF[fam]; if (!o || d._doff) continue; d._doff = 1; d.x += -d.out[1] * o * DSIGN; d.z += d.out[0] * o * DSIGN; } }
   doorClear();
   for (const d of doors) if (d.service === 'cafe' || (d.type === 'resto' && !d.service)) buildTerrace(d); // (terraces and the people sitting there: placed from the middle of the front, as before)
-  doorsToFacade(); busClear(); doorClear();
+  doorsToFacade(); busClear(); trunkClear(); doorClear();
   // street props of the user's 'Other' pack at the shop doors: awning over the door (where the front has room for one: not over a porch, a canopy or the sign), menu board beside it; flower boxes at some flat entrances
   { const AW = Object.keys(proto).filter(n => /^Awning_\d_[A-O]$/.test(n)), CB = Object.keys(proto).filter(n => /^CafeBoard_/.test(n)), FP = Object.keys(proto).filter(n => /^FlowerPlacet_5_2_/.test(n));
     const AWN = { Building_13: [2.52, 0.5, 1.7, 0], Building_25_4: [2.96, 0.56, 1.9, 0.61] }; // top, height, width, wall behind the front
@@ -6286,7 +6348,7 @@ function pickFurniture() {
 function adoptDefault(r) { const p = decoProp(); if (!p || p.adopted || !r.defF) return;
   const F = furnOf(inside.door.id), defs = r.defF.filter(o => o.parent === r.group && proto[o.userData.name]); const ds = new Set(defs);
   r.group.updateMatrixWorld(true);
-  for (const o of defs) { const m = o.userData.name, e = { m, x: o.position.x - r.ox, z: o.position.z - r.oz, r: o.rotation.y, y: o.position.y, def: 1 }; // def: delivered with the flat, it belongs to the flat (never to the inventory: no free furniture to resell) if (Math.abs(o.scale.x - 1) > 1e-3) e.sc = o.scale.x;
+  for (const o of defs) { const m = o.userData.name, e = { m, x: o.position.x - r.ox, z: o.position.z - r.oz, r: o.rotation.y, y: o.position.y, def: 1 }; if (Math.abs(o.scale.x - 1) > 1e-3) e.sc = o.scale.x; // def: delivered with the flat, it belongs to the flat (never to the inventory: no free furniture to resell)
     if (o.userData.col) { const i = r.cols.indexOf(o.userData.col); if (i >= 0) r.cols.splice(i, 1); } if (o.userData.surf && r.surf) { const i = r.surf.indexOf(o.userData.surf); if (i >= 0) r.surf.splice(i, 1); }
     e.o = o; e.col = null; F.push(e); setCol(r, e); }
   // decorations standing on them (books on the shelves, plates on the table): they become part of the piece
@@ -6417,6 +6479,7 @@ function lifeAction() {
   const dr = nearDrop(); if (dr) { scene.remove(dr.o); L.drops.splice(L.drops.indexOf(dr), 1); give(dr.id); banner('Ramassé : ' + itemName(dr.id), 900); return true; }
   if (inside) {
     const near = (s, r = 1.8) => s && Math.hypot(s.x - player.pos.x, s.z - player.pos.z) < r;
+    if (inside.door.type === 'farmhouse') return farmHouseUse();
     const home = homeRoom();
     if (L.itask && inside.door.id === L.itask.door && inside.room.counter && near(inside.room.counter, 3)) { const o = L.itask; L.itask = null; o.done = true; L.gps = null; closeMenu(); work(o.sec, o.pay, o.label, true); return true; }
     if (inside.room.counter && near(inside.room.counter, 1.6)) { counterMenu(inside.door); return true; }
@@ -6567,10 +6630,11 @@ function lifePrompt() {
   if (nearDrop()) return 'E : ramasser ' + itemName(nearDrop().id);
   if (inside) {
     const near = (s, r = 1.8) => s && Math.hypot(s.x - player.pos.x, s.z - player.pos.z) < r;
+    if (inside.door.type === 'farmhouse') return farmHousePrompt();
     const home = homeRoom();
     if (inside.room.mgrDesk && near(inside.room.mgrDesk, 1.1)) return usineIsMine(inside.door) ? 'E : bureau de direction · gérer l’usine' : 'Bureau de direction (réservé au propriétaire)';
     if (inside.room.desks) { const i = inside.room.desks.findIndex(s => near(s, 1.0)); if (i >= 0) return finInit().desk === i ? 'E : ordinateur · Bourse' : 'Bureau ' + (i + 1) + ' (non loué)'; }
-    if (inside.room.counter && near(inside.room.counter, 1.6)) return 'E : ' + (inside.door.service ? 'guichet · ' + SERVICES[inside.door.service].label : inside.door.type === 'resto' ? 'comptoir (à emporter · livreur)' : 'accueil');
+    if (inside.room.counter && near(inside.room.counter, 1.6)) return 'E : ' + (inside.door.service ? 'guichet · ' + SERVICES[inside.door.service].label : inside.door.type === 'resto' ? 'comptoir (à emporter · livreur)' : inside.door.type === 'farmoffice' ? 'parler au gérant (graines, parcelles)' : 'accueil');
     if (inside.room.seats && inside.room.seats.some(s => near(s, 1.3))) return 'E : s’asseoir et commander';
     if (near(roomSpot('bed'), 2.2)) return home ? 'E : dormir' : 'Lit (pas chez toi)';
     if (near(roomSpot('bath'), 2.0)) return home ? (inside.room.hotel ? 'E : prendre une douche' : 'E : se laver') : (inside.room.hotel ? 'Salle de bain (chambre non réservée)' : 'Baignoire (pas chez toi)');
@@ -6593,7 +6657,7 @@ function drawLifeOnMap(c, k) {
 }
 // ---- save / load (this browser)
 function saveGame(quiet) { if (window.__WIPED) return; // the character has just been deleted: nothing is written back while the page reloads
-  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km, co: c.co })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, farm: L.farm && { v: 1, seeds: L.farm.seeds, parcels: plots.map(p => ({ x: p.x, z: p.z, r: p.r, state: p.state, crop: p.crop, ready: p.ready })) }, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets, jr: L.jr, alarms: L.alarms, almMute: L.almMute, vip: L.vip, mapV: MAP_V }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
+  try { localStorage.setItem('cartooncity_save', JSON.stringify({ t: Date.now(), gt: { day: GT.day, min: Math.round(GT.min * 100) / 100 }, money: M.money, bank: L.bank, inv: L.inv, needs: L.needs, sick: L.sick, props: L.props.map(p => ({ b: doors[p.uid].of.id, k: doors[p.uid].of.units.indexOf(doors[p.uid]), own: p.own, mode: p.mode, furnished: p.furnished, due: p.due, tenant: p.tenant, furn: (p.furn || []).map(e => ({ m: e.m, x: e.x, z: e.z, r: e.r, y: e.y || 0, ...(e.sc ? { sc: e.sc } : {}), ...(e.kids ? { kids: e.kids } : {}), ...(e.def ? { def: 1 } : {}) })), adopted: !!p.adopted, cov: p.cov || null, reserve: p.reserve && p.reserve.length ? p.reserve : undefined })), fines: L.fines, permis: L.permis, x2: { biz: L.biz || {}, bizDay: L.bizDay, fac: L.fac || null, ads: L.ads || [], cars: L.owned.filter(c => c.vmp).map(c => ({ n: c.vmp, x: +c.obj.position.x.toFixed(1), z: +c.obj.position.z.toFixed(1), r: +c.obj.rotation.y.toFixed(2), fuel: Math.round(c.fuel), hp: Math.round(c.hp), plate: carKey(c), trunk: c.trunk || {}, tire: c.tire, tg: c.tg, mot: c.mot, km: c.km, co: c.co })), taxes: L.taxes, taxDay: L.taxDay, earned: L.earned, hotel: L.hotel, prison: L.prison && { until: L.prison.until }, interim: L.interim, fin: L.fin, eco: L.eco, wh: L.wh, comptoir: L.comptoir, pack: L.pack, depots: L.depots, farm: L.farm && { v: 2, seeds: L.farm.seeds, parcels: plots.map(p => ({ x: p.x, z: p.z, r: p.r, state: p.state, crop: p.crop, ready: p.ready })) }, cut: L.cut, cargo: L.cargo, truck: L.truck, truckDay: L.truckDay, trucksX: L.trucksX, agency: L.agency, loans: L.loans, startLoanUsed: L.startLoanUsed, resM: L.resM, util: L.util, eau: L.eau, elec: L.elec, eauDay: L.eauDay, elecDay: L.elecDay, utilDay: L.utilDay, loan: L.loan, loanBase: L.loanBase, loanDay: L.loanDay, ins: L.ins, insDay: L.insDay, gymUntil: L.gymUntil, wev: L.wev, wx: L.wx, tickets: L.tickets, jr: L.jr, alarms: L.alarms, almMute: L.almMute, vip: L.vip, mapV: MAP_V, farmV: 2 }, chest, job: J.job, jinv: J.inv, ppos: playerSpot() })); if (!quiet) banner('💾 Sauvegardé', 900); } catch (e) {}
   cloudPush(!!quiet === false);
 }
 // where the player is, saved every 15 s and when the tab is hidden: after a disconnection or a crash he comes back there (inside the same room when possible)
@@ -6604,6 +6668,7 @@ function restorePlayerSpot() { let s; try { s = JSON.parse(localStorage.getItem(
   if (P && P.hotel != null && doors[P.hotel] && L.hotel && L.hotel.until > gameNow()) { const d = doors[P.hotel]; out(d); return enterDoor(hotelRoomDoor(d)).then(() => banner('🏨 De retour dans ta chambre', 1600)); }
   if (P && P.door != null && doors[P.door]) { const d = doors[P.door], o = d.unit ? d.of : d; out(o); return enterDoor(d).then(() => banner('📍 De retour là où tu étais', 1600)); }
   if (P && P.x != null && ((s.x2 && s.x2.mapV) || 1) < MAP_V) [P.x, P.z] = mapMig(P.x, P.z); // saved on the former, larger map
+  if (P && P.x != null && (s.x2 && s.x2.farmV) !== 2 && inFarm(P.x, P.z)) { P.x = farmDoor('farmoffice').x; P.z = farmDoor('farmoffice').z + 1.6; P.h = 0; } // was at the farm on its former plan: in front of the office
   if (P && P.x != null) { player.pos.set(P.x, SW, P.z); player.heading = P.h || 0; banner('📍 De retour là où tu étais', 1600); return Promise.resolve(); }
   const h = L.home != null && doors[L.home]; if (h) { out(h.unit ? h.of : h); return enterDoor(h).then(() => banner('🏠 De retour chez toi', 1600)); }
   return Promise.resolve(); }
@@ -6613,7 +6678,7 @@ function loadGame() {
     M.money = s.money; L.bank = s.bank; L.inv = s.inv || {}; Object.assign(L.needs, s.needs || {}); L.sick = !!s.sick; L.props = [];
     for (const q of s.props || []) { const b = doors[q.b]; if (!b) continue; const u = unitsOf(b)[q.k]; if (!u) continue; u.npc = false; u.furnished = q.furnished; L.props.push({ uid: u.id, own: q.own, mode: q.mode, furnished: q.furnished, due: q.due || RENT_PERIOD, tenant: q.tenant || 0, furn: q.furn || [], adopted: !!q.adopted, cov: q.cov || undefined, reserve: q.reserve || undefined }); }
     if (!s.props && s.home != null && doors[s.home]) { setHome(doors[s.home], !!s.homeRent); const p = L.props[0]; if (p) p.furn = s.furn || []; }
-    syncHome(); L.furn = []; L.fines = s.fines || 0; L.permis = !!s.permis; Object.assign(L, s.x2 || {}); restoreClock(s.gt); const savedCars = (s.x2 && s.x2.cars) || []; if (((s.x2 && s.x2.mapV) || 1) < MAP_V) { for (const q of savedCars) [q.x, q.z] = mapMig(q.x, q.z); if (L.farm && Array.isArray(L.farm.parcels)) for (const q of L.farm.parcels) if (q && q.x != null) [q.x, q.z] = mapMig(q.x, q.z); L.mapV = MAP_V; } /* saved on the former, larger map */ delete L.cars; (async () => { if (!VCAT.length) await loadVCat(); for (const q of savedCars) { const v = VCAT.find(v => v.n === q.n); if (v) { const c = await buyVeh(null, v, { x: q.x, z: q.z, r: q.r }); c.fuel = q.fuel; c.hp = q.hp; if (q.plate) c.plate = q.plate; if (q.tire != null) { c.tire = q.tire; c.tg = q.tg; c.mot = q.mot; c.km = q.km || 0; c.electric = q.mot === 'elec' || c.electric; } c.trunk = q.trunk || {}; if (q.co) { c.co = q.co; c.name = covName(v); } } } if (covList().length) covLogo(); })(); /* the company's rented / bought vehicles keep their contract and get the logo back */ Object.assign(chest, s.chest || {}); J.job = s.job || null; J.inv = s.jinv || {};
+    syncHome(); L.furn = []; L.fines = s.fines || 0; L.permis = !!s.permis; Object.assign(L, s.x2 || {}); restoreClock(s.gt); const savedCars = (s.x2 && s.x2.cars) || []; if (((s.x2 && s.x2.mapV) || 1) < MAP_V) { for (const q of savedCars) [q.x, q.z] = mapMig(q.x, q.z); if (L.farm && Array.isArray(L.farm.parcels)) for (const q of L.farm.parcels) if (q && q.x != null) [q.x, q.z] = mapMig(q.x, q.z); L.mapV = MAP_V; } /* saved on the former, larger map */ if ((s.x2 && s.x2.farmV) !== 2) farmMoveCars(savedCars); delete L.cars; (async () => { if (!VCAT.length) await loadVCat(); for (const q of savedCars) { const v = VCAT.find(v => v.n === q.n); if (v) { const c = await buyVeh(null, v, { x: q.x, z: q.z, r: q.r }); c.fuel = q.fuel; c.hp = q.hp; if (q.plate) c.plate = q.plate; if (q.tire != null) { c.tire = q.tire; c.tg = q.tg; c.mot = q.mot; c.km = q.km || 0; c.electric = q.mot === 'elec' || c.electric; } c.trunk = q.trunk || {}; if (q.co) { c.co = q.co; c.name = covName(v); } } } if (covList().length) covLogo(); })(); /* the company's rented / bought vehicles keep their contract and get the logo back */ Object.assign(chest, s.chest || {}); J.job = s.job || null; J.inv = s.jinv || {};
     if (L.props.some(p => p.furn.length)) loadInteriorPack();
     updateMissionHud();
   } catch (e) {}
@@ -6629,6 +6694,7 @@ const INT_TYPES = {
   jouets: { label: '🏋️ Salle de sport', color: 0xff5ad0 },
   entrepot: { label: 'Entrepôt', color: 0xc9a46a },
   service: { label: 'Service', color: 0xffffff },
+  farmhouse: { label: '🏠 Maison de la ferme', color: 0x8d6e63 }, farmoffice: { label: '🏢 Bureau de la ferme', color: 0x455a64 }, // Valley Farm: two doors of their own (FARM.doors), outside the numbered doors of the towns
 };
 const INT_W = [['appart', 45], ['resto', 15], ['epicerie', 15], ['jouets', 13], ['entrepot', 12]];
 function pickIntType(i) { let r = ((i * 2654435761) >>> 0) % 100; for (const [t, w] of INT_W) { if (r < w) return t; r -= w; } return 'appart'; }
@@ -6990,13 +7056,14 @@ async function buildInterior(door) {
   let extra = [];
   if (door.type === 'epicerie') extra = await loadFbxSet('food');
   if (door.type === 'jouets') extra = await loadFbxSet('toys');
+  if (/^farm/.test(door.type)) await libEnsureAll(FARM_ROOM_LIB).catch(() => {});
   if (!interiors.length) { const g = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a9a7a, roughness: 1 })); g.position.set(6250, -0.2, 900); g.visible = false; scene.add(g); }
   const k = interiors.length;
   curRoom = { door, group: new THREE.Group(), cols: [], npcs: [], ox: 6000 + (k % 12) * 40, oz: 600 + Math.floor(k / 12) * 40 }; curRoom.group.userData.keepIn = true; curRoom.group.userData.room = true;
   scene.add(curRoom.group);
   const T = editIntTpl(door); if (T) await libEnsureAll(T.items.map(t => t[0]));
   const saved = seed; seed = 1000 + door.id * 7919;
-  ({ service: () => buildService(door.service), appart: buildAppart, resto: buildRestoPlan, epicerie: () => buildEpicerie(extra), jouets: () => buildGym(extra), entrepot: buildEntrepot, hotelroom: buildHotelRoom, lobby: () => buildLobby(door) })[door.type]();
+  ({ service: () => buildService(door.service), appart: buildAppart, resto: buildRestoPlan, epicerie: () => buildEpicerie(extra), jouets: () => buildGym(extra), entrepot: buildEntrepot, hotelroom: buildHotelRoom, lobby: () => buildLobby(door), farmhouse: buildFarmHouse, farmoffice: buildFarmOffice })[door.type]();
   seed = saved;
   if (T) try { editIntApply(curRoom, T); } catch (e) { console.warn('interior model', e); }
   for (const c of curRoom.cols) addCol(...c, 0);
@@ -7031,6 +7098,7 @@ function nearDoor() {
   if (player.inCar || player.onBus || inside) return null;
   let best = null, bd = 1.6 * 1.6; const px = player.pos.x, pz = player.pos.z;
   for (const d of doors) { const x = d.x - px, z = d.z - pz, dd = x * x + z * z; if (dd < bd) { bd = dd; best = d; } } // squared distance (same nearest door)
+  if (!best && WORLD.farm && inFarm(px, pz)) for (const k of ['farmoffice', 'farmhouse']) { const d = farmDoor(k); if ((d.x - px) ** 2 + (d.z - pz) ** 2 < bd) best = d; }
   return best;
 }
 function interiorAction() {
@@ -7042,7 +7110,7 @@ function interiorAction() {
 function interiorPrompt() {
   if (!inside && !player.inCar && WH.list) { const w = WH.list.find(w => Math.hypot(w.d.x - player.pos.x, w.d.z - player.pos.z) < 2.2); if (w) return 'E : ' + ECO.WAREHOUSE[w.size].n + ' (comptoir)'; }
   if (inside) return inside.room.exit.distanceTo(player.pos) < 1.8 ? 'E : sortir' : (inside.door.type === 'lobby' ? '' : inside.door.service ? SERVICES[inside.door.service].label : INT_TYPES[inside.door.type].label);
-  const d = nearDoor(); if (d && whOf(d)) return 'E : ' + ECO.WAREHOUSE[whOf(d).size].n + ' (comptoir)'; return d ? 'E : entrer · ' + (resName(d) || INT_TYPES[d.type].label) : '';
+  const d = nearDoor(); if (d && whOf(d)) return 'E : ' + ECO.WAREHOUSE[whOf(d).size].n + ' (comptoir)'; return d ? 'E : entrer · ' + (d.pr || resName(d) || INT_TYPES[d.type].label) : '';
 }
 // cut-away: hide the walls between the camera and the room
 function updateInterior(dt) {
@@ -7547,7 +7615,7 @@ function updateRiders() {
   const LV = !SHOT || window.LIVELOD, A2 = LV ? QS.anim * QS.anim : Infinity, cx = camera.position.x, cz = camera.position.z, near = (o) => { if (A2 === Infinity) return true; const p = o.parent === scene ? o.position : o.getWorldPosition(_lp); return (p.x - cx) ** 2 + (p.z - cz) ** 2 < A2; };
   for (const r of riders) { if (!r.car.obj.parent) { r.ch.o.visible = false; continue; } r.ch.o.visible = true; placeRider(r.ch, r.car.obj); if (!r.ch.bones || near(r.car.obj)) seatPose(r.ch, true); }
   if (L.sitting && !player.inCar) { seatPose(player.ch); player.ch.o.position.y = player.pos.y + sitDrop(player.ch, L.sitting.y || 0.45); player.ch.o.rotation.y = L.sitting.rot; }
-  for (const s of sitters) if (!s.bones || s.o.visible !== false && near(s.o)) seatPose(s);
+  for (const s of sitters) if (!s.bones || s.o.visible !== false && near(s.o)) seatPose(s, s.typing);
   if (player.inCar && isTwo(player.inCar.obj)) { player.ch.o.visible = true; placeRider(player.ch, player.inCar.obj); seatPose(player.ch, true); }
 }
 // ================================================================ PUBLIC BUILDINGS: counters, tables, contracts
@@ -8998,6 +9066,7 @@ function gymRows(title) {
 function counterMenu(door) { if (['emploi', 'mairie', 'assurance', 'police'].includes(door.service)) return menu(() => counterRows(door)); return counterRows(door); }
 function counterRows(door) {
   const k = door.service || door.type;
+  if (k === 'farmoffice') return farmOfficeMenu();
   if (k === 'concession') return VCAT.length ? dealerUI2(door) : dealerUI(door);
   if (k === 'hotel') return hotelMenu(door);
   if (k === 'finance') return financeMenu();
@@ -10698,7 +10767,7 @@ function vipDests() { // every known place of the map: the player's own places, 
   for (const q of ownPlaces()) add('Mes lieux', q.n + ' · ' + cn(q.x, q.z), q.x, q.z);
   for (const c of cityGrids()) for (const [n, x, z] of taxiDests(c)) if (!/^(🏭 Mon |📦 Mon |🏢 Bureau de mon |🏪 Mon |🏠 Mon |🏠 Ma )/.test(n)) add(c.name, n, x, z);
   const W = WORLD, end = (pts) => pts[pts.length - 1];
-  for (const v of W.villages || []) add('Hors des villes', '🏘️ ' + v.n, ...end(v.road)); if (W.farm) add('Hors des villes', '🌾 ' + (W.farm.n || 'Valley Farm'), ...end(W.farm.road));
+  for (const v of W.villages || []) add('Hors des villes', '🏘️ ' + v.n, ...end(v.road)); if (W.farm) add('Hors des villes', '🌾 ' + (W.farm.n || 'Valley Farm'), ...(W.farm.stop || end(W.farm.road)));
   for (const q of W.quarries || []) add('Hors des villes', '⛏️ ' + q.n, ...end(q.road)); for (const f of W.forests || []) add('Hors des villes', '🌲 ' + f.n, f.depot[0], f.depot[1] + 30);
   return out; }
 function vipBoard() { const D = vipDests(), rows = []; let g = null;
@@ -11263,8 +11332,8 @@ function start() {
       } else if (auto === 'farm3') { // Valley Farm, the 3 crops of the farm pack (pumpkin, cabbage, sunflower): seeds, sow, water, ripen, harvest, depot, stand
         game.on = true; window.PENDING = (async () => { const o = {}, vis = () => UI.open ? [...document.querySelectorAll('#menu button')] : [], rows = () => vis().map(b => b.textContent.trim()), click = (re) => { const b = vis().find(b => re.test(b.textContent)); if (b) b.click(); return !!b; };
           try { M.money = 1000; const off = jobSpots.find(s => s.kind === 'farmoffice'), dsp = jobSpots.find(s => s.kind === 'depot' && s.dep === FARM.dep), stand = jobSpots.find(s => s.kind === 'farm');
-          player.pos.copy(off.pos); step(); jobAction(); click(/Devenir fermier/); o.job = J.job; click(/Acheter des graines/); o.seedRows = rows().filter(t => /Citrouilles|Choux|Tournesols/.test(t)).map(t => t.slice(0, 60));
-          for (const re of [/^🎃\s*Citrouilles/, /^🥬\s*Choux/, /^🌻\s*Tournesols/]) click(re); o.seeds = { ...farmData().seeds }; o.money1 = M.money; closeMenu();
+          player.pos.copy(off.pos); step(); await enterDoor(farmDoor('farmoffice')); player.pos.copy(inside.room.counter); lifeAction(); click(/Devenir fermier/); o.job = J.job; click(/Acheter des graines/); o.seedRows = rows().filter(t => /Citrouilles|Choux|Tournesols/.test(t)).map(t => t.slice(0, 60));
+          for (const re of [/^🎃\s*Citrouilles/, /^🥬\s*Choux/, /^🌻\s*Tournesols/]) click(re); o.seeds = { ...farmData().seeds }; o.money1 = M.money; closeMenu(); exitInterior(true);
           await libEnsureAll(FARM_LIB); o.missing = FARM_LIB.filter(n => !proto[n]); o.plots = [];
           for (const [k, c] of [[0, 'Citrouilles'], [1, 'Choux'], [2, 'Tournesols']]) { const pl = plots[k]; pl.state = 'vide'; pl.crop = null; setPlot(pl); player.pos.set(pl.x, 0, pl.z + 3); step(); jobAction(); click(new RegExp(c)); const a = pl.state + ':' + pl.crop; jobAction(); const b = pl.state; GT.min += 40; step(); const r = pl.state; const near = PLOTO.get(pl).userData.lod[0].children.length; jobAction(); o.plots.push([a, b, r, pl.state, near]); }
           o.inv = { ...J.inv }; o.accept = ['citrouille', 'chou', 'tournesol'].map(c => ECO.depotAccepts('ferme', c)); o.names = ['citrouille', 'chou', 'tournesol'].map(c => ECO.itemName(c) + ' ' + ECO.RAW[c].p + ' / stand ' + PRICES[c]);
@@ -11274,14 +11343,14 @@ function start() {
       } else if (auto === 'farm2') { // Valley Farm: office (seeds), sow a chosen crop, water, ripen, harvest, move a parcel (free / taken spot), depot (deposit, market), stand, zones A/B, farmhouse, save
         game.on = true; window.PENDING = (async () => { const o = {}, vis = () => UI.open ? [...document.querySelectorAll('#menu button')] : [], rows = () => vis().map(b => b.textContent.trim()), click = (re) => { const b = vis().find(b => re.test(b.textContent)); if (b) b.click(); return !!b; };
           M.money = 1000; const off = jobSpots.find(s => s.kind === 'farmoffice'), hs = jobSpots.find(s => s.kind === 'farmhouse'), dsp = jobSpots.find(s => s.kind === 'depot' && s.dep === FARM.dep), stand = jobSpots.find(s => s.kind === 'farm'); o.spots = [!!off, !!hs, !!dsp, !!stand];
-          player.pos.copy(off.pos); step(); o.officePrompt = jobPrompt(); jobAction(); o.officeRows = rows(); o.becomeOk = click(/Devenir fermier/); o.job = J.job;
-          click(/Acheter des graines/); o.seedRows = rows().slice(0, 4); click(/^🍅\s*Tomates/); click(/🍅\s*5 sachets/); click(/^🥕\s*Carottes/); o.seeds = { ...farmData().seeds }; o.money1 = M.money; closeMenu();
+          player.pos.copy(off.pos); step(); o.officePrompt = jobPrompt(); await enterDoor(farmDoor('farmoffice')); o.officeIn = inside.door.type; player.pos.copy(inside.room.counter); step(); o.deskPrompt = lifePrompt(); lifeAction(); o.officeRows = rows(); o.becomeOk = click(/Devenir fermier/); o.job = J.job;
+          click(/Acheter des graines/); o.seedRows = rows().slice(0, 4); click(/^🍅\s*Tomates/); click(/🍅\s*5 sachets/); click(/^🥕\s*Carottes/); o.seeds = { ...farmData().seeds }; o.money1 = M.money; click(/Retour au bureau/); click(/Placer mes parcelles/); click(/Parcelle 12/); o.placeFromDesk = [!!FARM.place, !inside]; farmPlaceEnd(); closeMenu(); if (inside) exitInterior(true);
           const pl = plots[0]; player.pos.set(pl.x, 0, pl.z + 3); step(); o.plotPrompt = jobPrompt(); jobAction(); o.sowRows = rows(); click(/Tomates/); o.afterSow = pl.state + ':' + pl.crop + ':' + farmData().seeds.tomate;
           jobAction(); o.afterWater = pl.state; o.growPrompt = jobPrompt(); GT.min += 30; step(); o.ripe = pl.state; jobAction(); o.inv = { ...J.inv }; o.afterHarvest = pl.state;
           // move parcel 2: onto parcel 3 (taken), outside, onto the pasture, then a free spot
           const P1 = plots[1], from = [P1.x, P1.z]; farmPlaceStart(P1); player.heading = 0; const at = (x, z) => { player.pos.set(x, 0, z - 9); step(); return FARM.place ? FARM.place.why : 'no-place'; };
-          o.whyTaken = at(plots[2].x, plots[2].z); o.whyOut = at(WORLD.farm.rect[0] - 20, plots[2].z); const xc = (WORLD.farm.rect[0] + WORLD.farm.rect[2]) / 2; o.whyPasture = at(xc + 40, WORLD.farm.rect[1] + 30); o.prompt = farmPlacePrompt();
-          let free = null; for (let x = WORLD.farm.rect[0] + 8; x < xc - 6 && !free; x += 2) for (let z = WORLD.farm.rect[1] + 8; z < WORLD.farm.rect[3] - 80 && !free; z += 2) if (!farmFree(x, z, 1, P1)) free = [x, z];
+          o.whyTaken = at(plots[2].x, plots[2].z); o.whyOut = at(WORLD.farm.rect[0] - 20, plots[2].z); const xc = (WORLD.farm.rect[0] + WORLD.farm.rect[2]) / 2; o.whyPasture = at(xc - 50, WORLD.farm.rect[1] + 30); o.whyYard = at(xc + 40, WORLD.farm.rect[3] - 42); o.whyRoad = at(xc + 40, WORLD.farm.rect[3] - 74); o.prompt = farmPlacePrompt();
+          let free = null; for (let x = WORLD.farm.rect[0] + 8; x < xc - 6 && !free; x += 2) for (let z = WORLD.farm.rect[3] - 60; z < WORLD.farm.rect[3] - 6 && !free; z += 2) if (!farmFree(x, z, 1, P1)) free = [x, z];
           o.free = free; farmPlaceKey('KeyR'); if (free) at(free[0], free[1]); o.whyFree = FARM.place && FARM.place.why; farmPlaceKey('KeyE'); o.moved = [from, [P1.x, P1.z, P1.r]]; o.placeEnded = !FARM.place;
           // depot: deposit from the bag, market sale; stand: sell carrots
           player.pos.copy(dsp.pos); step(); o.depotPrompt = jobPrompt(); jobAction(); o.depotRows = rows(); click(/Déposer 10 Tomates/); o.store = { ...depotStore(FARM.dep).items }; const m0 = M.money; click(/Vendre 10 Tomates/); o.market = M.money - m0; closeMenu();
@@ -11291,10 +11360,12 @@ function start() {
           co.position.set(ZB.x, 0.24, ZB.z); step(); o.zoneBPrompt = jobPrompt(); o.cargoB = { ...cargoOf(car) }; o.storeAfterB = { ...depotStore(FARM.dep).items };
           co.position.set(ZA.x, 0.24, ZA.z); step(); o.cargoA = { ...cargoOf(car) }; o.storeAfterA = { ...depotStore(FARM.dep).items }; player.inCar = null; player.ch.o.visible = true; scene.remove(co);
           // farmhouse
-          player.pos.copy(hs.pos); step(); o.housePrompt = jobPrompt(); jobAction(); o.houseRows = rows(); L.needs.hygiene = 20; click(/Se laver/); o.hyg = L.needs.hygiene;
+          player.pos.copy(hs.pos); step(); o.housePrompt = jobPrompt(); await enterDoor(farmDoor('farmhouse')); o.house = {}; for (const k of ['bed', 'bath', 'kitchen']) { player.pos.copy(inside.room.spots[k]); step(); o.house[k] = lifePrompt(); } L.needs.hygiene = 20; player.pos.copy(inside.room.spots.bath); lifeAction(); o.hyg = L.needs.hygiene; { const J0 = J.job; J.job = null; o.houseGuest = lifePrompt(); J.job = J0; } player.pos.copy(inside.room.exit); step(); o.exitPrompt = interiorPrompt(); interiorAction(); o.outAgain = !inside && Math.hypot(player.pos.x - hs.pos.x, player.pos.z - hs.pos.z) < 3;
           // save round trip: parcels, seeds and depot kept
           saveGame(); const sv = JSON.parse(localStorage.getItem('cartooncity_save')); o.saved = sv.x2 && sv.x2.farm && { seeds: sv.x2.farm.seeds, p1: sv.x2.farm.parcels[1], n: sv.x2.farm.parcels.length, depot: sv.x2.depots && sv.x2.depots[FARM.dep.name] && sv.x2.depots[FARM.dep.name].items };
           const keep = [P1.x, P1.z]; L.farm = JSON.parse(JSON.stringify(sv.x2.farm)); P1.x = 0; P1.z = 0; step(); o.restored = [P1.x, P1.z, P1.r].join(',') === [keep[0], keep[1], 1].join(','); o.livesInPlots = L.farm.parcels === plots;
+          { const PL = FARM_PLAN, z1 = WORLD.farm.rect[3]; o.slots = PL.beds.map((b, i) => PL.slots.map(u => farmFree(xc + (b[0] + b[2]) / 2 + u, z1 - (b[1] + b[3]) / 2, 0, null)).map(w => w || 'libre').join('/')); // every place of every bed: taken by a parcel, or free
+            const old = { v: 1, seeds: { ble: 2 }, parcels: Array.from({ length: 12 }, (_, k) => ({ x: 929 + (k % 4) * 14, z: -605 + Math.floor(k / 4) * 21, r: 0, state: k === 3 ? 'mur' : 'vide', crop: k === 3 ? 'mais' : null, ready: 0 })) }; plots.forEach((p, k) => { const b = PL.beds[Math.floor(k / 6)]; p.x = xc + (b[0] + b[2]) / 2 + PL.slots[k % 6]; p.z = z1 - (b[1] + b[3]) / 2; p.r = 0; }); const ref = plots.map(p => p.x + ',' + p.z).join(' '); L.farm = old; step(); o.oldSave = { sameBeds: plots.map(p => p.x + ',' + p.z).join(' ') === ref, crop: plots[3].state + ':' + plots[3].crop, seeds: L.farm.seeds, v: L.farm.v }; }
           o.errs = (window.ERRS || []).slice(0, 3); { const js = JSON.stringify(o); for (let i = 0; i < js.length; i += 250) console.log('FARM2 ' + String(i / 250).padStart(2, '0') + ' ' + js.slice(i, i + 250)); } window.FARM2 = o; })();
       } else if (auto === 'taxi2') { // call a taxi, wait for it, board, ride to a destination, check that it stayed on the road lines of the city
         game.on = true; window.PENDING = (async () => { const o = {}; const c = cityAt(player.pos.x, player.pos.z); o.city = c && c.name; M.money = 200; callTaxi(c); let n = 0, off = 0;
@@ -11790,6 +11861,21 @@ function start() {
             const c2 = drive('whZone' + (k + 1), wp, Y.cx, Y.cz, back ? 0 : Math.PI / 2, back ? [zx - 2.25, zx + 2.25, -19.4, -7.4] : [-19.4, -7.4, zz - 2.3, zz + 2.3]); const w = WH.list.find(w => w.d.yard === Y); J.inv = { bois: 5 }; c2.speed = 0; WH.msgT = 0; for (const z of w.zones) z.by = null; updateZones(); out['whZone' + (k + 1)].unloaded = !J.inv.bois; }
           for (const k of [0, Y.bays.length - 1]) { const bz = Y.bays[k].z - Y.cz; drive('whBay' + (k + 1), [[1, 29.5], [1, 26.5], [2.5, bz + 16], [2.5, bz + 10.8], ...arcR(2.5, bz + 10.8, 10.8), [14.5, bz], [15.4, bz]], Y.cx, Y.cz, -Math.PI / 2, [7.9, 19.9, bz - 2.1, bz + 2.1]); }
           { const js = JSON.stringify(out); for (let i = 0; i < js.length; i += 240) console.log('YDRIVE' + i + ' ' + js.slice(i, i + 240)); } window.DONE = 1; })();
+      } else if (auto === 'farmdrive') { window.PENDING = (async () => { game.on = true; const out = {}, TQ = (Q.get('tn') || 'Truck_030,Truck_003').split(','); for (const t of TQ) await loadVeh(t); const F = WORLD.farm, X = (F.rect[0] + F.rect[2]) / 2, Z1 = F.rect[3], hitsAt = [];
+          // the player's own vehicle physics, keys only, forward only: gate, zone A, zone B, way out by the loop, truck park, tour of the fields. Points: [u, d]
+          const arc = (a, b, c, n = 9) => Array.from({ length: n }, (_, k) => { const t = (k + 1) / (n + 1), q = 1 - t; return [q * q * a[0] + 2 * q * t * b[0] + t * t * c[0], q * q * a[1] + 2 * q * t * b[1] + t * t * c[1]]; }), bend = (a, b, c) => [a, ...arc(a, b, c), c];
+          const R = { A: [[2, -30], [2, 20], ...bend([2, 33], [2, 46.8], [16, 46.8]), [24, 46.8]], B: [[24, 46.8], [40, 45], [52, 46.8], [60, 46.8]], sortie: [[60, 46.8], ...bend([68, 45], [82, 45], [82, 31]), ...bend([82, 26], [82, 16], [71, 16]), [30, 16], ...bend([10, 16], [-2, 16], [-2, 4]), [-2, -25]],
+            parking: [[2, -30], [2, 22], ...bend([2, 34], [2, 48], [15, 48]), [32, 48.4], ...bend([38, 48.4], [49.5, 48.4], [49.5, 38]), [49.5, 32], [49.5, 26.6]], champs: [[2, -30], [2, 50], ...bend([2, 58], [2, 72], [16, 72]), [66, 72], ...bend([69, 72], [82, 72], [82, 58]), [82, 40], ...bend([82, 28], [82, 16], [69, 16]), [30, 16], ...bend([10, 16], [-2, 16], [-2, 4]), [-2, -25]] };
+          for (const t of TQ) { const TN = 'V_' + t; if (!proto[TN]) { out[t] = 'absent'; continue; } const b0 = proto[TN].bb, len = Math.max(b0.max.x - b0.min.x, b0.max.z - b0.min.z), wid = Math.min(b0.max.x - b0.min.x, b0.max.z - b0.min.z), O = out[t] = { len: +len.toFixed(1), wid: +wid.toFixed(1) };
+            for (const [name, P0] of Object.entries(R)) { const W = P0.map(([u, d]) => [X + u, Z1 - d]), o = makeObject(TN); scene.add(o); const car = { obj: o, speed: 0, owned: true, fuel: 100, hp: 100, tire: 100, st: 0, vmp: t }; parkedPlayerCars.push(car); player.inCar = car; o.position.set(W[0][0], groundY(...W[0]) + 0.1, W[0][1]); o.rotation.y = Math.atan2(-(W[1][0] - W[0][0]), -(W[1][1] - W[0][1])); let seg = 0, stuck = 0, f = 0, ymin = 9, ymax = -9, off = 0;
+              for (f = 0; f < 60 * 160; f++) { const px = o.position.x, pz = o.position.z; while (seg < W.length - 2 && Math.hypot(W[seg + 1][0] - px, W[seg + 1][1] - pz) < 5.5) seg++; const [tx, tz] = W[seg + 1], h = o.rotation.y, fx = -Math.sin(h), fz = -Math.cos(h), dx = tx - px, dz = tz - pz, e = Math.atan2(fx * dz - fz * dx, fx * dx + fz * dz);
+                keys.delete('KeyA'); keys.delete('KeyD'); if (e < -0.04) keys.add('KeyA'); else if (e > 0.04) keys.add('KeyD'); const last = seg >= W.length - 2, dE = Math.hypot(W[W.length - 1][0] - px, W[W.length - 1][1] - pz); keys.delete('KeyW'); keys.delete('Space');
+                if (last && dE < 0.9) { keys.add('Space'); if (Math.abs(car.speed) < 0.05) break; } else if (car.speed < (last && dE < 6 ? 1.5 : 4)) keys.add('KeyW'); updateGates(1 / 60); updatePlayerCar(1 / 60); if (keys.has('KeyW') && Math.hypot(o.position.x - px, o.position.z - pz) < 0.001) stuck++; else stuck = 0; if (stuck > 90) break;
+                const u = o.position.x - X, d = Z1 - o.position.z; if (d > 2) { ymin = Math.min(ymin, o.position.y); ymax = Math.max(ymax, o.position.y); } }
+              keys.clear(); const E2 = W[W.length - 1], dd = Math.hypot(o.position.x - E2[0], o.position.z - E2[1]); O[name] = { ok: dd < 1.8, d: +dd.toFixed(1), s: Math.round(f / 60), bloque: stuck > 90, a: [+(o.position.x - X).toFixed(1), +(Z1 - o.position.z).toFixed(1)], cap: Math.round(o.rotation.y * 57.3), y: [+ymin.toFixed(2), +ymax.toFixed(2)] };
+              if (name === 'A') { car.speed = 0; J.inv = { ble: 12 }; const S = depotStore(FARM.dep), q0 = S.items.ble || 0; FARM.zoneIn = null; farmZoneTick(); O.A.decharge = (S.items.ble || 0) - q0; O.A.texte = farmZonePrompt().slice(0, 24); } if (name === 'B') { car.speed = 0; const S = depotStore(FARM.dep); ECO.storeIn(S, 'mais', 30); FARM.zoneIn = null; farmZoneTick(); O.B.charge = cargoN(car); }
+              player.inCar = null; scene.remove(o); parkedPlayerCars.splice(parkedPlayerCars.indexOf(car), 1); } }
+          const js = JSON.stringify(out); for (let i = 0; i < js.length; i += 240) console.log('FDRIVE' + i + ' ' + js.slice(i, i + 240)); window.DONE = 1; })();
       } else if (auto === 'facfront') { game.on = true; const o = []; for (const sp of jobSpots.filter(s => s.kind === 'factory')) { const { cx, cz } = sp.yard; o.push(sp.big ? 'BIG' : 'small', PUTLOG.filter(q => q[1] > cx - 21 && q[1] < cx + 21 && q[3] > cz + 19.95 && q[3] < cz + 27 && !/^(StreetTile|Road|Side|Curb|ParkingRoad|Sidewalk|FN_|Fence|Kerb)/.test(q[0])).map(q => q[0] + '@' + (q[1] - cx).toFixed(1) + ',' + (q[3] - cz).toFixed(1)).join(' ')); } for (const Y of whYards) { const { cx, cz } = Y; o.push('WH-' + Y.size + '@' + cx + ',' + cz, PUTLOG.filter(q => q[1] > cx - 21 && q[1] < cx + 21 && q[3] > cz + 19.95 && q[3] < cz + 27 && !/^(StreetTile|Road|Side|Curb|ParkingRoad|Sidewalk|FN_|Fence|Kerb)/.test(q[0])).map(q => q[0] + '@' + (q[1] - cx).toFixed(1) + ',' + (q[3] - cz).toFixed(1)).join(' ')); }
           for (let i = 0; i < o.length; i += 2) console.log('FACFRONT' + i / 2 + ' ' + o[i] + ' ' + o[i + 1]); window.DONE = 1;
       } else if (auto === 'adfit') { game.on = true; const co = { name: Q.get('name') || 'Rapido Transports', logo: { shape: 'cercle', bg: '#c0392b', fg: '#ffffff', txt: 'RT' } }; const res = {}; let bad = [];
@@ -11868,7 +11954,7 @@ function start() {
           const vs = [VCAT.find(v => v.cat === 'car' && !v.hide && !v.business && v.price > 20000), VCAT.find(v => covOk(v) && v.type === 'semi'), VCAT.find(v => covOk(v) && v.type === 'fourg')].filter(Boolean);
           for (const [i, v] of vs.entries()) { await loadVeh(v.n); const o = makeObject('V_' + v.n), p = w.park[i] || w.park[0]; o.position.set(p.x, SW + 0.24, p.z); scene.add(o); const c = { obj: o, speed: 0, owned: true, fuel: [64, 38, 81][i], hp: [82, 47, 96][i], tire: [58, 71, 22][i], km: [128.4, 940.2, 31][i], name: v.n.replace(/_/g, ' '), vmp: v.n, cons: v.cons, tank: v.tank, power: v.power, electric: v.electric, trunk: i ? {} : { eau: 2, pain: 1 } }; if (i) c.co = { mode: i === 1 ? 'rent' : 'buy', day: GT.day, rent: covRent(v.price) }; parkedPlayerCars.push(c); L.owned.push(c); }
           Object.assign(L.inv, { eau: 2, pain: 1, medicament: 1, cafe: 1 }); ipackDone = true; try { await loadInteriorPack(); } catch (e) {}
-          const UB = { L, M, J, GT, ECO, WH, FAC, PH, UI, VCAT, THREE, depots, doors, player, proto, menu, closeMenu, openMenu, warehouseMenu, vehiclePanel, garageMenu, openFactory, closeFactory, facRender, depotMenu, depotStore, airCargoMenu, airDepots, railDepots, trainMenu, RAILST, comptoirRows, comptoirMenu, serviceMenu, dealerUI2, togglePhone, phoneGo, phoneHome, phoneNotify, wevStart, wevState, wxState, finInit, finEvent, myWh, myCompany, usineDeskMenu, facSpots, cargoOf, step, serviceMenu, gymMenu, tableUI, restoCounterMenu, counterMenu, hotelMenu, hospitalMenu, financeMenu, GAR, farmOfficeMenu, farmSeedMenu, recruitMenu, lobbyUnitsMenu, stageTick, STG, PX, JR, jrState, jrAdd, journalBig, dealerView, bankPanel, finSession, marketTick, updateWeather, resOffers, saveGame, loadGame, loadVeh, updateWorldEvents, wevEnd, usineIdx, tableUI2: 0, openPossessions, openInventory, closeInv, flightMenu, airfields, enterDoor, openLoans, ecoState, dlvEcoTick, useItem, lifeAction, lifePrompt, jobPrompt, jobAction, interiorAction, interiorPrompt, exitInterior, jobSpots, SERVICES, INT_TYPES, openInventoryList, financesMenu, openChest, toggleDeco, farmHouseMenu, farmData, BOURSE, openBourse, closeBourse, deskAction, hotelRoomDoor, lobbyFor, unitsOf, acquire, goUnit, scene, camera, cam, game, clearTask, myFactory, residences, syncHome, propOf, updateTaxes, updateLife, updateInterior, updateJobs, bizDaily, F_: () => L.fin, inside_: () => inside, SHOT_: () => SHOT, roomSpot, homeRoom, cars, parkedPlayerCars, sellAll, payMoney, give, take, ITEMS, JOBS, FARM, plots, seenIds: 0, shopName, resName, cityAt, cityKeyAt, isResidence, PH_: () => PH, taxiPrompt, TX_: () => TX, vipSubscribe, vipCall, vipBoard, gameNow, updateSignals, updateCars, updateRouteTraffic, keys, cloudPush, FURN, PLANTS, DECO_ALL, hoops, benches, sit, updateDayNight, renderer, renderer_: 0, SW, impoundRows, openPhoneApp: 0, wevOn, depotStore, kitAction, nearDoor, collide, propCols, loadLateAirport, FL_: () => FL, SELL_: 0, tableUI, consume, sleepNow, confirmPlace, startPlace, decoCheck, FARM_CROPS, farmPlotAction, farmTick, setPlot, almUpcoming, finDaily: typeof finDaily === 'function' ? finDaily : null, pumpSpots, repairSpots, toggleCar, destPos, nearestSpot, hospitalDoor, makeObject, footprint, topOf, actors, sitters, BOARDS, stow, flatRefit, furnOf, EDIT, editTplSet, intFurniture, intKey, faceRot, frontAngle, modelBase, placed, SIGNLOG, DESIG, ENTR, DOORSTAT, facadeAt, lateDoors, initWarehouses, parkedSpots, propCols, jobSpots, repairSpots, pumpSpots, FSPOTS: 0, extraCols, PUTREC, PUTLOG, WH, cullCity, LAZY_: LAZY, lazyMesh, mergeSlab, collide_: collide, L_: 0 };
+          const UB = { L, M, J, GT, ECO, WH, FAC, PH, UI, VCAT, THREE, depots, doors, player, proto, menu, closeMenu, openMenu, warehouseMenu, vehiclePanel, garageMenu, openFactory, closeFactory, facRender, depotMenu, depotStore, airCargoMenu, airDepots, railDepots, trainMenu, RAILST, comptoirRows, comptoirMenu, serviceMenu, dealerUI2, togglePhone, phoneGo, phoneHome, phoneNotify, wevStart, wevState, wxState, finInit, finEvent, myWh, myCompany, usineDeskMenu, facSpots, cargoOf, step, serviceMenu, gymMenu, tableUI, restoCounterMenu, counterMenu, hotelMenu, hospitalMenu, financeMenu, GAR, farmOfficeMenu, farmSeedMenu, recruitMenu, lobbyUnitsMenu, stageTick, STG, PX, JR, jrState, jrAdd, journalBig, dealerView, bankPanel, finSession, marketTick, updateWeather, resOffers, saveGame, loadGame, loadVeh, updateWorldEvents, wevEnd, usineIdx, tableUI2: 0, openPossessions, openInventory, closeInv, flightMenu, airfields, enterDoor, openLoans, ecoState, dlvEcoTick, useItem, lifeAction, lifePrompt, jobPrompt, jobAction, interiorAction, interiorPrompt, exitInterior, jobSpots, SERVICES, INT_TYPES, openInventoryList, financesMenu, openChest, toggleDeco, farmHouseMenu, farmData, BOURSE, openBourse, closeBourse, deskAction, hotelRoomDoor, lobbyFor, unitsOf, acquire, goUnit, scene, camera, cam, game, clearTask, myFactory, residences, syncHome, propOf, updateTaxes, updateLife, updateInterior, updateJobs, bizDaily, F_: () => L.fin, inside_: () => inside, SHOT_: () => SHOT, roomSpot, homeRoom, cars, parkedPlayerCars, sellAll, payMoney, give, take, ITEMS, JOBS, FARM, plots, seenIds: 0, shopName, resName, cityAt, cityKeyAt, isResidence, PH_: () => PH, taxiPrompt, TX_: () => TX, vipSubscribe, vipCall, vipBoard, gameNow, updateSignals, updateCars, updateRouteTraffic, keys, cloudPush, FURN, PLANTS, DECO_ALL, hoops, benches, sit, updateDayNight, renderer, renderer_: 0, SW, impoundRows, openPhoneApp: 0, wevOn, depotStore, kitAction, nearDoor, collide, propCols, loadLateAirport, FL_: () => FL, SELL_: 0, tableUI, consume, sleepNow, confirmPlace, startPlace, decoCheck, FARM_CROPS, farmPlotAction, farmTick, setPlot, almUpcoming, finDaily: typeof finDaily === 'function' ? finDaily : null, pumpSpots, repairSpots, toggleCar, destPos, nearestSpot, hospitalDoor, makeObject, footprint, topOf, actors, sitters, BOARDS, stow, flatRefit, furnOf, EDIT, editTplSet, intFurniture, intKey, faceRot, frontAngle, modelBase, placed, SIGNLOG, DESIG, ENTR, DOORSTAT, facadeAt, lateDoors, initWarehouses, parkedSpots, propCols, jobSpots, repairSpots, pumpSpots, FSPOTS: 0, extraCols, PUTREC, PUTLOG, WH, cullCity, LAZY_: LAZY, lazyMesh, mergeSlab, collide_: collide, cars_: cars, NETW_: NETW, libEnsureAll_: libEnsureAll, FARM_: FARM, FARM_LIB_: FARM_LIB, setPlot_: setPlot, plots_: plots, skinned_: skinned, makeChar_: makeChar, play_: play, farmDoor_: farmDoor, updateRiders_: updateRiders, L_: 0 };
           window.__ui = (code) => new Function(...Object.keys(UB), 'return (' + code + ')')(...Object.values(UB)); window.__UB = UB; window.LOOKREADY = 1; })();
       } else if (auto === 'wbench') { /* world bench: the town as it is built, read and photographed from outside with window.__ui(code) */
         game.on = true; window.PENDING = (async () => {
