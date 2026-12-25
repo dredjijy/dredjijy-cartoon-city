@@ -26,6 +26,8 @@ export const RAW = {
   citrouille: { n: 'Citrouilles', p: 2.5, src: 'Valley Farm' },
   chou: { n: 'Choux', p: 2, src: 'Valley Farm' },
   tournesol: { n: 'Tournesols', p: 2.2, src: 'Valley Farm' },
+  laine: { n: 'Laine', p: 3, src: 'Valley Farm' },
+  oeuf: { n: 'Œufs', p: 2.5, src: 'Valley Farm' },
 };
 
 // ---- les 8 usines joueurs et leurs 7 produits exacts (GDD §17.1). Recette = { matière: quantité } pour 1 unité.
@@ -147,13 +149,15 @@ export function usersOf(id) {
 
 // ---- entreprises des joueurs : une seule par joueur (GDD §1)
 export function newCompany(ownerId, name, factory) {
-  if (!FACTORIES[factory] && factory !== 'livraison') throw new Error('Type d’usine inconnu'); // 'livraison': delivery company (no factory, no products)
-  return { id: 'co_' + ownerId, owner: ownerId, name, factory, rep: REP_START, cash: 0, stockRaw: {}, stockProd: {}, production: null, created: Date.now() };
+  if (!FACTORIES[factory] && factory !== 'livraison' && factory !== 'ferme') throw new Error('Type d’usine inconnu'); // 'livraison': delivery company, 'ferme': farm company (no factory, no products)
+  return { ...(factory === 'ferme' ? { machines: FARM_POSTS } : {}),  id: 'co_' + ownerId, owner: ownerId, name, factory, rep: REP_START, cash: 0, stockRaw: {}, stockProd: {}, production: null, created: Date.now() };
 }
 export function createCompany(registry, ownerId, name, factory) {
   if (registry[ownerId]) throw new Error('Une seule entreprise par joueur');
   return registry[ownerId] = newCompany(ownerId, name, factory);
 }
+// ---- farm company (Dec 2026): what Valley Farm gives, sold wholesale. Prices per unit filled by the game (the prices of the farm stand); 4 posts of farm worker
+export const FARM_POSTS = 4, FARM_GOODS = {};
 export const companyProducts = (co) => FACTORIES[co.factory] ? FACTORIES[co.factory].products.map(([id]) => id) : [];
 // stocks séparés : matières (tout ce qui entre dans une recette) / produits finis (ce que l'usine fabrique)
 function stockOf(co, id) { return companyProducts(co).includes(id) ? co.stockProd : co.stockRaw; }
@@ -353,6 +357,7 @@ const CLIENTS = {
   chimie: ['Supermarché', 'Station-service', 'Garage'],
   electronique: ['Supermarché', 'Bureaux', 'Concession auto'],
   automobile: ['Concession auto', 'Agence de taxis', 'Dépôt de livraison', 'Mairie (véhicules de service)'],
+  ferme: ['Supermarché', 'Restaurant de la ville', 'Café / Bar', 'Hôtel', 'Usine agroalimentaire', 'Usine agroalimentaire'],
 };
 export const REP_MAX = 3;
 // réputation de l'usine : une nouvelle entreprise démarre à 2 ; si elle tombe sous le seuil (1), le joueur perd son usine
@@ -360,7 +365,13 @@ export const REP_START = 2, REP_MIN = 1;
 export const repLost = (co) => (co.rep ?? REP_START) < REP_MIN;
 const repDown = (co) => { co.rep = Math.max(0, (co.rep ?? REP_START) - 1); };
 let ORDER_SEQ = 0;
+function farmOrder(co, nowMin, rnd) { // wholesale order of a shop or a factory: 25 to 45 % above the price of the farm stand (+5 % per star), 1 to 3 game days to deliver
+  const ids = Object.keys(FARM_GOODS), pid = ids[Math.floor(rnd() * ids.length)], C = CLIENTS.ferme, client = C[Math.floor(rnd() * C.length)], big = client === 'Usine agroalimentaire';
+  const qty = 10 * (big ? 6 + Math.floor(rnd() * 15) : 2 + Math.floor(rnd() * 7)), amount = Math.round(FARM_GOODS[pid] * qty * (1.25 + rnd() * 0.2 + (co.rep ?? REP_START) * 0.05));
+  return { id: 'o' + nowMin.toString(36) + '_' + (++ORDER_SEQ) + Math.floor(rnd() * 1e6).toString(36), client, pid, qty, amount, deadline: nowMin + Math.round(1440 + rnd() * 1440 + qty * 6), dest: client, state: 'offre' };
+}
 export function newOrder(co, nowMin, rnd = Math.random) {
+  if (co.factory === 'ferme') return farmOrder(co, nowMin, rnd);
   const pids = companyProducts(co), pid = pids[Math.floor(rnd() * pids.length)], P = PRODUCTS[pid];
   const big = P.price > 5000; const qty = big ? 1 + Math.floor(rnd() * 2) : Math.max(5, Math.round((20 + rnd() * 180) * 30 / Math.max(10, P.price)));
   const rep = co.rep ?? REP_START, amount = Math.round(P.price * qty * (1.15 + rnd() * 0.25 + rep * 0.05));
@@ -473,7 +484,7 @@ export const freeFor = (st, id) => { const cur = st.items[id] || 0, room = (st.s
 export function storeIn(st, id, q) { const n = Math.min(q, freeFor(st, id)); if (n > 0) st.items[id] = (st.items[id] || 0) + n; return n; }
 export function takeFrom(st, id, q) { const n = Math.min(q, st.items[id] || 0); if (n > 0) { st.items[id] -= n; if (!st.items[id]) delete st.items[id]; } return n; }
 // dépôts spécialisés : un dépôt forestier n'accepte que le bois, une carrière que les minerais/pierres (GDD §20.7.1)
-export const DEPOT_ACCEPT = { foret: ['bois'], carriere: ['pierre', 'sable', 'argile', 'fer', 'cuivre', 'argent', 'or'], ferme: ['tomate', 'carotte', 'pomme_de_terre', 'mais', 'ble', 'fruits', 'lait', 'citrouille', 'chou', 'tournesol'] }; // Valley Farm depot: its crops
+export const DEPOT_ACCEPT = { foret: ['bois'], carriere: ['pierre', 'sable', 'argile', 'fer', 'cuivre', 'argent', 'or'], ferme: ['tomate', 'carotte', 'pomme_de_terre', 'mais', 'ble', 'fruits', 'lait', 'citrouille', 'chou', 'tournesol', 'laine', 'oeuf'] }; // Valley Farm depot: its crops, and the wool, milk and eggs of its pens
 export const depotAccepts = (kind, id) => !DEPOT_ACCEPT[kind] || DEPOT_ACCEPT[kind].includes(id);
 
 // zones de livraison : une zone par véhicule ; si tout est occupé, on attend qu'une zone se libère (GDD §20.5)
@@ -502,3 +513,4 @@ export function resUnload(m, nowMin) { if (!m.load) return { ok: false, why: 'Ri
 export function splitByCapacity(total, capacities) { const out = []; let left = total; for (const c of capacities) { const n = Math.min(c, left); out.push(n); left -= n; } return { parts: out, left }; }
 
 for (const [k, f] of Object.entries(FACTORIES)) SPECS[k] = f.n.replace(/^Usine /, '').replace(/^\w/, c => c.toUpperCase());
+SPECS.ferme = 'Agriculture';
