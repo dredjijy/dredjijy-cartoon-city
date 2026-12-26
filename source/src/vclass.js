@@ -37,3 +37,14 @@ export const NOSALE = new Set(['police', 'amb', 'pomp', 'blinde']), PRO = new Se
 // former catalogue (before the classes): what a vehicle bought before is worth when it is sold back
 const OLD = { cit: [6000, 14000], berl: [12000, 26000], suv: [18000, 34000], van: [15000, 30000], limo: [40000, 90000], sport: [30000, 160000], pick: [18000, 38000], moto: [6000, 20000], scoot: [2000, 4000], fourg: [30000, 50000] };
 export const oldPrice = (t, r) => OLD[t] ? Math.round((OLD[t][0] + (OLD[t][1] - OLD[t][0]) * r) / 50) * 50 : null;
+
+// size of the lorries (26 Dec 2026, « comparé aux voitures et au joueur, les camions sont petits »): in the pack a small lorry is shorter than a car (3.75 m against 4 to 4.7 m) and hardly wider.
+// Growth of the length and height of each model, judged beside a car (4.3 m) and the player (1.6 m); the width follows up to 2.6 m, so that it keeps to its lane (4 m).
+const GROW = { Truck_003: 1.06, Truck_004: 1.2, Truck_005: 1.2, Truck_006: 1.15, Truck_008: 1.2, Truck_010: 1.2, Truck_019: 1.42, Truck_020: 1.42, // articulated lorries: 11.6 to 16 m
+  Truck_021: 1.5, Truck_023: 1.5, Truck_026: 1.4, Truck_028: 1.55, Truck_029: 1.55, Truck_030: 1.59, Truck_022: 1.3, Truck_025: 1.3, // rigid lorries: 6 to 8.2 m; box vans: 5.8 m
+  Construction_005: 1.4, Construction_008: 1.55, Construction_002: 1.25, Construction_004: 1.4, Truck_009: 1.35, Construction_007: 1.5, // tippers, mixers, refuse lorries
+  Truck_014: 1.2, Truck_027: 1.4, Truck_016: 1.25, Emergency_001: 1.3, Emergency_006: 1.45, // food trucks, camper, fire engines
+  Emergency_002: 1.2, Emergency_003: 1.3, Emergency_004: 1.35, Emergency_007: 1.35, Emergency_008: 1.35, Emergency_013: 1.45, Emergency_016: 1.5, // recovery lorries
+  Truck_007: 1.15, Truck_012: 1.35, Truck_015: 1.4, Truck_024: 1.5, Truck_011: 1.4, Truck_017: 1.4, Truck_018: 1.4, Truck_013: 1.35 }; // buses: they ran beside lorries of the same size
+export const vGrow = (n, w) => { const g = GROW[n] || 1; return [g, g > 1 ? Math.max(1, Math.min(g * 1.2, 2.6 / w)) : 1]; }; // [length and height, width]
+export const CITY_GROW = { Truck_A: 1.22, ConcrateTruck: 1.2 }; // the two lorries of the city pack, when they drive (the parked ones keep to their bays)
