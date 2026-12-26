@@ -122,5 +122,5 @@ export function makeMagasin(X) {
   const ads = () => list().map((p) => ({ p, S: X.landOf(p.id).sp })).filter((q) => q.S && q.S.ad && q.S.ad.until > now());
   // customers served at the till by the player (existing game): taken from the shelves
   const tillPool = (p) => { const S = ensure(p); return Object.keys(S.st).filter((id) => S.st[id].q > 0); }, tillSell = (p, ids) => { const S = ensure(p); let a = 0; for (const id of ids) if (S.st[id] && S.st[id].q > 0) { S.st[id].q--; S.st[id].s++; a += priceOf(S, id); } S.n++; S.ok++; S.rep = clamp(S.rep + (5 - S.rep) * 0.02, 0, 5); return a; };
-  return { CAT, EV, isShop, list, ensure, tick, run, screen, demand, dLevel, evAt, evNow, needs, settle, order, onArrive, onPay, onGone, inShop, runPrompt, runAction, news, ads, visits, tillPool, tillSell, capOf, cityOf, mineRun };
+  return { style, CAT, EV, isShop, list, ensure, tick, run, screen, demand, dLevel, evAt, evNow, needs, settle, order, onArrive, onPay, onGone, inShop, runPrompt, runAction, news, ads, visits, tillPool, tillSell, capOf, cityOf, mineRun };
 }

@@ -911,11 +911,26 @@ body.penm #touchUI,body.penm #prompt,body.penm #help,body.penm #mission,body.pen
 .jh{font:800 15px Rockwell,'Roboto Slab',Georgia,serif;margin:3px 0 2px;padding-top:6px;border-top:2px solid #15181f}
 .jart{display:flex;width:100%;gap:9px;align-items:center;text-align:left;border:0;border-bottom:1px solid #c6ccc4;background:none;padding:8px 0;cursor:pointer;color:#15181f;font:inherit}.jart .jt{flex:1;min-width:0}.jart small{font-size:11px;font-weight:700;color:var(--c)}.jart small.new::after{content:'nouveau';margin-left:6px;background:#b3261e;color:#fff;border-radius:4px;padding:1px 5px;font-size:10px}.jart b{display:block;font:800 14.5px/1.2 Rockwell,'Roboto Slab',Georgia,serif;margin:1px 0}.jart p{margin:0;font-weight:500;font-size:12.3px;line-height:1.38;color:#33383f;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.jart.open p{-webkit-line-clamp:unset;display:block}.jart svg{width:34px;height:34px;flex:none}.jart.big b{font-size:19px;line-height:1.14}
 .jnone{font-size:12.5px;color:#474d59;line-height:1.45;margin:4px 0 10px}
-.jhead{position:relative}.jbg{margin-top:6px}
+.jhead{position:relative}.jbg{margin:6px 0 0 9px}
 #menu.px[data-px=journal]{background:#e8ebe7!important;width:min(1000px,calc(100vw - 28px))!important}.jbig{display:grid!important;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);color:#15181f}.jbig .jnav{grid-column:1/3;padding:9px 20px 8px;margin:0;gap:18px}.jbig .jcol{overflow-y:auto;padding:14px 20px 20px;min-height:0}.jbig .jcol.b{border-left:1px solid #b9c0b7}
 #menu.px .jbig button.jart{display:flex;width:100%;padding:10px 0;border-bottom:1px solid #c6ccc4;align-items:center;gap:12px}#menu.px .jbig button.jart:hover:not(:disabled){background:#dfe3dd}#menu.px .jbig .jnav button{padding:4px 0;border-bottom:2px solid transparent;font-size:14px;font-weight:700;color:#474d59}#menu.px .jbig .jnav button.on{color:#15181f;border-color:#b3261e}#menu.px .jbig button.jbtn{border:1.5px solid #15181f;border-radius:8px;padding:7px 13px;font-weight:700;font-size:13px}#menu.px .jbig button.jbtn:hover{background:#15181f;color:#fff}
 .jbig p{display:block!important;color:#2b3036!important}.jbig .jlead>b{font-size:31px}.jbig .jlead p{font-size:15px!important;max-width:60ch}.jbig .jart b{font-size:17px}.jbig .jart.big b{font-size:26px}.jbig .jart p{font-size:14px!important;-webkit-line-clamp:unset}.jbig .jart small{font-size:12px}.jbig .jmr{grid-template-columns:minmax(0,1fr) 72px 80px;font-size:13.5px;padding:6px 0}.jbig .jsp{width:72px}.jbig .jmr div b{font-size:13.5px}.jbig .jwx b{font-size:20px}.jbig .jwx span{font-size:13.5px}.jbig .jwx p{color:#fff!important}.jbig .jh{font-size:17px}
 .papp{position:relative}.pbadge{position:absolute;right:6px;top:0;background:#e5342c;color:#fff;font:800 10.5px/17px system-ui,sans-serif;min-width:17px;height:17px;border-radius:9px;text-align:center;padding:0 4px;font-style:normal}
+
+/* 26 Dec 2026: the apps keep their three columns whatever the format of the screen (they fell into one column on a low screen) */
+#phBody .pgrid{grid-template-columns:repeat(3,minmax(0,1fr));max-height:none;overflow:visible}
+#phBody .papp span{max-width:100%;overflow-wrap:break-word}
+/* the screen fills the frame exactly (the picture's own opening) */
+#phScreen{left:10.4%;top:9.1%;width:79.2%;height:77.2%}
+.qkv b.t-ok,.qkv b.t-bad,.qkv b.t-mid,.qtxt.t-ok,.qtxt.t-bad{background:none}
+/* phone held sideways: a wider phone (the frame keeps its corners, its camera and its button), so that every app stays readable */
+@media(max-height:500px) and (orientation:landscape){
+#phone{width:min(47vw,320px);height:96vh;aspect-ratio:auto;bottom:2vh}
+#phone>img.frame{display:none}
+#phone::after{content:'';position:absolute;inset:0;pointer-events:none;box-sizing:border-box;border:solid transparent;border-width:22px 34px 32px;border-image:url(ui/phone.png) 110 160 165 160 stretch}
+#phScreen{left:14px;top:20px;width:calc(100% - 28px);height:calc(100% - 48px)}
+#phBody .pgrid{gap:6px}#phBody .papp{border-radius:12px;padding:5px 2px;font-size:10px}#phBody .papp img{width:28px;height:28px}}
+@media(max-height:500px) and (orientation:landscape){@supports(height:1dvh){#phone{height:96dvh;bottom:2dvh}}}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1d2740"><link rel="apple-touch-icon" href="ui/app192.png"><meta name="mobile-web-app-capable" content="yes">
 </head>
@@ -1037,6 +1052,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261226c" defer></script>
+<script src="city.js?v=20261226d" defer></script>
 </body>
 </html>
