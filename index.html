@@ -12,36 +12,18 @@
   #status:empty{display:none}
   .btn{border:0;border-radius:10px;padding:9px 14px;background:rgba(255,255,255,.9);color:#1d2740;font-weight:700;font-size:13px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.18)}
   .btn:hover{background:#fff}
-  #start{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(20,30,60,.35);z-index:20}
-  #start .card{background:#fff;border-radius:18px;padding:26px 30px;max-width:460px;width:calc(100vw - 40px);box-shadow:0 12px 40px rgba(0,0,0,.25)}
   #start h1{margin:0 0 6px;font-size:30px;color:#1d2740}
   #start p{margin:0 0 14px;color:#47506a}
   #start table{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:18px}
   #start td{padding:4px 0;color:#1d2740}#start td:first-child{font-weight:700;width:48%}
   body.menu #status{display:none}
-  #start{background:linear-gradient(180deg,rgba(80,150,255,.55),rgba(20,30,60,.55))!important;flex-direction:column}
-  #scrTitle{text-align:center}#scrTitle.on{display:flex!important;flex-direction:column;align-items:center;gap:18px}
-  .logo{font:900 clamp(54px,12vw,128px)/0.95 "Arial Rounded MT Bold","Trebuchet MS","Comic Sans MS",system-ui,sans-serif;letter-spacing:2px;-webkit-text-stroke:6px #1d2740;paint-order:stroke fill;filter:drop-shadow(0 8px 0 #1d2740)}
-  .logo span{display:inline-block;animation:bob 2.2s ease-in-out infinite}
-  .logo span:nth-child(5n+1){color:#ffd23f;transform:rotate(-6deg)}.logo span:nth-child(5n+2){color:#ff6b6b;transform:rotate(4deg)}.logo span:nth-child(5n+3){color:#4dd4ff;transform:rotate(-3deg)}.logo span:nth-child(5n+4){color:#7cff6b;transform:rotate(6deg)}.logo span:nth-child(5n){color:#ff9f43;transform:rotate(-5deg)}
-  .logo span:nth-child(2){animation-delay:.1s}.logo span:nth-child(3){animation-delay:.2s}.logo span:nth-child(4){animation-delay:.3s}.logo span:nth-child(5){animation-delay:.4s}.logo span:nth-child(6){animation-delay:.5s}.logo span:nth-child(7){animation-delay:.6s}.logo span:nth-child(9){animation-delay:.2s}.logo span:nth-child(10){animation-delay:.4s}.logo span:nth-child(11){animation-delay:.6s}.logo span:nth-child(12){animation-delay:.8s}
-  @keyframes bob{0%,100%{translate:0 0}50%{translate:0 -10px}}
-  #start .tag{font:800 22px system-ui,sans-serif;color:#fff!important;-webkit-text-stroke:0;text-shadow:0 2px 0 #1d2740,0 0 6px rgba(0,0,0,.5);margin:0}
-  .btn.huge{font-size:24px;padding:16px 40px;border-radius:18px;box-shadow:0 6px 0 #1a4bb0}
-  #start h1.ct{font-family:"Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif;font-weight:900;color:#ffd23f;-webkit-text-stroke:2px #1d2740;paint-order:stroke fill;text-shadow:0 3px 0 #1d2740}
   .sexrow{display:flex;gap:12px;margin:8px 0 12px}.sexb{flex:1;font-size:54px;padding:14px;border:4px solid #e3e8f2;border-radius:16px;background:#f4f7fc;cursor:pointer}.sexb b{display:block;font-size:18px;color:#1d2740}.sexb.sel{border-color:#2f6fe4;background:#e3ecff}
   .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;max-height:52vh;overflow:auto;margin-bottom:12px}.pgrid.small{grid-template-columns:repeat(auto-fill,minmax(64px,1fr));max-height:24vh}
   .pgrid div{border:3px solid #e3e8f2;border-radius:12px;cursor:pointer;background:#f4f7fc}.pgrid div.sel{border-color:#2f6fe4;background:#e3ecff}.pgrid img{width:100%;display:block}
   .stylewrap{display:flex;gap:14px;flex-wrap:wrap}.prev{flex:0 0 200px;background:radial-gradient(#fff,#dfe7f7);border-radius:16px;display:flex;align-items:center;justify-content:center}.prev img{width:200px}.opts{flex:1;min-width:240px}
   #pals .pal{margin:8px 0}#pals .pal b{display:block;font-size:13px;margin-bottom:4px}#pals .pal span{display:inline-block;width:26px;height:26px;border-radius:50%;margin:0 4px 4px 0;border:3px solid #fff;box-shadow:0 0 0 1px #cbd5e1;cursor:pointer}#pals .pal span.sel{box-shadow:0 0 0 3px #2f6fe4}#pals .pal span.no{background:repeating-linear-gradient(45deg,#fff 0 4px,#e3e8f2 4px 8px)}
-  #ld{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:min(420px,80vw);text-align:center;color:#fff;font:700 13px system-ui,sans-serif;text-shadow:0 1px 2px #000}
-  #ld div{height:12px;border-radius:8px;background:rgba(0,0,0,.35);overflow:hidden;border:2px solid #fff}#ld i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffd23f,#7cff6b);transition:width .3s}
-  #ld.done{opacity:0;transition:opacity .6s}
-  #scrLoad.on{display:flex!important;flex-direction:column;align-items:center;gap:16px}.logo.small{font-size:clamp(40px,8vw,84px)}
-  body.loading #ld{top:62%;bottom:auto;width:min(560px,86vw)}body.loading #ld div{height:20px}body.loading #ld span{font-size:16px}body.loading #ld.done{opacity:1}
   #start .p.wait{color:#a15c00}#start .btn:disabled{opacity:.5;cursor:wait}
   #fadein{position:fixed;inset:0;background:#fff;z-index:90;pointer-events:none;opacity:0;transition:opacity .8s}
-  #start .card{max-height:92vh;overflow:auto;box-sizing:border-box}
   body:not(.dev) #top{display:none}
   #hudBtns{position:fixed;left:12px;top:12px;z-index:15;display:flex;gap:6px}#hudBtns button{width:44px;height:44px;border-radius:12px;border:0;background:rgba(20,26,40,.78);color:#fff;font-size:20px;cursor:pointer}
   #hudBtns #hbCash{width:auto!important;padding:0 12px!important;background:linear-gradient(180deg,#ffe082,#ffc107)!important;color:#1d2740!important;font:800 14px system-ui,sans-serif!important}
@@ -59,8 +41,6 @@
   #start .scr{display:none}#start .scr.on{display:block}
   #start .card.wide{max-width:620px}
   #start .col{display:flex;flex-direction:column;gap:10px;margin-top:8px}
-  #start .btn.big{font-size:17px;padding:14px;background:#eef2fa;text-align:left}#start .btn.big:hover{background:#dfe7f7}
-  #start .btn.pri,#start .btn.go{background:#2f6fe4;color:#fff}
   #start input#charName{width:100%;box-sizing:border-box;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font:inherit;margin:4px 0 10px;touch-action:auto;-webkit-user-select:text;user-select:text}
   #charGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px;max-height:46vh;overflow:auto;margin-bottom:12px}
   #charGrid div{border:3px solid #e3e8f2;border-radius:12px;cursor:pointer;background:#f4f7fc}#charGrid div.sel{border-color:#2f6fe4;background:#e3ecff}#charGrid img{width:100%;display:block}
@@ -79,7 +59,6 @@
   #pause .card{background:#fff;border-radius:18px;padding:22px;min-width:280px;display:flex;flex-direction:column;gap:10px}#pause h2{margin:0 0 4px;color:#1d2740}
   #pause .btn{font-size:16px;padding:12px;text-align:left}
   #start .row{display:flex;gap:10px;flex-wrap:wrap}
-  #start .go{background:#ff5a3c;color:#fff;font-size:16px;padding:12px 20px}
   #hud{display:none}
   #top{position:fixed;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100vw - 260px);z-index:10}
   #minimap{position:fixed;right:12px;top:12px;width:220px;height:220px;border-radius:14px;border:3px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.3);z-index:10;background:#3c3f47}
@@ -260,10 +239,10 @@
   #tZin{right:24px;bottom:390px;width:44px;height:44px;font-size:20px}#tZout{right:76px;bottom:390px;width:44px;height:44px;font-size:20px}
   @media(max-height:500px){.tb{width:52px;height:52px;font-size:13px}#tE{width:66px;height:66px;bottom:64px;right:90px}#tRun{right:24px;bottom:116px}#tJump{right:18px;bottom:186px}#tInv{right:96px;bottom:140px}#tCam{right:150px;bottom:186px}#tR{right:162px;bottom:70px}#tX{right:162px;bottom:140px}#tDeco{right:224px;bottom:140px}#tZin{right:18px;bottom:252px}#tZout{right:68px;bottom:252px}#hud #top{display:none}body.touch #needs{top:6px!important;right:62px!important;bottom:auto!important;transform:scale(.72);transform-origin:top right}body.touch #money{top:8px;right:194px;font-size:20px}#tZin{left:14px;right:auto;bottom:auto;top:120px}#tZout{left:66px;right:auto;bottom:auto;top:120px}#mission{max-width:38vw;font-size:11px;padding:6px 8px}}
   .kk{height:30px;vertical-align:middle;margin:1px}
-  #account{margin:10px 0;padding:10px;border:2px solid #dbe4ef;border-radius:12px;font-size:13px}
-  #account #accStatus{display:block;margin:4px 0;opacity:.8}
-  #accForm{display:flex;gap:6px;flex-wrap:wrap}#accForm input{flex:1;min-width:130px;padding:8px;border:2px solid #cbd5e1;border-radius:10px;font:inherit;touch-action:auto;-webkit-user-select:text;user-select:text}
-  #account .btn{padding:8px 12px;font-size:13px}
+  #account{margin:14px 0 0}
+  #account #accStatus{display:block;margin:0 0 10px;font-size:14px;color:#dbe4fa}
+  #accForm{display:flex;gap:10px;flex-wrap:wrap}#accForm input{flex:1 1 170px;min-width:0;touch-action:auto;-webkit-user-select:text;user-select:text}
+  #account .btn{flex:1 1 170px}
   #qualRow{margin:6px 0;font-size:13px}#qualRow select{font:inherit;padding:4px 8px;border-radius:8px;border:2px solid #cbd5e1}
   #inv{position:fixed;inset:0;z-index:70;background:rgba(8,12,24,.72);display:flex;align-items:center;justify-content:center;font-family:inherit}
   #inv .invw{width:min(860px,96vw);max-height:90vh;display:grid;grid-template-columns:1fr 250px;grid-template-rows:auto 1fr auto;gap:12px;background:#151c2e;border:2px solid #2f3b5c;border-radius:18px;padding:16px;color:#fff;box-shadow:0 20px 60px rgba(0,0,0,.5)}
@@ -387,25 +366,6 @@ body{font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif}
 #fps{border-radius:10px}
 }
 
-/* ===== start flow redesign ===== */
-#start{background:radial-gradient(1200px 700px at 50% 20%,rgba(56,120,255,.35),transparent 60%),linear-gradient(160deg,#0f172a 0%,#1d2740 55%,#0b1222 100%)!important}
-#start .card{background:rgba(15,23,42,.78)!important;color:#f1f5f9!important;border:1px solid rgba(255,255,255,.12);border-radius:26px!important;box-shadow:0 30px 80px rgba(0,0,0,.5)!important;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
-#start .card p,#start .card label,#start .card td,#start .card summary{color:#cbd5e1}
-#start .ct{color:#fff;letter-spacing:-.5px}
-#start .lead{font-size:15px;line-height:1.5;color:#cbd5e1;margin:6px 0 14px}
-#start .btn{border-radius:14px;font-weight:800;transition:transform .12s,box-shadow .12s}
-#start .btn:hover{transform:translateY(-2px)}
-#start .btn.pri{background:linear-gradient(180deg,#ffe082,#ffc107)!important;color:#1d2740!important;box-shadow:0 8px 24px rgba(255,193,7,.35)}
-#start .card .btn:not(.pri){background:rgba(255,255,255,.1)!important;color:#fff!important;border:1px solid rgba(255,255,255,.15)}
-#start input{background:rgba(255,255,255,.08)!important;color:#fff!important;border:1px solid rgba(255,255,255,.2)!important;border-radius:12px!important;padding:12px!important}
-#start .tsub{color:#e2e8f0;font-size:13px;margin-top:10px;text-align:center;text-shadow:0 1px 3px rgba(0,0,0,.6)}
-#titleGo{min-width:280px;font-size:22px!important;padding:18px 28px!important}
-.steps{display:flex;gap:6px;justify-content:center;margin-bottom:10px}.steps b{font-size:11px;padding:5px 10px;border-radius:99px;background:rgba(255,255,255,.08);color:#94a3b8}.steps b.on{background:#ffc107;color:#1d2740}
-#start .sexb{background:rgba(255,255,255,.08)!important;color:#fff!important;border:2px solid rgba(255,255,255,.12)!important;border-radius:18px!important}
-#start .sexb.sel{border-color:#ffc107!important;box-shadow:0 0 0 4px rgba(255,193,7,.2)}
-#start .sexb b,#start .sexb{color:#fff!important}#dlBox{margin-left:auto;margin-right:auto}
-/* one bar only: the world-loading bar is hidden on the title / account / creation screens (the world loads silently behind), shown on the final loading screen */
-body.menu #ld{display:none!important}body.menu.loading #ld{display:block!important}#start .sexb b{font-size:20px}
 #fadein{background:linear-gradient(160deg,#0f172a,#1d2740 55%,#0b1222)!important;display:flex;align-items:center;justify-content:center}#fadein::after{content:'Chargement';color:#fff;font:800 18px system-ui,sans-serif;letter-spacing:.5px;padding:14px 28px;border-radius:14px;background:rgba(255,255,255,.08);animation:fpulse 1s ease-in-out infinite alternate}@keyframes fpulse{from{opacity:.45}to{opacity:1}}
   /* ===== company screens (factory, office, warehouse, town hall, bank, ad agency): same look as the counter menus ===== */
   #usine{inset:2.5vh 2.5vw!important;background:#f3f6fb!important;border:3px solid #1d2740;padding:0!important;box-shadow:0 8px 0 #1d2740,0 18px 50px rgba(0,0,0,.45)!important;font:600 14px system-ui,'Segoe UI',sans-serif!important;color:#1d2740}
@@ -539,68 +499,71 @@ small.ko{color:#c0392b!important;font-weight:800}
 #prodChip b{font-size:13px}#prodChip small{opacity:.8;font-size:11px}#prodChip .bar{height:8px!important;margin:5px 0!important;background:rgba(255,255,255,.2)!important}#prodChip .bar{border-radius:6px;overflow:hidden}#prodChip .bar i{display:block;height:100%;background:linear-gradient(90deg,#34c25c,#1f9d45)}
 #mtoast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;z-index:9999;background:#1d2740;color:#fff;font-weight:800;padding:12px 20px;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.3);transition:opacity .2s,transform .2s;pointer-events:none;max-width:90vw;text-align:center}
 #mtoast.on{opacity:1;transform:translate(-50%,0)}
-#menuBusy{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:50;background:rgba(29,39,64,.85);color:#fff;font-weight:700;font-size:13px;padding:7px 14px;border-radius:20px;pointer-events:none}
 #start .btn.press,#start button.press{transform:scale(.95);filter:brightness(.92)}
 #start .btn{transition:transform .08s,filter .08s}
 
-/* ===== premium start screens (Dec 2026): title, main menu, loading ===== */
-#start{overflow:hidden;background:radial-gradient(900px 600px at 18% 12%,rgba(77,212,255,.22),transparent 62%),radial-gradient(800px 600px at 85% 85%,rgba(255,193,7,.16),transparent 60%),radial-gradient(1200px 800px at 50% 40%,#22336b 0%,#141f3f 55%,#0a1024 100%)!important}
-#start::before{content:'';position:absolute;inset:-20%;background:radial-gradient(closest-side,rgba(124,255,107,.10),transparent),radial-gradient(closest-side,rgba(255,107,107,.10),transparent);background-size:55% 55%,45% 45%;background-position:15% 70%,80% 20%;background-repeat:no-repeat;animation:ccDrift 18s ease-in-out infinite alternate;pointer-events:none}
-#start::after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 55%,rgba(3,6,18,.65) 100%);pointer-events:none}
-@keyframes ccDrift{to{transform:translate(4%,-3%) scale(1.08)}}
-#start>.scr{position:relative;z-index:1}#start>#ld,#start>#menuBusy{z-index:3}
-#start .logo{filter:drop-shadow(0 8px 0 #1d2740) drop-shadow(0 18px 40px rgba(77,212,255,.25))}
+
+/* ===== start screens (26 Dec 2026): pictures taken in the game, one logo, one loading bar at the same place from the first screen to the street ===== */
+@font-face{font-family:'CC Titre';src:url(ui/art/titre.woff2) format('woff2');font-display:swap}
+#start{--ink:#0d1733;--sun:#ffc61a;--mx:max(clamp(18px,5.2vw,92px),env(safe-area-inset-left));--ttl:'CC Titre',"Arial Rounded MT Bold",system-ui,sans-serif;position:fixed;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;background:var(--ink);color:#fff;font:600 15px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+#art,#art img{position:absolute;inset:0;width:100%;height:100%}#art img{object-fit:cover;opacity:0;transition:opacity 1.3s ease}#art img.on{opacity:1}
+#start::after{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,rgba(9,17,42,.62),rgba(9,17,42,.22) 40%,rgba(9,17,42,0) 66%),linear-gradient(0deg,rgba(9,17,42,.86),rgba(9,17,42,.38) 26%,rgba(9,17,42,0) 54%)}
+#start.oncard::after{background:rgba(9,17,42,.68)}
+#start>.scr{position:relative;z-index:2}
+#start>#scrTitle,#start>#scrMenu,#start>#scrLoad{position:absolute;inset:0;box-sizing:border-box;padding:clamp(16px,5vh,56px) var(--mx) clamp(70px,13vh,124px)}
+.logo{display:block;width:min(46vw,84vh,640px);height:auto;filter:drop-shadow(0 14px 26px rgba(9,17,42,.38))}.logo.sm{width:min(25vw,44vh,290px)}
+/* the only loading bar */
+#ld{position:absolute;z-index:3;left:var(--mx);right:var(--mx);bottom:max(clamp(16px,4.4vh,42px),env(safe-area-inset-bottom));opacity:0;visibility:hidden;transition:opacity .45s,visibility 0s .45s;pointer-events:none}
+#ld.on{opacity:1;visibility:visible;transition:opacity .45s}
+#ld .ldh{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin-bottom:clamp(6px,1.1vh,10px);font-size:clamp(13px,2vh,16px);line-height:1.2}
+#ldTxt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#ldPct{font:400 clamp(19px,3.4vh,30px)/1 var(--ttl);flex:none}
+#ld .ldt{height:clamp(7px,1.1vh,10px);border-radius:99px;background:rgba(255,255,255,.26);overflow:hidden}
+#ldBar{display:block;height:100%;border-radius:99px;background:var(--sun);transform:translateX(-100%);transition:transform .45s linear}
+/* buttons */
+#start .btn{border:0;border-radius:13px;padding:0 18px;min-height:46px;font:700 15px/1.2 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:rgba(255,255,255,.13);color:#fff;box-shadow:none;transition:background .15s,transform .1s;cursor:pointer}
+#start .btn:hover{background:rgba(255,255,255,.22)}#start .btn.press{transform:scale(.97)}#start .btn:disabled{opacity:.55;cursor:wait}
+#start .btn.pri{background:var(--sun);color:#13203f;font:400 19px/1 var(--ttl);font-family:var(--ttl)!important;padding:0 26px;box-shadow:0 4px 0 #b9850a}#start .btn.pri:hover{background:#ffd34d}#start .btn.pri.press{transform:translateY(4px);box-shadow:0 0 0 #b9850a}
+#start :focus-visible{outline:3px solid #fff;outline-offset:3px}
 /* title */
-#scrTitle.on{gap:clamp(10px,2.6vh,22px)!important;padding:0 20px 70px;box-sizing:border-box;max-height:100vh}
-#scrTitle .logo{font-size:min(12vw,15vh,128px)}
-#start .tag{font:700 clamp(12px,1.9vh,16px)/1 system-ui,'Segoe UI',sans-serif!important;letter-spacing:.32em;text-transform:uppercase;color:#cbd5e1!important;text-shadow:none!important;display:flex;align-items:center;gap:14px}
-#start .tag::before,#start .tag::after{content:'';width:clamp(24px,6vw,64px);height:1px;background:linear-gradient(90deg,transparent,rgba(255,210,63,.8))}
-#start .tag::after{transform:scaleX(-1)}
-#start #titleGo{position:relative;overflow:hidden;min-width:min(420px,80vw)!important;padding:clamp(12px,2.4vh,18px) 34px!important;font-size:clamp(17px,2.6vh,22px)!important;letter-spacing:.04em;border-radius:18px!important;background:linear-gradient(180deg,#ffe58a 0%,#ffc61a 55%,#f0a800 100%)!important;color:#1d2740!important;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 -3px 0 rgba(0,0,0,.12) inset,0 10px 0 #a06c00,0 18px 40px rgba(255,193,7,.35)!important}
-#start #titleGo::after{content:'';position:absolute;top:0;bottom:0;width:40%;left:-60%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);animation:ccShine 3.2s ease-in-out infinite}
-@keyframes ccShine{0%,55%{left:-60%}100%{left:130%}}
-#start #titleGo:active{transform:translateY(6px)!important;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 4px 0 #a06c00,0 10px 24px rgba(255,193,7,.3)!important}
-#start #titleGo:disabled{opacity:1!important;cursor:wait;background:linear-gradient(90deg,#ffd23f 0,#7cff6b var(--p,0%),rgba(255,255,255,.14) var(--p,0%))!important;color:#fff!important;text-shadow:0 1px 3px rgba(0,0,0,.7);box-shadow:0 0 0 1px rgba(255,255,255,.25) inset,0 10px 30px rgba(0,0,0,.35)!important}
-#start #titleGo:disabled::after{animation-duration:1.6s}
-#scrTitle .tsub{margin:0!important;color:#94a3b8!important;font-weight:700;letter-spacing:.04em;text-shadow:none!important}
-/* "the town is getting ready" chip: bottom, with its own small bar */
-#menuBusy{top:auto!important;bottom:16px!important;display:flex;align-items:center;gap:10px;background:rgba(10,16,36,.72)!important;border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:8px 16px!important;font:700 12px system-ui,'Segoe UI',sans-serif!important;color:#cbd5e1!important;letter-spacing:.03em;box-shadow:0 10px 30px rgba(0,0,0,.35)}
-#menuBusy i{display:block;width:90px;height:6px;border-radius:6px;background:rgba(255,255,255,.12);overflow:hidden}#menuBusy i b{display:block;height:100%;background:linear-gradient(90deg,#ffd23f,#7cff6b);border-radius:6px;transition:width .5s}
-#menuBusy em{font-style:normal;color:#fff;min-width:34px;text-align:right}
-/* main menu */
-#scrMenu.card{max-width:520px!important;padding:26px 26px 22px!important}
-#scrMenu .mh{display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:16px}
-#scrMenu .mh .logo{font-size:clamp(30px,6.5vh,52px);white-space:nowrap}
-#scrMenu #menuWho{margin:0;display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;color:#94a3b8!important;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);padding:6px 14px 6px 8px;border-radius:99px}
-#scrMenu #menuWho img{width:22px;height:22px}#scrMenu #menuWho b{color:#fff}
-#scrMenu .mgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#scrMenu .mb{display:flex!important;align-items:center;gap:12px;text-align:left!important;padding:12px 14px!important;font-size:15px!important;border-radius:16px!important;min-height:58px}
-#scrMenu .mb img{width:36px;height:36px;flex:none;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))}
-#scrMenu .mb span{display:flex;flex-direction:column;gap:2px;line-height:1.15}#scrMenu .mb small{font-weight:600;font-size:11.5px;opacity:.7}
-#start #scrMenu .btn.mb.play{grid-column:1/-1;min-height:74px;font-size:20px!important;padding:14px 18px!important;background:linear-gradient(180deg,#ffe58a 0%,#ffc61a 55%,#f0a800 100%)!important;color:#1d2740!important;border:0!important;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 7px 0 #a06c00,0 16px 34px rgba(255,193,7,.3)!important}
-#start #scrMenu .btn.mb.play img{width:48px;height:48px}#start #scrMenu .btn.mb.play small{opacity:.75}
-#start #scrMenu .btn.mb.play:active{transform:translateY(5px)!important;box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 2px 0 #a06c00!important}
-#start #scrMenu .btn.mb.quit{grid-column:1/-1;min-height:0;justify-content:center;padding:6px!important;background:transparent!important;border:0!important;box-shadow:none!important;font-size:13px!important;color:#94a3b8!important}#scrMenu .mb.quit img{width:20px;height:20px}#scrMenu .mb.quit small{display:none}#scrMenu .mb.quit span{flex-direction:row}#start #scrMenu .btn.mb.quit:hover{color:#fff!important;transform:none}#start #scrMenu .btn.mb.quit.del{margin-top:-6px;font-size:12px!important;color:#64748b!important}#start #scrMenu .btn.mb.quit.del:hover,#start #scrMenu .btn.mb.quit.del.arm{color:#f87171!important}#start #scrMenu .btn.mb.quit.del.arm{font-weight:700}
-#scrMenu .mb:not(.play):hover{background:rgba(255,255,255,.16)!important}
-@media (max-height:560px){#scrMenu.card{max-width:min(720px,94vw)!important;padding:12px 16px 8px!important}#scrMenu .mh{flex-direction:row;justify-content:space-between;margin-bottom:10px;gap:12px}#scrMenu .mgrid{grid-template-columns:repeat(4,1fr);gap:8px}#scrMenu .mb{min-height:46px;padding:8px 10px!important;font-size:13px!important;gap:8px}#scrMenu .mb img{width:26px;height:26px}#scrMenu .mb small{display:none}#start #scrMenu .btn.mb.play{min-height:54px;font-size:17px!important;justify-content:center}#start #scrMenu .btn.mb.play img{width:34px;height:34px}#start #scrMenu .btn.mb.quit{padding:4px!important}}
-/* loading */
-#scrLoad.on{position:fixed!important;inset:0;justify-content:flex-start!important;padding-top:clamp(40px,16vh,170px);gap:clamp(14px,3vh,28px)!important;box-sizing:border-box}
-#scrLoad .logo.small{font-size:min(9vw,13vh,96px)!important}
-#loadTip{max-width:min(640px,86vw);display:flex!important;align-items:center;gap:12px;font:600 clamp(13px,2vh,17px)/1.35 system-ui,'Segoe UI',sans-serif!important;letter-spacing:0!important;text-transform:none!important;color:#e2e8f0!important;background:rgba(10,16,36,.55);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:12px 18px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:opacity .4s}
-#loadTip::before,#loadTip::after{display:none}
-#loadTip em{flex:none;font-style:normal;font-weight:900;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#1d2740;background:#ffd23f;border-radius:8px;padding:5px 8px}
-#loadTip.fade{opacity:0}
-body.loading #ld{top:auto!important;bottom:clamp(26px,11vh,110px)!important;width:min(620px,86vw)!important;text-shadow:none!important}
-body.loading #ld .ldh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;font:700 clamp(12px,1.9vh,15px) system-ui,'Segoe UI',sans-serif;color:#cbd5e1;letter-spacing:.03em}
-body.loading #ld .ldh b{font-size:clamp(16px,2.6vh,22px);color:#fff;font-weight:900}
-#ld .ldh{display:flex;justify-content:space-between;gap:10px}
-body.loading #ld .ldt{height:10px!important;border:0!important;border-radius:10px;background:rgba(255,255,255,.1)!important;box-shadow:0 0 0 1px rgba(255,255,255,.08) inset;overflow:hidden}
-body.loading #ld .ldt i{position:relative;background:linear-gradient(90deg,#ffd23f,#7cff6b)!important;border-radius:10px;box-shadow:0 0 18px rgba(124,255,107,.45)}
-body.loading #ld .ldt i::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.55) 50%,transparent 80%);background-size:200% 100%;animation:ccBar 1.4s linear infinite}
-@keyframes ccBar{from{background-position:200% 0}to{background-position:-200% 0}}
-@media (max-height:500px){#scrLoad.on{padding-top:8vh}}
-body.loading #ld .ldh span{font-size:inherit!important}
-@media (prefers-reduced-motion:reduce){#start::before,#start #titleGo::after,body.loading #ld .ldt i::after,.logo span{animation:none!important}}
+#scrTitle.on{display:flex!important;flex-direction:column;justify-content:flex-end;align-items:flex-start}
+#scrTitle .tag{margin:clamp(10px,2.4vh,24px) 0 clamp(14px,3.4vh,34px);font-size:clamp(16px,3vh,25px);font-weight:600;color:#fff}
+#start #titleGo{min-height:clamp(54px,9vh,76px);min-width:min(300px,60vw);font-size:clamp(23px,4vh,34px);padding:0 38px;border-radius:17px}
+#scrTitle .tsub{margin:clamp(9px,1.8vh,16px) 0 0;min-height:1.45em;font-size:clamp(13px,1.9vh,16px);color:#fff}
+#start.dling #titleGo,#start.dling #instGo{display:none!important}#start #instGo{margin-top:10px}
+/* main menu: the town in the background, the choices in front */
+#scrMenu.on{display:flex!important;flex-direction:column}
+#scrMenu .mtop{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:auto}
+#start #menuWho{margin:0;text-align:right;font-size:clamp(12.5px,1.9vh,15px);line-height:1.35;color:#fff;text-shadow:0 1px 8px rgba(9,17,42,.65)}#menuWho b{display:block;font:400 clamp(18px,3.2vh,27px)/1.1 var(--ttl)}
+#scrMenu .dock{display:grid;grid-template-columns:1.55fr 1fr 1fr 1fr;gap:clamp(8px,1.1vw,16px);margin-top:14px}
+#start .btn.mb{position:relative;display:block;height:clamp(104px,30vh,268px);min-height:0;padding:0;overflow:hidden;text-align:left;border-radius:clamp(15px,2.4vh,22px);background:#1c2c58;transition:transform .16s}
+#start .btn.mb:hover{transform:translateY(-4px)}#start .btn.mb.press{transform:scale(.98)}
+.mb>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 0}
+.mb>span{position:absolute;left:0;right:0;bottom:0;padding:clamp(34px,8vh,70px) clamp(11px,1.2vw,20px) clamp(10px,1.9vh,18px);font:400 clamp(16px,2.9vh,26px)/1.1 var(--ttl);background:linear-gradient(0deg,rgba(9,17,42,.95),rgba(9,17,42,.72) 48%,rgba(9,17,42,0))}
+.mb small{display:block;margin-top:4px;font:600 clamp(11.5px,1.75vh,14.5px)/1.3 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+#start .btn.mb.play{background:var(--sun);color:#13203f}.mb.play>img{left:auto;right:0;width:54%;object-fit:contain;object-position:50% 100%;transform:scale(1.55);transform-origin:50% 22%}
+#start .mb.play>span{right:38%;background:none;font-size:clamp(23px,5vh,44px);line-height:1}.mb.play small{margin-top:clamp(5px,1vh,10px);font-size:clamp(12px,1.95vh,16.5px)}
+#scrMenu .mfoot{display:flex;flex-wrap:wrap;gap:8px;margin-top:clamp(8px,1.7vh,16px)}
+#start .mfoot .btn{display:inline-flex;align-items:center;gap:9px;min-height:clamp(38px,5.6vh,46px);background:rgba(9,17,42,.55)}#start .mfoot .btn:hover{background:rgba(9,17,42,.8)}#start .mfoot img{width:20px;height:20px}
+#start .mfoot #btnDelChar{margin-left:auto}#start .mfoot #btnDelChar.arm{background:#c93434}
+/* loading: one place of the town and one thing to know, then the next */
+#scrLoad.on{display:flex!important;flex-direction:column;justify-content:space-between;align-items:flex-start}
+#loadTip{margin:0;max-width:min(620px,74vw);font-size:clamp(15px,2.5vh,21px);line-height:1.4;color:#fff;transition:opacity .4s}#loadTip.fade{opacity:0}
+#loadTip b{display:block;margin-bottom:clamp(4px,1vh,10px);font:400 clamp(28px,7vh,62px)/1 var(--ttl)}
+/* cards: account, character, settings */
+#start .card{width:min(480px,calc(100vw - 32px));max-width:none;box-sizing:border-box;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;padding:clamp(16px,3.4vh,30px) clamp(16px,2.4vw,32px);border-radius:22px;background:#15234c;color:#fff;box-shadow:0 26px 70px rgba(5,10,28,.55)}
+#start .card.wide{width:min(700px,calc(100vw - 32px));max-width:none}#start.busy .card{max-height:calc(100dvh - clamp(104px,20vh,190px));margin-bottom:clamp(56px,10vh,96px)}
+#start h1.ct{margin:0 0 8px;font:400 clamp(26px,5vh,38px)/1.05 var(--ttl);color:#fff}#start .lead,#start .card p,#start .card td,#start .card summary,#start .card label{color:#dbe4fa}#start .lead{margin:0 0 16px}#start .card p.warn{color:#ffd98a}
+#start input:not([type=range]):not([type=checkbox]){background:rgba(255,255,255,.1);color:#fff;border:1.5px solid rgba(255,255,255,.3);border-radius:12px;padding:12px 14px;font:inherit}#start input::placeholder{color:#b9c6e6}
+#start .card .row{margin-top:16px;justify-content:space-between}
+.steps{display:flex;gap:6px;margin-bottom:14px}.steps b{flex:1;height:5px;border-radius:9px;background:rgba(255,255,255,.2);font-size:0}.steps b.on,.steps b.ok{background:var(--sun)}
+#start .sexb{background:rgba(255,255,255,.1);color:#fff;border:2.5px solid transparent;border-radius:16px;padding:20px 14px}#start .sexb b{font:400 23px/1 var(--ttl);color:#fff}#start .sexb.sel{border-color:var(--sun);background:rgba(255,198,26,.16)}
+#start .tabs{flex-wrap:wrap}#start .tabs .btn.on{background:#fff;color:#13203f}
+#bodyGrid{grid-template-columns:repeat(auto-fit,minmax(min(124px,28vw),1fr));max-width:560px}#start .pgrid div{border-color:transparent;overflow:hidden}#start .pgrid div.sel{border-color:var(--sun);background:#fff}
+#scrStyle .prev{align-self:flex-start;position:sticky;top:0;flex-basis:clamp(150px,30%,230px)}#scrStyle .prev img{width:100%}#pals .pal span.sel{box-shadow:0 0 0 3px var(--sun)}
+#scrBody>.row,#scrStyle>.row{position:sticky;bottom:calc(-1*clamp(16px,3.4vh,30px));margin:0 calc(-1*clamp(16px,2.4vw,32px)) calc(-1*clamp(16px,3.4vh,30px));padding:12px clamp(16px,2.4vw,32px);background:#15234c}
+@media (max-height:560px){#scrMenu .mfoot{margin-top:8px}#start>#scrMenu,#start>#scrTitle,#start>#scrLoad{padding-top:14px;padding-bottom:max(56px,env(safe-area-inset-bottom))}#ld{bottom:12px}}
+@media (orientation:portrait){.logo{width:min(78vw,520px)}.logo.sm{width:44vw}#scrMenu .dock{grid-template-columns:repeat(3,1fr)}#start .btn.mb{height:clamp(104px,17vh,190px)}#start .btn.mb.play{grid-column:1/-1}#start .mb>span{font-size:16px}#start .mb.play>span{font-size:32px}#start .mfoot #btnDelChar{margin-left:0}}
+@media (prefers-reduced-motion:reduce){#art img,#ldBar,#start .btn{transition:none!important}}
 
 /* ===== premium needs card (Dec 2026): wallet, clock, needs with the UI pack icons ===== */
 #needs.v2{width:248px!important;padding:12px 14px 12px!important;gap:10px!important;border-radius:20px!important;background:linear-gradient(180deg,rgba(22,30,52,.86),rgba(12,18,36,.86))!important;border:1px solid rgba(255,255,255,.12)!important;box-shadow:0 18px 40px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.08)!important;color:#e2e8f0!important;font:600 12px system-ui,'Segoe UI',sans-serif!important;backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3)}
@@ -947,16 +910,13 @@ body.penm #touchUI,body.penm #prompt,body.penm #help,body.penm #mission,body.pen
 <body class="menu">
 <div id="status">Chargement…</div>
 <div id="start" style="display:flex">
+  <div id="art" aria-hidden="true"><img class="on" src="ui/art/rue.webp" alt=""><img alt=""></div>
   <div class="scr on" id="scrTitle">
-    <div class="logo"><span>C</span><span>a</span><span>r</span><span>t</span><span>o</span><span>o</span><span>n</span><br><span>C</span><span>i</span><span>t</span><span>y</span></div>
+    <svg class="logo" viewBox="-44 -90 3930 1910" role="img" aria-label="Cartoon City"><g id="lg"><g stroke="#13203f" stroke-width="140" stroke-linejoin="round" fill="#13203f"><path id="lgA" d="M376 736Q278 736 200 696Q121 655 76 575Q31 495 31 378Q31 261 76 176Q122 91 202 46Q281 0 383 0Q501 0 564 33Q627 66 627 131Q627 181 600 214Q573 246 526 246Q486 246 448 236Q411 225 361 225Q297 225 260 262Q223 299 223 359Q223 418 260 458Q297 497 361 497Q395 497 424 492Q452 486 480 480Q507 474 539 474Q592 474 617 508Q642 543 642 594Q642 645 605 676Q568 708 508 722Q447 736 376 736ZM823 734Q749 734 708 694Q666 654 666 582Q666 510 714 478Q762 445 837 445Q881 445 917 451Q953 457 982 468H985V453Q985 430 968 416Q951 403 925 404Q900 404 882 407Q865 410 839 417Q791 429 756 415Q721 401 708 360Q696 317 714 288Q731 259 767 243Q798 228 836 218Q875 208 920 208Q1051 208 1112 272Q1174 335 1174 484V639Q1174 680 1149 707Q1124 734 1080 734Q1032 734 1008 707Q985 680 985 641V618H965Q965 644 956 671Q946 698 916 716Q887 734 823 734ZM833 515Q833 532 846 539Q858 546 900 546Q938 546 953 539Q968 532 968 515Q968 499 953 492Q938 486 900 486Q858 486 846 492Q833 499 833 515ZM1311 734Q1264 734 1238 707Q1212 680 1212 639V311Q1212 268 1238 240Q1264 211 1311 211Q1358 211 1383 240Q1408 268 1408 309V330H1427Q1431 277 1467 243Q1503 209 1552 209Q1601 209 1630 239Q1658 269 1658 319Q1658 366 1631 397Q1604 428 1562 428Q1527 428 1504 412Q1480 395 1469 373Q1437 369 1422 380Q1408 390 1408 421V639Q1408 680 1383 707Q1358 734 1311 734ZM1970 737Q1917 737 1874 713Q1832 689 1808 644Q1784 600 1784 540V364L1747 369Q1717 373 1694 348Q1671 323 1671 285Q1671 247 1694 222Q1717 198 1747 202L1784 207L1783 139Q1782 99 1806 76Q1830 52 1876 52Q1922 52 1947 76Q1972 99 1970 139L1968 207L2021 200Q2075 192 2103 220Q2131 247 2131 285Q2131 323 2104 350Q2076 378 2024 371L1968 364V513Q1968 526 1977 536Q1986 547 1999 543Q2014 539 2030 526Q2047 513 2073 513Q2112 513 2133 541Q2154 569 2154 610Q2154 642 2132 672Q2109 701 2068 719Q2027 737 1970 737ZM2437 736Q2320 736 2250 666Q2181 597 2181 470Q2181 392 2213 333Q2245 274 2302 240Q2360 207 2437 207Q2523 207 2580 240Q2637 274 2666 333Q2694 392 2694 470Q2694 597 2630 666Q2567 736 2437 736ZM2300 453Q2300 484 2331 496Q2362 509 2437 509Q2512 509 2543 496Q2574 484 2574 453Q2574 423 2543 411Q2512 399 2437 399Q2362 399 2331 411Q2300 423 2300 453ZM2981 736Q2864 736 2794 666Q2725 597 2725 470Q2725 392 2757 333Q2789 274 2846 240Q2904 207 2981 207Q3067 207 3124 240Q3181 274 3210 333Q3238 392 3238 470Q3238 597 3174 666Q3111 736 2981 736ZM2844 453Q2844 484 2875 496Q2906 509 2981 509Q3056 509 3087 496Q3118 484 3118 453Q3118 423 3087 411Q3056 399 2981 399Q2906 399 2875 411Q2844 423 2844 453ZM3370 734Q3326 734 3300 708Q3273 681 3273 642V311Q3273 269 3298 240Q3323 211 3370 211Q3416 211 3440 240Q3464 269 3464 313V363H3482Q3482 306 3502 273Q3523 240 3555 226Q3587 211 3619 211Q3696 211 3732 266Q3768 322 3768 424V642Q3768 681 3742 708Q3716 734 3672 734Q3627 734 3600 708Q3574 681 3574 642V465Q3574 429 3560 409Q3547 389 3521 389Q3491 389 3478 411Q3464 433 3464 467V642Q3464 681 3439 708Q3414 734 3370 734ZM376 1454Q278 1454 200 1414Q121 1373 76 1293Q31 1213 31 1096Q31 979 76 894Q122 809 202 764Q281 718 383 718Q501 718 564 751Q627 784 627 849Q627 899 600 932Q573 964 526 964Q486 964 448 954Q411 943 361 943Q297 943 260 980Q223 1017 223 1077Q223 1136 260 1176Q297 1215 361 1215Q395 1215 424 1210Q452 1204 480 1198Q507 1192 539 1192Q592 1192 617 1226Q642 1261 642 1312Q642 1363 605 1394Q568 1426 508 1440Q447 1454 376 1454ZM771 1452Q724 1452 701 1426Q678 1400 678 1361V1019Q678 976 701 951Q724 926 771 926Q818 926 842 951Q865 976 865 1017V1361Q865 1400 840 1426Q816 1452 771 1452ZM1196 1455Q1143 1455 1100 1431Q1058 1407 1034 1362Q1010 1318 1010 1258V1082L973 1087Q943 1091 920 1066Q897 1041 897 1003Q897 965 920 940Q943 916 973 920L1010 925L1009 857Q1008 817 1032 794Q1056 770 1102 770Q1148 770 1173 794Q1198 817 1196 857L1194 925L1247 918Q1301 910 1329 938Q1357 965 1357 1003Q1357 1041 1330 1068Q1302 1096 1250 1089L1194 1082V1231Q1194 1244 1203 1254Q1212 1265 1225 1261Q1240 1257 1256 1244Q1273 1231 1299 1231Q1338 1231 1359 1259Q1380 1287 1380 1328Q1380 1360 1358 1390Q1335 1419 1294 1437Q1253 1455 1196 1455ZM1605 1658Q1538 1658 1496 1636Q1453 1614 1429 1578Q1409 1547 1406 1513Q1404 1479 1419 1450Q1434 1420 1464 1404Q1495 1387 1526 1390Q1557 1394 1583 1414Q1609 1433 1623 1464Q1638 1497 1654 1512Q1669 1528 1694 1519Q1718 1511 1712 1475Q1705 1439 1685 1390H1648Q1605 1390 1562 1359Q1519 1328 1490 1261L1408 1071Q1389 1026 1404 988Q1420 950 1461 933Q1499 916 1536 931Q1573 946 1594 995L1670 1172Q1689 1215 1712 1234Q1734 1253 1759 1240Q1781 1228 1783 1206Q1785 1185 1762 1154Q1752 1140 1738 1123Q1725 1106 1714 1084Q1704 1061 1704 1033Q1704 986 1736 956Q1768 925 1820 925Q1867 925 1896 955Q1924 985 1924 1033Q1924 1067 1916 1108Q1908 1149 1898 1184L1826 1447Q1810 1506 1784 1554Q1758 1602 1715 1630Q1672 1658 1605 1658ZM671 813Q671 770 698 744Q724 717 771 717Q821 717 846 743Q870 769 870 812Q870 854 846 880Q821 905 771 905Q722 905 696 880Q671 854 671 813Z"/><path d="M376 736Q278 736 200 696Q121 655 76 575Q31 495 31 378Q31 261 76 176Q122 91 202 46Q281 0 383 0Q501 0 564 33Q627 66 627 131Q627 181 600 214Q573 246 526 246Q486 246 448 236Q411 225 361 225Q297 225 260 262Q223 299 223 359Q223 418 260 458Q297 497 361 497Q395 497 424 492Q452 486 480 480Q507 474 539 474Q592 474 617 508Q642 543 642 594Q642 645 605 676Q568 708 508 722Q447 736 376 736ZM823 734Q749 734 708 694Q666 654 666 582Q666 510 714 478Q762 445 837 445Q881 445 917 451Q953 457 982 468H985V453Q985 430 968 416Q951 403 925 404Q900 404 882 407Q865 410 839 417Q791 429 756 415Q721 401 708 360Q696 317 714 288Q731 259 767 243Q798 228 836 218Q875 208 920 208Q1051 208 1112 272Q1174 335 1174 484V639Q1174 680 1149 707Q1124 734 1080 734Q1032 734 1008 707Q985 680 985 641V618H965Q965 644 956 671Q946 698 916 716Q887 734 823 734ZM833 515Q833 532 846 539Q858 546 900 546Q938 546 953 539Q968 532 968 515Q968 499 953 492Q938 486 900 486Q858 486 846 492Q833 499 833 515ZM1311 734Q1264 734 1238 707Q1212 680 1212 639V311Q1212 268 1238 240Q1264 211 1311 211Q1358 211 1383 240Q1408 268 1408 309V330H1427Q1431 277 1467 243Q1503 209 1552 209Q1601 209 1630 239Q1658 269 1658 319Q1658 366 1631 397Q1604 428 1562 428Q1527 428 1504 412Q1480 395 1469 373Q1437 369 1422 380Q1408 390 1408 421V639Q1408 680 1383 707Q1358 734 1311 734ZM1970 737Q1917 737 1874 713Q1832 689 1808 644Q1784 600 1784 540V364L1747 369Q1717 373 1694 348Q1671 323 1671 285Q1671 247 1694 222Q1717 198 1747 202L1784 207L1783 139Q1782 99 1806 76Q1830 52 1876 52Q1922 52 1947 76Q1972 99 1970 139L1968 207L2021 200Q2075 192 2103 220Q2131 247 2131 285Q2131 323 2104 350Q2076 378 2024 371L1968 364V513Q1968 526 1977 536Q1986 547 1999 543Q2014 539 2030 526Q2047 513 2073 513Q2112 513 2133 541Q2154 569 2154 610Q2154 642 2132 672Q2109 701 2068 719Q2027 737 1970 737ZM2437 736Q2320 736 2250 666Q2181 597 2181 470Q2181 392 2213 333Q2245 274 2302 240Q2360 207 2437 207Q2523 207 2580 240Q2637 274 2666 333Q2694 392 2694 470Q2694 597 2630 666Q2567 736 2437 736ZM2300 453Q2300 484 2331 496Q2362 509 2437 509Q2512 509 2543 496Q2574 484 2574 453Q2574 423 2543 411Q2512 399 2437 399Q2362 399 2331 411Q2300 423 2300 453ZM2981 736Q2864 736 2794 666Q2725 597 2725 470Q2725 392 2757 333Q2789 274 2846 240Q2904 207 2981 207Q3067 207 3124 240Q3181 274 3210 333Q3238 392 3238 470Q3238 597 3174 666Q3111 736 2981 736ZM2844 453Q2844 484 2875 496Q2906 509 2981 509Q3056 509 3087 496Q3118 484 3118 453Q3118 423 3087 411Q3056 399 2981 399Q2906 399 2875 411Q2844 423 2844 453ZM3370 734Q3326 734 3300 708Q3273 681 3273 642V311Q3273 269 3298 240Q3323 211 3370 211Q3416 211 3440 240Q3464 269 3464 313V363H3482Q3482 306 3502 273Q3523 240 3555 226Q3587 211 3619 211Q3696 211 3732 266Q3768 322 3768 424V642Q3768 681 3742 708Q3716 734 3672 734Q3627 734 3600 708Q3574 681 3574 642V465Q3574 429 3560 409Q3547 389 3521 389Q3491 389 3478 411Q3464 433 3464 467V642Q3464 681 3439 708Q3414 734 3370 734ZM376 1454Q278 1454 200 1414Q121 1373 76 1293Q31 1213 31 1096Q31 979 76 894Q122 809 202 764Q281 718 383 718Q501 718 564 751Q627 784 627 849Q627 899 600 932Q573 964 526 964Q486 964 448 954Q411 943 361 943Q297 943 260 980Q223 1017 223 1077Q223 1136 260 1176Q297 1215 361 1215Q395 1215 424 1210Q452 1204 480 1198Q507 1192 539 1192Q592 1192 617 1226Q642 1261 642 1312Q642 1363 605 1394Q568 1426 508 1440Q447 1454 376 1454ZM771 1452Q724 1452 701 1426Q678 1400 678 1361V1019Q678 976 701 951Q724 926 771 926Q818 926 842 951Q865 976 865 1017V1361Q865 1400 840 1426Q816 1452 771 1452ZM1196 1455Q1143 1455 1100 1431Q1058 1407 1034 1362Q1010 1318 1010 1258V1082L973 1087Q943 1091 920 1066Q897 1041 897 1003Q897 965 920 940Q943 916 973 920L1010 925L1009 857Q1008 817 1032 794Q1056 770 1102 770Q1148 770 1173 794Q1198 817 1196 857L1194 925L1247 918Q1301 910 1329 938Q1357 965 1357 1003Q1357 1041 1330 1068Q1302 1096 1250 1089L1194 1082V1231Q1194 1244 1203 1254Q1212 1265 1225 1261Q1240 1257 1256 1244Q1273 1231 1299 1231Q1338 1231 1359 1259Q1380 1287 1380 1328Q1380 1360 1358 1390Q1335 1419 1294 1437Q1253 1455 1196 1455ZM1605 1658Q1538 1658 1496 1636Q1453 1614 1429 1578Q1409 1547 1406 1513Q1404 1479 1419 1450Q1434 1420 1464 1404Q1495 1387 1526 1390Q1557 1394 1583 1414Q1609 1433 1623 1464Q1638 1497 1654 1512Q1669 1528 1694 1519Q1718 1511 1712 1475Q1705 1439 1685 1390H1648Q1605 1390 1562 1359Q1519 1328 1490 1261L1408 1071Q1389 1026 1404 988Q1420 950 1461 933Q1499 916 1536 931Q1573 946 1594 995L1670 1172Q1689 1215 1712 1234Q1734 1253 1759 1240Q1781 1228 1783 1206Q1785 1185 1762 1154Q1752 1140 1738 1123Q1725 1106 1714 1084Q1704 1061 1704 1033Q1704 986 1736 956Q1768 925 1820 925Q1867 925 1896 955Q1924 985 1924 1033Q1924 1067 1916 1108Q1908 1149 1898 1184L1826 1447Q1810 1506 1784 1554Q1758 1602 1715 1630Q1672 1658 1605 1658ZM671 813Q671 770 698 744Q724 717 771 717Q821 717 846 743Q870 769 870 812Q870 854 846 880Q821 905 771 905Q722 905 696 880Q671 854 671 813Z"/><use href="#lgA" y="46"/></g><path d="M376 736Q278 736 200 696Q121 655 76 575Q31 495 31 378Q31 261 76 176Q122 91 202 46Q281 0 383 0Q501 0 564 33Q627 66 627 131Q627 181 600 214Q573 246 526 246Q486 246 448 236Q411 225 361 225Q297 225 260 262Q223 299 223 359Q223 418 260 458Q297 497 361 497Q395 497 424 492Q452 486 480 480Q507 474 539 474Q592 474 617 508Q642 543 642 594Q642 645 605 676Q568 708 508 722Q447 736 376 736ZM823 734Q749 734 708 694Q666 654 666 582Q666 510 714 478Q762 445 837 445Q881 445 917 451Q953 457 982 468H985V453Q985 430 968 416Q951 403 925 404Q900 404 882 407Q865 410 839 417Q791 429 756 415Q721 401 708 360Q696 317 714 288Q731 259 767 243Q798 228 836 218Q875 208 920 208Q1051 208 1112 272Q1174 335 1174 484V639Q1174 680 1149 707Q1124 734 1080 734Q1032 734 1008 707Q985 680 985 641V618H965Q965 644 956 671Q946 698 916 716Q887 734 823 734ZM833 515Q833 532 846 539Q858 546 900 546Q938 546 953 539Q968 532 968 515Q968 499 953 492Q938 486 900 486Q858 486 846 492Q833 499 833 515ZM1311 734Q1264 734 1238 707Q1212 680 1212 639V311Q1212 268 1238 240Q1264 211 1311 211Q1358 211 1383 240Q1408 268 1408 309V330H1427Q1431 277 1467 243Q1503 209 1552 209Q1601 209 1630 239Q1658 269 1658 319Q1658 366 1631 397Q1604 428 1562 428Q1527 428 1504 412Q1480 395 1469 373Q1437 369 1422 380Q1408 390 1408 421V639Q1408 680 1383 707Q1358 734 1311 734ZM1970 737Q1917 737 1874 713Q1832 689 1808 644Q1784 600 1784 540V364L1747 369Q1717 373 1694 348Q1671 323 1671 285Q1671 247 1694 222Q1717 198 1747 202L1784 207L1783 139Q1782 99 1806 76Q1830 52 1876 52Q1922 52 1947 76Q1972 99 1970 139L1968 207L2021 200Q2075 192 2103 220Q2131 247 2131 285Q2131 323 2104 350Q2076 378 2024 371L1968 364V513Q1968 526 1977 536Q1986 547 1999 543Q2014 539 2030 526Q2047 513 2073 513Q2112 513 2133 541Q2154 569 2154 610Q2154 642 2132 672Q2109 701 2068 719Q2027 737 1970 737ZM2437 736Q2320 736 2250 666Q2181 597 2181 470Q2181 392 2213 333Q2245 274 2302 240Q2360 207 2437 207Q2523 207 2580 240Q2637 274 2666 333Q2694 392 2694 470Q2694 597 2630 666Q2567 736 2437 736ZM2300 453Q2300 484 2331 496Q2362 509 2437 509Q2512 509 2543 496Q2574 484 2574 453Q2574 423 2543 411Q2512 399 2437 399Q2362 399 2331 411Q2300 423 2300 453ZM2981 736Q2864 736 2794 666Q2725 597 2725 470Q2725 392 2757 333Q2789 274 2846 240Q2904 207 2981 207Q3067 207 3124 240Q3181 274 3210 333Q3238 392 3238 470Q3238 597 3174 666Q3111 736 2981 736ZM2844 453Q2844 484 2875 496Q2906 509 2981 509Q3056 509 3087 496Q3118 484 3118 453Q3118 423 3087 411Q3056 399 2981 399Q2906 399 2875 411Q2844 423 2844 453ZM3370 734Q3326 734 3300 708Q3273 681 3273 642V311Q3273 269 3298 240Q3323 211 3370 211Q3416 211 3440 240Q3464 269 3464 313V363H3482Q3482 306 3502 273Q3523 240 3555 226Q3587 211 3619 211Q3696 211 3732 266Q3768 322 3768 424V642Q3768 681 3742 708Q3716 734 3672 734Q3627 734 3600 708Q3574 681 3574 642V465Q3574 429 3560 409Q3547 389 3521 389Q3491 389 3478 411Q3464 433 3464 467V642Q3464 681 3439 708Q3414 734 3370 734ZM376 1454Q278 1454 200 1414Q121 1373 76 1293Q31 1213 31 1096Q31 979 76 894Q122 809 202 764Q281 718 383 718Q501 718 564 751Q627 784 627 849Q627 899 600 932Q573 964 526 964Q486 964 448 954Q411 943 361 943Q297 943 260 980Q223 1017 223 1077Q223 1136 260 1176Q297 1215 361 1215Q395 1215 424 1210Q452 1204 480 1198Q507 1192 539 1192Q592 1192 617 1226Q642 1261 642 1312Q642 1363 605 1394Q568 1426 508 1440Q447 1454 376 1454ZM771 1452Q724 1452 701 1426Q678 1400 678 1361V1019Q678 976 701 951Q724 926 771 926Q818 926 842 951Q865 976 865 1017V1361Q865 1400 840 1426Q816 1452 771 1452ZM1196 1455Q1143 1455 1100 1431Q1058 1407 1034 1362Q1010 1318 1010 1258V1082L973 1087Q943 1091 920 1066Q897 1041 897 1003Q897 965 920 940Q943 916 973 920L1010 925L1009 857Q1008 817 1032 794Q1056 770 1102 770Q1148 770 1173 794Q1198 817 1196 857L1194 925L1247 918Q1301 910 1329 938Q1357 965 1357 1003Q1357 1041 1330 1068Q1302 1096 1250 1089L1194 1082V1231Q1194 1244 1203 1254Q1212 1265 1225 1261Q1240 1257 1256 1244Q1273 1231 1299 1231Q1338 1231 1359 1259Q1380 1287 1380 1328Q1380 1360 1358 1390Q1335 1419 1294 1437Q1253 1455 1196 1455ZM1605 1658Q1538 1658 1496 1636Q1453 1614 1429 1578Q1409 1547 1406 1513Q1404 1479 1419 1450Q1434 1420 1464 1404Q1495 1387 1526 1390Q1557 1394 1583 1414Q1609 1433 1623 1464Q1638 1497 1654 1512Q1669 1528 1694 1519Q1718 1511 1712 1475Q1705 1439 1685 1390H1648Q1605 1390 1562 1359Q1519 1328 1490 1261L1408 1071Q1389 1026 1404 988Q1420 950 1461 933Q1499 916 1536 931Q1573 946 1594 995L1670 1172Q1689 1215 1712 1234Q1734 1253 1759 1240Q1781 1228 1783 1206Q1785 1185 1762 1154Q1752 1140 1738 1123Q1725 1106 1714 1084Q1704 1061 1704 1033Q1704 986 1736 956Q1768 925 1820 925Q1867 925 1896 955Q1924 985 1924 1033Q1924 1067 1916 1108Q1908 1149 1898 1184L1826 1447Q1810 1506 1784 1554Q1758 1602 1715 1630Q1672 1658 1605 1658Z" fill="#fff"/><path d="M671 813Q671 770 698 744Q724 717 771 717Q821 717 846 743Q870 769 870 812Q870 854 846 880Q821 905 771 905Q722 905 696 880Q671 854 671 813Z" fill="#ffc61a"/></g></svg>
     <p class="tag">Vis ta vie dans la ville</p>
-    <button class="btn pri huge" id="titleGo">Télécharger le jeu</button><p id="titleSub" class="tsub"></p>
-    <div id="dlBox" style="display:none;margin-top:14px;max-width:420px;text-align:center">
-      <button class="btn huge" id="dlGo" style="display:none">⬇️</button>
-      <div id="dlBar" style="display:none;height:12px;border-radius:8px;background:rgba(255,255,255,.25);overflow:hidden;margin-top:10px"><div id="dlFill" style="height:100%;width:0;background:#4ade80;transition:width .2s"></div></div>
-      <div id="dlTxt" style="color:#fff;font-weight:700;margin-top:6px;font-size:13px;text-shadow:0 1px 3px rgba(0,0,0,.5)"></div>
-    </div>
-    <button class="btn" id="instGo" style="display:none;margin-top:12px">Installer</button><p id="iosHint" class="tsub" style="display:none">Sur iPhone / iPad : touche <b>Partager ⬆︎</b> puis <b>« Sur l’écran d’accueil »</b> pour installer le jeu.</p>
+    <button class="btn pri" id="titleGo">Jouer</button>
+    <button class="btn" id="instGo" style="display:none">Installer sur l’écran d’accueil</button>
+    <p id="titleSub" class="tsub"></p>
   </div>
   <div class="card scr" id="scrAcc">
     <h1 class="ct">Ton compte</h1>
@@ -964,40 +924,38 @@ body.penm #touchUI,body.penm #prompt,body.penm #help,body.penm #mission,body.pen
     <div id="account"><span id="accStatus">…</span>
       <div id="accForm"><input id="accEmail" type="email" placeholder="e-mail" autocomplete="email"><input id="accPw" type="password" placeholder="mot de passe" autocomplete="current-password"><button id="accIn" class="btn pri">Connexion</button><button id="accUp" class="btn">Créer un compte</button></div>
       <button id="accOut" class="btn" style="display:none">Déconnexion</button></div>
-    <div class="row"><button class="btn" data-go="scrTitle">◀ Retour</button><button class="btn" id="accNext">Continuer sans compte ➜</button></div>
+    <div class="row"><button class="btn" data-go="scrTitle">Retour</button><button class="btn" id="accNext">Continuer sans compte</button></div>
   </div>
   <div class="card scr" id="scrSex">
-    <div class="steps"><b class="on">1 · Identité</b><b>2 · Corps</b><b>3 · Style</b></div><h1 class="ct">Qui es-tu ?</h1>
+    <div class="steps" aria-label="Étape 1 sur 3"><b class="on"></b><b></b><b></b></div><h1 class="ct">Qui es-tu ?</h1>
     <div class="sexrow"><button class="sexb" data-sex="h"><b>Homme</b></button><button class="sexb" data-sex="f"><b>Femme</b></button></div>
     <input id="charName" maxlength="18" placeholder="Ton prénom">
-    <div class="row"><button class="btn" data-go="scrAcc">◀ Retour</button><button class="btn pri" id="sexOk">Continuer ➜</button></div>
+    <div class="row"><button class="btn" data-go="scrAcc">Retour</button><button class="btn pri" id="sexOk">Continuer</button></div>
   </div>
   <div class="card scr wide" id="scrBody">
-    <div class="steps"><b>1 · Identité</b><b class="on">2 · Corps</b><b>3 · Style</b></div><h1 class="ct">Ton corps</h1><p class="wait"></p>
+    <div class="steps" aria-label="Étape 2 sur 3"><b class="ok"></b><b class="on"></b><b></b></div><h1 class="ct">Ton corps</h1><p class="wait"></p>
     <div id="bodyGrid" class="pgrid"></div>
-    <div class="row"><button class="btn" data-go="scrSex">◀ Retour</button><button class="btn pri" id="bodyOk">Continuer ➜</button></div>
+    <div class="row"><button class="btn" data-go="scrSex">Retour</button><button class="btn pri" id="bodyOk">Continuer</button></div>
   </div>
   <div class="card scr wide" id="scrStyle">
-    <div class="steps"><b>1 · Identité</b><b>2 · Corps</b><b class="on">3 · Style</b></div><h1 class="ct">Ton style</h1>
+    <div class="steps" aria-label="Étape 3 sur 3"><b class="ok"></b><b class="ok"></b><b class="on"></b></div><h1 class="ct">Ton style</h1>
     <div class="stylewrap"><div class="prev"><img id="charPrev"></div>
       <div class="opts"><b>Tenue</b><div id="styleGrid" class="pgrid small"></div><div id="pals"></div></div></div>
-    <div class="row"><button class="btn" data-go="scrBody">◀ Retour</button><button class="btn pri" id="styleOk">Lancer</button></div>
+    <div class="row"><button class="btn" data-go="scrBody">Retour</button><button class="btn pri" id="styleOk">Lancer</button></div>
   </div>
-  <div class="card scr" id="scrMenu">
-    <div class="mh"><div class="logo"><span>C</span><span>a</span><span>r</span><span>t</span><span>o</span><span>o</span><span>n</span> <span>C</span><span>i</span><span>t</span><span>y</span></div><p id="menuWho"></p></div>
-    <div class="mgrid">
-      <button class="btn mb play go" onclick="startGame(false)"><img src="ui/ic/player.png" alt=""><span>Jouer solo<small>Reprendre ta vie en ville</small></span></button>
-      <button class="btn mb" id="btnOnline"><img src="ui/ic/planet.png" alt=""><span>Jouer en ligne<small>Avec d’autres joueurs</small></span></button>
-      <button class="btn mb" data-go="scrSex"><img src="ui/ic/body.png" alt=""><span>Mon personnage<small>Identité, corps, style</small></span></button>
-      <button class="btn mb" onclick="startGame(true)"><img src="ui/ic/search.png" alt=""><span>Visiter<small>Caméra libre</small></span></button>
-      <button class="btn mb" id="btnSet"><img src="ui/ic/settings.png" alt=""><span>Paramètres<small>Touches, graphismes, son</small></span></button>
-      <button class="btn mb quit" id="btnQuit"><img src="ui/ic/close.png" alt=""><span>Quitter<small>La partie est sauvegardée</small></span></button>
-      <button class="btn mb quit del" id="btnDelChar"><span>🗑️ Supprimer mon personnage</span></button>
+  <div class="scr" id="scrMenu">
+    <div class="mtop"><svg class="logo sm" viewBox="-44 -90 3930 1910" role="img" aria-label="Cartoon City"><use href="#lg"/></svg><p id="menuWho"></p></div>
+    <div class="dock">
+      <button class="btn mb play go" onclick="startGame(false)"><img id="mbMe" alt="" style="visibility:hidden"><span>Jouer solo<small id="mbSave">Commence ta vie en ville</small></span></button>
+      <button class="btn mb" id="btnOnline"><img src="ui/art/v_ligne.webp" alt=""><span>Jouer en ligne<small>Avec d’autres joueurs</small></span></button>
+      <button class="btn mb" data-go="scrSex"><img src="ui/art/v_perso.webp" alt=""><span>Mon personnage<small>Prénom, corps, tenue</small></span></button>
+      <button class="btn mb" onclick="startGame(true)"><img src="ui/art/v_visite.webp" alt=""><span>Visiter<small>Caméra libre sur les 5 villes</small></span></button>
     </div>
+    <div class="mfoot"><button class="btn" id="btnSet"><img src="ui/ic/settings.png" alt="">Paramètres</button><button class="btn" id="btnQuit"><img src="ui/ic/close.png" alt="">Quitter</button><button class="btn" id="btnDelChar"><img src="ui/ic/trash.png" alt=""><span>Supprimer mon personnage</span></button></div>
   </div>
   <div class="card scr wide" id="scrSet">
     <h1 class="ct">Paramètres</h1>
-    <div class="tabs"><button class="btn on" data-tab="tKeys">⌨️ Touches</button><button class="btn" data-tab="tGfx">🖥️ Graphismes</button><button class="btn" data-tab="tSnd">🔊 Son</button></div>
+    <div class="tabs"><button class="btn on" data-tab="tKeys">Touches</button><button class="btn" data-tab="tGfx">Graphismes</button><button class="btn" data-tab="tSnd">Son</button></div>
     <div class="tab" id="tKeys"><p>Choisis une activité, clique sur une touche, puis appuie sur la nouvelle.</p><div id="keyList" class="klist"></div><div class="row krs"><button class="btn" id="keyReset">Touches par défaut</button><button class="btn" id="btnLayout">Placer les boutons à l’écran</button></div>
       <details><summary>Toutes les commandes</summary><table>
       <tr><td><img class="kk" src="ui/keys/z.png"><img class="kk" src="ui/keys/q.png"><img class="kk" src="ui/keys/s.png"><img class="kk" src="ui/keys/d.png"> / <img class="kk" src="ui/keys/w.png"><img class="kk" src="ui/keys/a.png"><img class="kk" src="ui/keys/s.png"><img class="kk" src="ui/keys/d.png"></td><td>se déplacer, conduire</td></tr>
@@ -1019,10 +977,10 @@ body.penm #touchUI,body.penm #prompt,body.penm #help,body.penm #mission,body.pen
       <div class="lumb"><canvas id="lumCv" width="360" height="150" aria-label="Aperçu de la nuit"></canvas><div class="lumr"><label for="lumN">Luminosité de la nuit</label><output id="lumNo"></output><input type="range" id="lumN" min="0" max="100" step="5"></div><div class="lumr"><label for="lumG">Luminosité du jeu</label><output id="lumGo"></output><input type="range" id="lumG" min="60" max="150" step="5"></div><button class="btn" id="lumR" type="button">Luminosité par défaut</button></div>
       <label><input type="checkbox" id="fpsChk"> Afficher les FPS</label></div>
     <div class="tab" id="tSnd" style="display:none"><label>Volume général <input type="range" id="volAll" min="0" max="100" value="80"></label><p class="warn">Aucun son n’est fourni dans tes packs : le réglage est enregistré et s’appliquera dès que des sons seront ajoutés.</p></div>
-    <div class="row"><button class="btn pri" id="setBack">◀ Retour</button></div>
+    <div class="row"><button class="btn pri" id="setBack">Retour</button></div>
   </div>
-  <div class="scr" id="scrLoad"><div class="logo small"><span>C</span><span>a</span><span>r</span><span>t</span><span>o</span><span>o</span><span>n</span> <span>C</span><span>i</span><span>t</span><span>y</span></div><p class="tag" id="loadTip">Préparation de la ville…</p></div>
-  <div id="ld"><span class="ldh"><span id="ldTxt">Chargement…</span><b id="ldPct"></b></span><div class="ldt"><i id="ldBar"></i></div></div>
+  <div class="scr" id="scrLoad"><svg class="logo sm" viewBox="-44 -90 3930 1910" role="img" aria-label="Cartoon City"><use href="#lg"/></svg><div id="loadTip"></div></div>
+  <div id="ld" role="progressbar" aria-label="Chargement" aria-valuemin="0" aria-valuemax="100"><div class="ldh"><span id="ldTxt">Chargement de la ville</span><b id="ldPct">0 %</b></div><div class="ldt"><i id="ldBar"></i></div></div>
 </div>
 <div id="pause"><div class="card"><h2>⏸ Pause</h2><button class="btn" id="pResume">▶ Reprendre</button><button class="btn" id="pSet">⚙️ Paramètres</button><button class="btn" onclick="togglePerf()">📊 Performances</button><button class="btn" id="pSave">💾 Sauvegarder</button><button class="btn" id="pMenu">🏠 Menu principal (sauvegarde)</button></div></div>
 <div id="hud"><div id="hudBtns"><button id="hbSet" title="Paramètres / pause">⚙️</button><button id="hbFps" title="Afficher / masquer les FPS">📊</button></div><div id="fps" style="display:none"></div>
@@ -1059,10 +1017,11 @@ body.penm #touchUI,body.penm #prompt,body.penm #help,body.penm #mission,body.pen
 </div>
 <script>
 // title button works at once, before the 1.2 MB game script is downloaded (that script replaces this handler when it runs)
+try { if (!Object.keys(localStorage).some(function (k) { return /^cc_dl_/.test(k); })) document.getElementById('titleGo').textContent = 'Télécharger le jeu'; } catch (e) {}
 document.getElementById('titleGo').onclick = function () { try { var d = document.documentElement; if (matchMedia('(pointer:coarse)').matches && d.requestFullscreen) d.requestFullscreen().catch(function () {}); } catch (e) {}
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261226g" defer></script>
+<script src="city.js?v=20261226i" defer></script>
 </body>
 </html>
