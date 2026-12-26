@@ -134,7 +134,7 @@ function update(dt) { if (!YARDS.length) return; const now = X.gameNow(), co = X
     if (t.seg === 'wait') { if (t.why === 'pickup' ? now >= t.until || !(co && co.pickups && co.pickups.includes(t.pk)) : (t.wait -= dt) <= 0) { t.seg = 'out'; if (t.k.busy[t.bay] === t) delete t.k.busy[t.bay]; } continue; }
     const end = t.seg === 'in' ? t.stop : t.k.way.len, left = end - t.s, stop = blocked(t), top = stop ? 0 : t.seg === 'in' ? Math.min(6.5, 0.5 + Math.sqrt(2 * 1.6 * Math.max(0, left))) : 6.5; t.v += Math.max(-9 * dt, Math.min(1.8 * dt, top - t.v)); if (t.v < 0.02) t.v = 0; t.s += t.v * dt; t.stuck = stop ? (t.stuck || 0) + dt : 0;
     if (t.seg === 'in' && t.s >= t.stop - 0.05) { t.s = t.stop; t.v = 0; t.seg = 'wait'; } else if (t.seg === 'out' && t.s >= t.k.way.len) { gone(t); continue; } else if (t.stuck > 90 && t.why !== 'pickup' && Math.hypot(t.o.position.x - p.x, t.o.position.z - p.z) > 40) { gone(t); continue; }
-    place(t); if (t.v > 0) X.spin(t.o, t.v, dt); } }
+    place(t); } }
 // solid trucks: a point (walker) or a vehicle (two points along it) is pushed out of the body
 function pushOut(q, r) { let hit = false; for (const t of TRUCKS) { const o = t.o.position, dx = q.x - o.x, dz = q.z - o.z; if (Math.abs(dx) > 11 || Math.abs(dz) > 11) continue; const h = t.o.rotation.y, s = Math.sin(h), c = Math.cos(h), a = dx * s + dz * c, b = dx * c - dz * s, L = t.len / 2 + r, W = t.wid / 2 + r; if (Math.abs(a) >= L || Math.abs(b) >= W) continue; const ea = L - Math.abs(a), eb = W - Math.abs(b); if (eb < ea) { const m = (b < 0 ? -1 : 1) * eb; q.x += c * m; q.z -= s * m; } else { const m = (a < 0 ? -1 : 1) * ea; q.x += s * m; q.z += c * m; } hit = true; } return hit; }
 const V = { x: 0, z: 0 };
