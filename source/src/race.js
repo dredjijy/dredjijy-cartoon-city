@@ -8,10 +8,10 @@ const TR = [
   { n: 'Circuit de la Côte', d: 'Chicane et longue courbe', p: [[0, 0], [100, 0], [180, -4], [224, 32], [204, 80], [150, 92], [130, 130], [168, 172], [148, 216], [80, 224], [30, 184], [-22, 152], [-90, 166], [-142, 122], [-132, 50], [-80, 6]] },
   { n: 'Les Trois Épingles', d: 'Technique, freinages forts', p: [[0, 0], [110, 0], [190, 2], [230, 36], [212, 76], [160, 74], [120, 92], [128, 134], [190, 146], [234, 180], [220, 228], [160, 238], [98, 206], [50, 216], [8, 262], [-60, 262], [-92, 214], [-62, 162], [-74, 112], [-132, 92], [-150, 40], [-100, 4]] }];
 // level: grip and top speed of the drivers, power of their cars, entry, prizes
-const LV = [{ n: 'Facile', g: 0.7, v: 0.86, pw: [280, 380], fee: 100, win: [300, 150, 75] }, { n: 'Moyen', g: 0.84, v: 0.94, pw: [400, 500], fee: 100, win: [600, 300, 150] }, { n: 'Expert', g: 0.95, v: 1, pw: [540, 660], fee: 100, win: [1200, 600, 300] }];
+const LV = [{ n: 'Facile', g: 0.7, v: 0.86, pw: [1035, 1165], fee: 100, win: [300, 150, 75] }, { n: 'Moyen', g: 0.84, v: 0.94, pw: [1185, 1315], fee: 100, win: [600, 300, 150] }, { n: 'Expert', g: 0.95, v: 1, pw: [1360, 1515], fee: 100, win: [1200, 600, 300] }];
 const RENT = [['RaceCar_004', 150], ['RaceCar_026', 150], ['RaceCar_009', 250], ['RaceCar_020', 250], ['RaceCar_018', 400], ['RaceCar_043', 400]];
 const NAMES = ['Kenza', 'Marco', 'Yanis', 'Lola', 'Diego', 'Aya', 'Bruno', 'Sofia', 'Malik', 'Nina', 'Théo', 'Ingrid'], POS = [8600, 0, 3000];
-const spec = (pw) => { const k = clamp((pw - 250) / 400, 0, 1.1); return { vm: lerp(41, 50, k), ac: lerp(10.5, 15, k), gr: lerp(17.5, 20.5, k) }; };
+const spec = (pw) => { const k = clamp((pw - 1000) / 500, 0, 1.1); return { vm: lerp(41, 50, k), ac: lerp(10.5, 15, k), gr: lerp(17.5, 20.5, k) }; };
 const ord = (n) => n === 1 ? '1er' : n + 'e';
 // centre line cut into equal steps, with the direction, the curve and the racing line
 const LC = {}; function line(k) { if (LC[k]) return LC[k]; const c = new THREE.CatmullRomCurve3(TR[k].p.map(([x, z]) => new V3(x * SC, 0, z * SC)), true, 'centripetal'), len = c.getLength(), N = round(len / 3), P = []; c.arcLengthDivisions = 3000; c.updateArcLengths(); for (let i = 0; i < N; i++) { const q = c.getPointAt(i / N), t = c.getTangentAt(i / N); P.push({ x: q.x, z: q.z, tx: t.x, tz: t.z, nx: -t.z, nz: t.x }); } const st = len / N; for (let i = 0; i < N; i++) { const a = P[(i - 2 + N) % N], b = P[(i + 2) % N]; P[i].k = wrap(atan2(b.tx, b.tz) - atan2(a.tx, a.tz)) / (4 * st); }

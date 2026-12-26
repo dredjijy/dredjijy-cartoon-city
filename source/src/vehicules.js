@@ -1,0 +1,37 @@
+// ================================================================ after the purchase of a vehicle (26 Dec 2026): taken at the dealership, or brought by truck to the player's home for a supplement; the wreck that decorates the garages
+import { NOSALE } from './vclass.js';
+export function makeVeh(X) {
+  const { THREE } = X, { hypot, atan2, round, max, abs } = Math, n$ = (v) => round(v).toLocaleString('fr-FR'), mk = (...a) => X.mk(...a), btn = (...a) => X.btn$(...a);
+  // ---- where it can be brought: the player's homes, his company's site, the farm for a tractor
+  const doorOf = (u) => u && (u.of || u);
+  function places(car) { const o = [], L = X.L, D = X.doors; for (const p of L.props || []) { if (p.mode === 'invest') continue; const u = D[p.uid], b = doorOf(u); if (!b || !(abs(b.x) < 1e5)) continue; o.push({ k: 'h' + p.uid, n: b.plot ? X.landName(b) : 'Appartement ' + (u.label || ''), sub: X.CITY_NAME[X.cityKeyAt(b.x, b.z)] + ', devant chez toi', d: b, ic: 'house' }); }
+    for (const p of X.landMine()) { const e = X.landOf(p.id), b = X.LANDB.get(p.id); if (!e || !e.ok || !b || !X.PMOD[e.m] || o.some((q) => q.d === b)) continue; o.push({ k: 'l' + p.id, n: X.landName(b), sub: X.CITY_NAME[X.cityKeyAt(b.x, b.z)] + ', ta propriété', d: b, ic: X.PMOD[e.m].k === 'magasin' ? 'cart' : 'house' }); }
+    if (X.isTract(car)) o.push({ k: 'ferme', n: 'Valley Farm', sub: 'devant le magasin agricole', at: () => X.shopBay(), xz: [X.farmAt()[0], X.farmAt()[1]], ic: 'wheat' }); return o; }
+  const size = (car) => { if (car._sz) return car._sz; const q = car.obj.rotation.y; car.obj.rotation.y = 0; car.obj.updateMatrixWorld(true); const s = new THREE.Box3().setFromObject(car.obj).getSize(new THREE.Vector3()); car.obj.rotation.y = q; car.obj.updateMatrixWorld(true); return (car._sz = [max(s.x, 1.4), max(s.z, 2)]); };
+  const xzOf = (h) => h.d ? [h.d.x, h.d.z] : h.xz;
+  function fee(from, h, car) { const [x, z] = xzOf(h), d = hypot(x - from.x, z - from.z), v = X.VCAT.find((q) => q.n === car.vmp), big = size(car)[1] > 6.5 ? 2 : 1; return round((90 + d * 0.16 * big + (v ? v.price * 0.002 : 0)) / 5) * 5; }
+  // a free place along the building, parallel to the front, never in front of the door nor on the roadway
+  function spot(h, car) { if (h.at) { const p = h.at(); if (p) return { x: p.x, z: p.z, r: p.r || 0 }; } const b = h.d, o = b.out || [0, 1], t = [o[1], -o[0]], [W, Ln] = size(car), hl = Ln / 2, r = atan2(-t[0], -t[1]), busy = X.parkedPlayerCars.concat(X.parkedSpots.map((s) => ({ obj: { position: s } }))), v = new THREE.Vector3(), g0 = X.groundY(b.x + o[0] * 1.5, b.z + o[1] * 1.5);
+    for (const k of [hl + 1.7, -(hl + 1.7), hl + 3.5, -(hl + 3.5), hl + 6, -(hl + 6), hl + 9, -(hl + 9), hl + 13, -(hl + 13), hl + 18, -(hl + 18)]) for (const dd of [W / 2 + 1.1, W / 2 + 1.8, W / 2 + 2.6, W / 2 + 3.6, W / 2 + 5]) { const x = b.x + o[0] * dd + t[0] * k, z = b.z + o[1] * dd + t[1] * k; if (X.onRoadway(x, z) || busy.some((c) => hypot(c.obj.position.x - x, c.obj.position.z - z) < hl + 2.4)) continue; let ok = 1;
+      for (let a = -hl; ok && a <= hl + 0.01; a += hl / 3) for (const e of [-1, 0, 1]) { const px = x + t[0] * a + o[0] * e * (W / 2 - 0.3), pz = z + t[1] * a + o[1] * e * (W / 2 - 0.3); if (abs(X.groundY(px, pz) - g0) > 0.12) { ok = 0; break; } v.set(px, g0, pz); X.collide(v, 0.38); if (hypot(v.x - px, v.z - pz) > 0.02) { ok = 0; break; } }
+      if (ok && !X.doors.some((d) => d !== b && hypot(d.x - x, d.z - z) < 2.6)) return { x, z, r }; }
+    return { x: b.x + o[0] * (W / 2 + 1.8) + t[0] * (hl + 2), z: b.z + o[1] * (W / 2 + 1.8) + t[1] * (hl + 2), r }; }
+  const PEND = [];
+  function put(car, p) { car.obj.position.set(p.x, X.groundY(p.x, p.z) + 0.24, p.z); car.obj.rotation.y = p.r; car.obj.updateMatrixWorld(true); car.okAt = [p.x, p.z]; }
+  function send(car, h, from) { const c = fee(from, h, car); X.moneyTag('Livraison de véhicule'); if (!X.payMoney(c)) return false; const [x, z] = xzOf(h), t = 20 + hypot(x - from.x, z - from.z) / 45, i = X.parkedPlayerCars.indexOf(car); if (i >= 0) X.parkedPlayerCars.splice(i, 1); put(car, spot(h, car)); X.scene.remove(car.obj); PEND.push({ car, h, at: X.gameNow() + t });
+    X.phoneNotify('🚗 Concession', car.name + ' : le transporteur est parti, arrivée dans ' + round(t) + ' min devant ' + (h.d && h.d.plot ? 'ta propriété' : h.k === 'ferme' ? 'le magasin agricole' : 'chez toi')); X.toast('Livraison en route', 'ok', 1700); X.saveGame(true); return true; }
+  function arrive(q) { const { car, h } = q; put(car, spot(h, car)); X.scene.add(car.obj); X.parkedPlayerCars.push(car); if (X.L.owned && !X.L.owned.includes(car)) return; X.L.gps = car.obj.position.clone(); X.L.gpsLabel = car.name; X.phoneNotify('🚗 Concession', car.name + ' est arrivé : ' + h.n + ', garé devant. Position sur ton GPS.'); X.banner('🚗 ' + car.name + ' livré devant ' + h.n, 2600); X.saveGame(true); }
+  // ---- choice after the payment
+  function choose(d, car) { const v = X.VCAT.find((q) => q.n === car.vmp), H = places(car), from = { x: d.x, z: d.z }; if (!v) return X.closeMenu(); const b = X.pxOpen('livr', { ic: 'wheel', title: 'Où veux-tu ton véhicule ?', sub: car.name + ', payé ' + n$(v.price) + ' $' }), s = mk('div', 'pxs'); b.append(s);
+    s.append(mk('div', 'facts', '<div style="display:grid;place-items:center">' + X.vThumbImg(v) + '</div><div><b>' + (v.noFuel ? 'sans moteur' : v.power + ' ch') + '</b><span>puissance</span></div><div><b>' + (v.noFuel ? '0' : String(v.cons).replace('.', ',')) + (v.electric ? ' kWh' : ' L') + '</b><span>aux 100 km</span></div>'));
+    const g = mk('div', 'agri'), art = (ic, t, sub, ...a) => { const c = mk('article', 'agc', '<img class="og ic" src="' + X.icS(ic) + '" alt=""><div class="gt"><b></b><small></small></div><div class="aga"></div>'); c.querySelector('b').textContent = t; c.querySelector('small').textContent = sub; c.querySelector('.aga').append(...a); g.append(c); };
+    art('wheel', 'Je le prends ici', 'Garé devant la concession, gratuit', btn('cta alt', 'Je viens le chercher', () => { X.closeMenu(); X.toast(car.name + ' t’attend devant la concession', 'ok', 1700); }));
+    for (const h of H) { const c = fee(from, h, car); art(h.ic, h.n, h.sub, btn('cta', 'Livrer, ' + n$(c) + ' $', () => { if (send(car, h, from)) X.closeMenu(); }, X.M.money + max(0, X.L.bank) < c)); }
+    s.append(g); if (!H.length) s.append(mk('p', 'pnote', 'Quand tu auras un logement ou une propriété, le transporteur pourra y déposer tes véhicules contre un supplément.')); }
+  // ---- the rusty wreck beside each garage: decoration only
+  let T = 0; const WR = []; function tick(dt) { T += dt; if (T < 1) return; T = 0; for (const q of PEND.slice()) if (X.gameNow() >= q.at) { PEND.splice(PEND.indexOf(q), 1); arrive(q); }
+    if (!WR.length) for (const s of X.jobSpots) if (s.def && s.def.garage) WR.push({ x: s.cx - 11.6, z: s.cz - 12.5, o: null });
+    for (const w of WR) { if (w.o || hypot(w.x - X.player.pos.x, w.z - X.player.pos.z) > 130) continue; w.o = 1; X.loadVeh('Car_093').then(() => { if (!X.proto.V_Car_093) return; const o = X.makeObject('V_Car_093'); o.position.set(w.x, X.groundY(w.x, w.z) + 0.24, w.z); o.rotation.y = 0.5; X.scene.add(o); w.o = o; X.addCol(w.x - 1.7, w.z - 2.2, w.x + 1.7, w.z + 2.2); }); } }
+  const flush = () => { for (const q of PEND.splice(0)) arrive(q); };
+  return { places, fee, spot, send, choose, tick, flush, PEND, WR, NOSALE };
+}

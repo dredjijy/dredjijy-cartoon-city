@@ -57,7 +57,7 @@ export function makeSalons(X) {
     // by the entrance: self-service of small items on the left, till on the right
     { const S1 = [{ n: ['I_Lamp_03', 'I_Lamp_04'], r: [1, 2] }, { n: ['I_Lamp_05'], r: [2, 3] }, { n: ['I_PhotoFrame'], r: [2, 4] }, { n: ['I_Candle_02', 'I_Candle_01'], r: [3, 5] }], S2 = [{ n: ['I_Cup_01', 'I_Cup_03', 'I_Cup_05'], r: [3, 6] }, { n: ['I_Plate_03', 'I_Plate_05'], r: [2, 4] }, { n: ['I_Pot_01', 'I_Pot_02'], r: [2, 3] }, { n: ['I_Clock_01'], r: [1, 2] }], S3 = [{ n: ['I_Flower_01', 'I_Flower_02'], r: [2, 4] }, { n: ['I_Pot_01'], r: [2, 3] }];
       for (let k = 0; k < 5; k++) X.stow(X.atWall('S', 'R_StandShelf_1_A', 1.4 + k * 1.02), k % 2 ? S2 : S1, { rows: 2, sep: 0.04 }); for (const z of [23.4]) for (let k = 0; k < 4; k++) X.stow(X.iput('R_StandShelf_1_A', 2.0 + k * 1.02, z, PI / 2), k % 2 ? S3 : S2, { rows: 2, sep: 0.04 }); X.labelAt('Décoration', 3.6, 21.75); r.poi.push({ x: 2.6, z: 25.4, face: PI }, { x: 4.6, z: 25.4, face: 0 }, { x: 3.4, z: 24.5, face: PI }); }
-    X.counter(21.6, 24.2, 3); counterPC(21.6, 24.2); X.roomNPC(21.6, 23.55, 'Idle_A-loop', 0); X.labelAt('Caisse · livraison', 21.6, 21.75); X.PLANT('large', 26.4, 26.4); X.PLANT('large', 10.4, 26.6); X.PLANT('large', 17.2, 26.6); X.labelAt('Suis le parcours', 13.75, 18.65);
+    X.counter(21.6, 24.2, 3); X.roomNPC(21.6, 23.55, 'Idle_A-loop', 0); X.labelAt('Caisse · livraison', 21.6, 21.75); X.PLANT('large', 26.4, 26.4); X.PLANT('large', 10.4, 26.6); X.PLANT('large', 17.2, 26.6); X.labelAt('Suis le parcours', 13.75, 18.65);
     X.roomNPC(6.5, 20.0, 'LookingAround-loop', 0.6); r.hallBox = [10, 18, 21.5, 25.5]; r.showroom = 'meubles';
   }
 
@@ -73,7 +73,7 @@ export function makeSalons(X) {
     // sales desks at the back, reception in the middle
     for (const x of [8.6, 18.9]) wall(x, 0.1, x, 4.4, 1.15); X.labelAt('Vente', 4.4, 0.3); X.labelAt('Direction · financement', 23.1, 0.3); X.labelAt('Accueil', cx, 0.3);
     X.OFFICE(2.6, 2.0); X.OFFICE(6.2, 2.0); X.atWall('W', 'I_Library', 3.6); X.roomNPC(2.6, 2.8, 'Idle_B-loop', PI); X.OFFICE(23.1, 2.0); X.atWall('E', 'I_Library', 3.6); X.PLANT('medium', 19.7, 0.7); X.roomNPC(23.1, 2.8, 'Idle_B-loop', PI);
-    X.counter(cx, 3.4, 3); counterPC(cx, 3.4); X.roomNPC(cx, 2.75, 'Idle_A-loop', 0);
+    X.counter(cx, 3.4, 3); X.roomNPC(cx, 2.75, 'Idle_A-loop', 0);
     for (const [x, m] of [[11, 'I_Picture_02'], [16.5, 'I_Picture_03']]) if (has(m)) X.atWall('N', m, x, null, 1.35, false);
     const pick = (cat, n, biz) => { const l = X.VCAT.filter((v) => v.cat === cat && !v.hide && (biz || !v.business)).sort((a, b) => a.price - b.price); return Array.from({ length: min(n, l.length) }, (_, k) => l[Math.floor((k + 0.5) * l.length / n)]); }, top = X.VCAT.filter((v) => (v.cat === 'race' || v.cat === 'car') && !v.hide && !v.business).sort((a, b) => b.price - a.price)[0];
     const cars = pick('car', 4), race = pick('race', 1), bikes = pick('bike', 3), pro = pick('emergency', 1, true).concat(pick('truck', 1, true)).slice(0, 1);
