@@ -228,7 +228,7 @@
   .qrow{display:flex;align-items:center;gap:8px;padding:3px 0}.qrow span{flex:1}.qrow button{width:34px}.qrow b{width:20px;text-align:center}
   body.phon #phOpen{display:none}
   html,body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-  #menu,#phBody,.dgrid{touch-action:pan-y}
+  #menu,#phBody,.dgrid,.mdp canvas{touch-action:pan-y}
   #phBody canvas{touch-action:pan-y} /* the phone map: a finger on it scrolls the phone screen (canvases are touch-action:none for the game view) */
   #start .card{max-height:92vh;overflow-y:auto;touch-action:pan-y}
   .mobonly{display:none}
@@ -927,7 +927,7 @@ body.penm #touchUI,body.penm #prompt,body.penm #help,body.penm #mission,body.pen
 .jart{display:flex;width:100%;gap:9px;align-items:center;text-align:left;border:0;border-bottom:1px solid #c6ccc4;background:none;padding:8px 0;cursor:pointer;color:#15181f;font:inherit}.jart .jt{flex:1;min-width:0}.jart small{font-size:11px;font-weight:700;color:var(--c)}.jart small.new::after{content:'nouveau';margin-left:6px;background:#b3261e;color:#fff;border-radius:4px;padding:1px 5px;font-size:10px}.jart b{display:block;font:800 14.5px/1.2 Rockwell,'Roboto Slab',Georgia,serif;margin:1px 0}.jart p{margin:0;font-weight:500;font-size:12.3px;line-height:1.38;color:#33383f;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.jart.open p{-webkit-line-clamp:unset;display:block}.jart svg{width:34px;height:34px;flex:none}.jart.big b{font-size:19px;line-height:1.14}
 .jnone{font-size:12.5px;color:#474d59;line-height:1.45;margin:4px 0 10px}
 .jhead{position:relative}.jbg{margin:6px 0 0 9px}
-#menu.px[data-px=journal]{background:#e8ebe7!important;width:min(1000px,calc(100vw - 28px))!important}.jbig{display:grid!important;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);color:#15181f}.jbig .jnav{grid-column:1/3;padding:9px 20px 8px;margin:0;gap:18px}.jbig .jcol{overflow-y:auto;padding:14px 20px 20px;min-height:0}.jbig .jcol.b{border-left:1px solid #b9c0b7}
+#menu.px[data-px=journal]{background:#e8ebe7!important;width:min(1000px,calc(100vw - 28px))!important}.jbig{display:grid!important;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);color:#15181f}.jpage{min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:start}.jbig .jnav{padding:9px 20px 8px;margin:0;gap:18px}.jbig .jcol{position:sticky;top:0;box-sizing:border-box;min-height:100%;padding:14px 20px 20px}.jbig .jcol.b{border-left:1px solid #b9c0b7}
 #menu.px .jbig button.jart{display:flex;width:100%;padding:10px 0;border-bottom:1px solid #c6ccc4;align-items:center;gap:12px}#menu.px .jbig button.jart:hover:not(:disabled){background:#dfe3dd}#menu.px .jbig .jnav button{padding:4px 0;border-bottom:2px solid transparent;font-size:14px;font-weight:700;color:#474d59}#menu.px .jbig .jnav button.on{color:#15181f;border-color:#b3261e}#menu.px .jbig button.jbtn{border:1.5px solid #15181f;border-radius:8px;padding:7px 13px;font-weight:700;font-size:13px}#menu.px .jbig button.jbtn:hover{background:#15181f;color:#fff}
 .jbig p{display:block!important;color:#2b3036!important}.jbig .jlead>b{font-size:31px}.jbig .jlead p{font-size:15px!important;max-width:60ch}.jbig .jart b{font-size:17px}.jbig .jart.big b{font-size:26px}.jbig .jart p{font-size:14px!important;-webkit-line-clamp:unset}.jbig .jart small{font-size:12px}.jbig .jmr{grid-template-columns:minmax(0,1fr) 72px 80px;font-size:13.5px;padding:6px 0}.jbig .jsp{width:72px}.jbig .jmr div b{font-size:13.5px}.jbig .jwx b{font-size:20px}.jbig .jwx span{font-size:13.5px}.jbig .jwx p{color:#fff!important}.jbig .jh{font-size:17px}
 .papp{position:relative}.pbadge{position:absolute;right:6px;top:0;background:#e5342c;color:#fff;font:800 10.5px/17px system-ui,sans-serif;min-width:17px;height:17px;border-radius:9px;text-align:center;padding:0 4px;font-style:normal}
@@ -1064,6 +1064,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261226k" defer></script>
+<script src="city.js?v=20261226l" defer></script>
 </body>
 </html>
