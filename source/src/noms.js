@@ -2,9 +2,10 @@
 // no real make. A vehicle keeps the same name for ever (given by its number in the pack), so the catalogue, the garage, the papers and the saves agree.
 import { vClass } from './vclass.js';
 // the former names are still in the saves of the players (stocks of the stations and of the airports, notifications): they are renamed when the save is read
-export const TOWN_OLD = [['Ville Principale', 'Frogcity'], ['Ville Nord', 'Loupmont'], ['Ville Ouest', 'Mielville'], ['Ville Est', 'Renardville'], ['Ville Portuaire', 'Port-Dauphin']];
+// (« Frogcity » is also the club of the big town: only the exact name of the town is renamed)
+export const TOWN_OLD = [['Ville Principale', 'Maple City'], ['"Frogcity"', '"Maple City"'], ['Ville Nord', 'Frostwood'], ['Loupmont', 'Frostwood'], ['Ville Ouest', 'Cactus Valley'], ['Mielville', 'Cactus Valley'], ['Ville Est', 'Greenfield'], ['Renardville', 'Greenfield'], ['Ville Portuaire', 'Coral Beach'], ['Port-Dauphin', 'Coral Beach']];
 export const newTowns = (txt) => { let t = txt; for (const [a, b] of TOWN_OLD) if (t.includes(a)) t = t.split(a).join(b); return t; };
-export const TOWN_SUB = { Frogcity: 'La grande ville, au centre', Loupmont: 'La ville du nord', Mielville: 'La ville du désert, à l’ouest', Renardville: 'La ville de l’est', 'Port-Dauphin': 'La ville au bord de la mer, au sud' };
+export const TOWN_SUB = { 'Maple City': 'La grande ville, au centre', Frostwood: 'La ville du nord', 'Cactus Valley': 'La ville du désert, à l’ouest', Greenfield: 'La ville de l’est', 'Coral Beach': 'La ville au bord de la mer, au sud' };
 const W = (t) => t.split(', ');
 // class of vehicle → makes and models; within a class the makes take turns
 const NAMES = {

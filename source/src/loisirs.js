@@ -15,11 +15,11 @@ export function makeLeisure(X) {
 const V3 = THREE.Vector3, { PI, sin, cos, abs, min, max, hypot, atan2, sqrt, random, round, floor, sign } = Math, clamp = (v, a, b) => max(a, min(b, v)), rnd = (a, b) => a + (b - a) * random(), lerp = (a, b, t) => a + (b - a) * t, pick = (a) => a[floor(random() * a.length)], G9 = 9.81;
 // ================================================================ clubs: one per town, football and basketball
 const CLUBS = {
-  main: { n: 'Frogcity', a: 'La grenouille', v: 'Frogcity', c1: '#23a455', c2: '#ffffff', sh: '#ffffff', tx: '#ffffff' },
-  ouest: { n: 'Les Abeilles', a: 'L’abeille', v: 'Mielville', c1: '#ffc51f', c2: '#22201c', sh: '#22201c', tx: '#22201c' },
-  port: { n: 'Les Dauphins', a: 'Le dauphin', v: 'Port-Dauphin', c1: '#63c7f2', c2: '#ffffff', sh: '#ffffff', tx: '#0d3b57' },
-  nord: { n: 'Les Loups', a: 'Le loup', v: 'Loupmont', c1: '#22386f', c2: '#dfe6f2', sh: '#dfe6f2', tx: '#ffffff' },
-  est: { n: 'Les Renards', a: 'Le renard', v: 'Renardville', c1: '#f2702a', c2: '#ffffff', sh: '#3a2a22', tx: '#ffffff' } };
+  main: { n: 'Frogcity', a: 'La grenouille', v: 'Maple City', c1: '#23a455', c2: '#ffffff', sh: '#ffffff', tx: '#ffffff' },
+  ouest: { n: 'Les Abeilles', a: 'L’abeille', v: 'Cactus Valley', c1: '#ffc51f', c2: '#22201c', sh: '#22201c', tx: '#22201c' },
+  port: { n: 'Les Dauphins', a: 'Le dauphin', v: 'Coral Beach', c1: '#63c7f2', c2: '#ffffff', sh: '#ffffff', tx: '#0d3b57' },
+  nord: { n: 'Les Loups', a: 'Le loup', v: 'Frostwood', c1: '#22386f', c2: '#dfe6f2', sh: '#dfe6f2', tx: '#ffffff' },
+  est: { n: 'Les Renards', a: 'Le renard', v: 'Greenfield', c1: '#f2702a', c2: '#ffffff', sh: '#3a2a22', tx: '#ffffff' } };
 const ofClub = (k) => CLUBS[k].n.replace(/^Les /, 'des ').replace(/^(?!des )/, 'de '); // « des Loups », « de Frogcity »
 const CK = Object.keys(CLUBS), CLUB_FEE = 150; // monthly membership (30 game days), both sports
 const poly = (g, P, f, s, w) => { g.beginPath(); P.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](p[0], p[1])); g.closePath(); if (f) { g.fillStyle = f; g.fill(); } if (s) { g.strokeStyle = s; g.lineWidth = w || 3; g.lineJoin = 'round'; g.stroke(); } };
