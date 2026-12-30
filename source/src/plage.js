@@ -61,5 +61,5 @@ export function makeBeach(X) {
     const t = performance.now() / 1000; for (const c of CROWD) { if (c.ball) continue; if (c.k === 'marche') walker(c, dt); else if (c.k === 'nage') swimmer(c, dt, t); } if (BALL) ballTick(dt); }
   function pose() { const t = performance.now() / 1000, me = X.player; if (S.on && me.ch && !me.inCar && !X.inside) body(me.ch, me.pos.x, me.pos.z, S.lv, me.heading, S.k, S.ph, t);
     for (const c of CROWD) { if (c.k === 'nage') { if (c.near < 90 || !c.once) { c.once = 1; body(c, c.x, c.z, SEA_Y, c.h, c.sk ?? 0, c.ph, t); } } else if (c.ball && c.up > 0.02) { const h = c.o.rotation.y, B = bonesOf(c), u = c.up; F.set(sin(h), 0, cos(h)); R.set(-cos(h), 0, sin(h)); c.o.updateMatrixWorld(true); for (const [sg, s] of [[1, 'R'], [-1, 'L']]) { aim(B['Arm' + s], B['ForeArm' + s], mix(v1, 0.55 * u, lerp(-1, 0.75, u), sg * 0.35)); aim(B['ForeArm' + s], B['Hand' + s], mix(v1, 0.35 * u, lerp(-1, 1, u), -sg * 0.1 * u)); } } } }
-  return { ground, speed, limit, tick, pose, water, get S() { return S; }, get CROWD() { return CROWD; }, get BALL() { return BALL; }, wanted, zone, startBall, add };
+  return { ground, speed, limit, tick, pose, water, body, get S() { return S; }, get CROWD() { return CROWD; }, get BALL() { return BALL; }, wanted, zone, startBall, add };
 }

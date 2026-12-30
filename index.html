@@ -2,6 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta name="coop" content="">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <title>Cartoon City</title>
@@ -543,7 +544,7 @@ small.ko{color:#c0392b!important;font-weight:800}
 #scrMenu.on{display:flex!important;flex-direction:column}
 #scrMenu .mtop{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:auto}
 #start #menuWho{margin:0;text-align:right;font-size:clamp(12.5px,1.9vh,15px);line-height:1.35;color:#fff;text-shadow:0 1px 8px rgba(9,17,42,.65)}#menuWho b{display:block;font:400 clamp(18px,3.2vh,27px)/1.1 var(--ttl)}
-#scrMenu .dock{display:grid;grid-template-columns:1.55fr 1fr 1fr 1fr;gap:clamp(8px,1.1vw,16px);margin-top:14px}
+#scrMenu .dock{display:grid;grid-template-columns:1.55fr 1fr 1fr 1fr;gap:clamp(8px,1.1vw,16px);margin-top:14px}@media (orientation:landscape){#scrMenu .dock.tri{grid-template-columns:1.55fr 1fr 1fr}}
 #start .btn.mb{position:relative;display:block;height:clamp(104px,30vh,268px);min-height:0;padding:0;overflow:hidden;text-align:left;border-radius:clamp(15px,2.4vh,22px);background:#1c2c58;transition:transform .16s}
 #start .btn.mb:hover{transform:translateY(-4px)}#start .btn.mb.press{transform:scale(.98)}
 .mb>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 0}
@@ -571,7 +572,7 @@ small.ko{color:#c0392b!important;font-weight:800}
 #scrStyle .prev{align-self:flex-start;position:sticky;top:0;flex-basis:clamp(150px,30%,230px)}#scrStyle .prev img{width:100%}#pals .pal span.sel{box-shadow:0 0 0 3px var(--sun)}
 #scrBody>.row,#scrStyle>.row{position:sticky;bottom:calc(-1*clamp(16px,3.4vh,30px));margin:0 calc(-1*clamp(16px,2.4vw,32px)) calc(-1*clamp(16px,3.4vh,30px));padding:12px clamp(16px,2.4vw,32px);background:#15234c}
 @media (max-height:560px){#scrMenu .mfoot{margin-top:8px}#start>#scrMenu,#start>#scrTitle,#start>#scrLoad{padding-top:14px;padding-bottom:max(56px,env(safe-area-inset-bottom))}#ld{bottom:12px}}
-@media (orientation:portrait){.logo{width:min(78vw,520px)}.logo.sm{width:44vw}#scrMenu .dock{grid-template-columns:repeat(3,1fr)}#start .btn.mb{height:clamp(104px,17vh,190px)}#start .btn.mb.play{grid-column:1/-1}#start .mb>span{font-size:16px}#start .mb.play>span{font-size:32px}#start .mfoot #btnDelChar{margin-left:0}}
+@media (orientation:portrait){.logo{width:min(78vw,520px)}.logo.sm{width:44vw}#scrMenu .dock{grid-template-columns:repeat(3,1fr)}#scrMenu .dock.tri{grid-template-columns:repeat(2,1fr)}#start .btn.mb{height:clamp(104px,17vh,190px)}#start .btn.mb.play{grid-column:1/-1}#start .mb>span{font-size:16px}#start .mb.play>span{font-size:32px}#start .mfoot #btnDelChar{margin-left:0}}
 @media (prefers-reduced-motion:reduce){#art img,#ldBar,#start .btn{transition:none!important}}
 
 /* ===== premium needs card (Dec 2026): wallet, clock, needs with the UI pack icons ===== */
@@ -680,6 +681,13 @@ body.touch #needs.v2{background:linear-gradient(180deg,rgba(22,30,52,.95),rgba(1
 @media (max-height:520px){#phCall{padding:8px 8px 6px;gap:5px}#phCall .pchg{width:36px;height:36px}#phCall .pchg svg{width:28px;height:28px}#phCall.on .pcav{width:34px;height:34px}#phCall.on .pchd{grid-template-columns:34px 1fr}}
 @media (prefers-reduced-motion:reduce){#phCall:not(.on) .pcav{animation:none}}
 .bkc{display:block;width:100%;height:auto;border-radius:14px;filter:drop-shadow(0 6px 10px rgba(16,26,56,.24))}#menu.px[data-px=cartes]{height:auto!important;max-height:calc(100dvh - 28px)!important}.bkg{flex:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(236px,1fr));gap:14px;align-items:stretch}.bko{background:var(--card);border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:9px}.bko.on{box-shadow:inset 0 0 0 3px #2e9e57}.bkt{flex:1}.bkp{margin:0;font-size:13px;color:#4a5a7c;font-weight:600}.bkp b{font-size:21px;font-weight:800;color:var(--ink)}.bkd{margin:2px 0 8px;font-size:13px;color:#4a5a7c}.bkt ul{list-style:none;margin:0;padding:0;display:grid;gap:7px}.bkt li{display:grid;grid-template-columns:20px 1fr;gap:8px;font-size:12.5px;line-height:1.35;font-weight:600;color:var(--ink)}.bkt li .pi,.bkt li img{width:20px;height:20px}.bkf{display:grid;gap:4px}.bkf small{font-size:12px;color:#8a4a12;text-align:center}.bkm{margin:2px 0 6px}.bkm .bkc{border-radius:9px}
+.cow{display:grid;grid-template-columns:1fr 1fr;gap:14px;text-align:left}.cow section{background:#eef3fb;border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}.cow h2{margin:0;font-size:18px;color:#17304f}#scrCoop .cow p{margin:0;font-size:14px;line-height:1.4;color:#44546f;opacity:1}#scrCoop .cow h2{color:#17304f}#scrCoop .cow input{background:#fff!important;color:#17233f!important;border:2px solid #9fb0cd!important}#scrCoop .cow input::placeholder{color:#64728c}.cow .btn{margin-top:auto}.cow form{display:flex;gap:8px;flex-wrap:wrap}.cow form input{flex:1 1 130px;min-width:0;text-transform:uppercase;letter-spacing:2px;font-weight:800}.cow form input::placeholder{text-transform:none;letter-spacing:0;font-weight:500}#coList{display:grid;gap:6px}#coList:empty{display:none}
+#cclog{position:fixed;left:14px;top:176px;width:min(320px,44vw);z-index:30;display:flex;flex-direction:column;gap:4px;pointer-events:none}#cclog p,.ccbox p{margin:0;font-size:14px;line-height:1.35;overflow-wrap:anywhere}#cclog p{background:rgba(16,24,44,.78);color:#fff;border-radius:10px;padding:5px 10px;align-self:flex-start;max-width:100%;transition:opacity .7s}#cclog p.out{opacity:0}#cclog b{color:#7fe3f7;margin-right:6px}#cclog .sys{color:#c9d4ea;font-size:13px}
+#ccform{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:62;display:flex;gap:8px;width:min(560px,calc(100vw - 24px));background:#fff;border-radius:14px;padding:8px;box-shadow:0 14px 40px rgba(6,12,30,.45)}#ccform input,.ccf input,.ccode input{flex:1;min-width:0;border:2px solid #cfd9ea;border-radius:10px;padding:8px 10px;font:600 15px/1.2 inherit;font-family:inherit;color:#17233f;background:#fff}#ccform button,.ccf button,.ccode button{border:0;border-radius:10px;padding:0 14px;min-height:38px;background:#ffd23f;color:#1b2440;font-weight:800;font-family:inherit;font-size:14px;cursor:pointer}
+#hbChat{position:relative}#hbChat img{width:24px;height:24px;display:block;margin:auto}#hbChat i{position:absolute;right:-4px;top:-4px;min-width:18px;height:18px;border-radius:9px;background:#d7263d;color:#fff;font:800 11px/18px inherit;font-style:normal;text-align:center;padding:0 4px}#hbChat i:empty{display:none}
+.ccbox{background:#fff;border-radius:12px;padding:8px;height:min(300px,46vh);overflow-y:auto;display:flex;flex-direction:column;gap:6px}.ccbox p{background:#eaf0fa;color:#17233f;border-radius:10px;padding:6px 9px;align-self:flex-start;max-width:88%;font-size:13px}.ccbox b{display:block;font-size:11.5px;color:#0b6f8c}.ccbox .me{align-self:flex-end;background:#d9f2df}.ccbox .sys{background:none;color:#5a6884;align-self:center;font-size:12px;padding:2px}.ccf,.ccode{display:flex;gap:6px;margin-top:8px}.ccf input,.ccode input{font-size:13px;padding:7px 8px}.ccode input{text-transform:uppercase}.ccode input::placeholder{text-transform:none}.ccf button,.ccode button{font-size:12.5px;padding:0 10px}
+@media (max-height:520px){#cclog{top:114px;width:min(270px,38vw)}#cclog p{font-size:12.5px;padding:4px 8px}.cow section{padding:10px 12px;gap:7px}#scrCoop{padding:12px 16px;gap:8px}#scrCoop .lead{font-size:13px;margin:0}#scrCoop .ct{font-size:22px;margin:0}#scrCoop .btn{min-height:40px;padding:6px 14px;font-size:15px}#scrCoop .row{margin-top:6px}}
+#nameErr{margin:0;min-height:18px;font-size:13px;font-weight:700;color:#b3261e}#menuWho span{display:block;font-weight:700}
 @media (max-height:520px){#menu.px[data-px=cartes]{max-height:calc(100dvh - 12px)!important}.bkg{grid-template-columns:repeat(4,minmax(174px,1fr));gap:8px;overflow-x:auto}.bko{padding:7px;gap:5px;border-radius:14px}.bkc{border-radius:10px}.bkd{display:none}.bkp{margin-bottom:5px}.bkp b{font-size:18px}.bkt ul{gap:4px}.bkt li{grid-template-columns:17px 1fr;gap:6px;font-size:12px;line-height:1.25}.bkt li .pi,.bkt li img{width:17px;height:17px}}
 .depb{background:var(--card);border-radius:14px;padding:9px 12px;display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:4px 12px;align-items:center}.depb .vpic{width:96px;height:66px;overflow:hidden;border-radius:10px}.depb .vpic .vth{height:66px!important}.depb b{display:block;font-size:15px;font-weight:800;color:var(--ink)}.depb p{margin:2px 0;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#24386f}.depb p img,.depb p .pi{width:18px;height:18px}.depb small{display:block;font-size:12px;line-height:1.35;color:var(--mut,#5b6b8c)}.depb>em{font-style:normal;font-weight:800;font-size:16px;color:#1b7a3d;white-space:nowrap}.depb.ok{box-shadow:inset 0 0 0 2px #2e9e57}
 .depg{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}#menu.px button.depp{background:var(--card);border:0;border-radius:14px;padding:10px 8px;display:grid;justify-items:center;gap:2px;text-align:center;min-height:0;color:var(--ink)}#menu.px button.depp img{width:64px;height:54px;object-fit:contain}#menu.px button.depp b{font-size:14px;font-weight:800}#menu.px button.depp small{font-size:12px;line-height:1.25;color:#4a5a7c;min-height:30px;display:grid;align-items:center}#menu.px button.depp em{font-style:normal;font-weight:800;font-size:13px;background:#ffd23f;color:#17203a;border-radius:8px;padding:3px 9px}#menu.px button.depp.on{box-shadow:inset 0 0 0 2px #2e9e57}#menu.px button.depp.on em{background:#d6f2df;color:#1b7a3d}
@@ -989,12 +997,12 @@ body.penm #touchUI,body.penm #prompt,body.penm #help,body.penm #mission,body.pen
     <div id="account"><span id="accStatus">…</span>
       <div id="accForm"><input id="accEmail" type="email" placeholder="e-mail" autocomplete="email"><input id="accPw" type="password" placeholder="mot de passe" autocomplete="current-password"><button id="accIn" class="btn pri">Connexion</button><button id="accUp" class="btn">Créer un compte</button></div>
       <button id="accOut" class="btn" style="display:none">Déconnexion</button></div>
-    <div class="row"><button class="btn" data-go="scrTitle">Retour</button><button class="btn" id="accNext">Continuer sans compte</button></div>
+    <div class="row"><button class="btn" data-go="scrTitle">Retour</button><button class="btn" id="accNext" style="display:none">Continuer</button></div>
   </div>
   <div class="card scr" id="scrSex">
     <div class="steps" aria-label="Étape 1 sur 3"><b class="on"></b><b></b><b></b></div><h1 class="ct">Qui es-tu ?</h1>
     <div class="sexrow"><button class="sexb" data-sex="h"><b>Homme</b></button><button class="sexb" data-sex="f"><b>Femme</b></button></div>
-    <input id="charName" maxlength="18" placeholder="Ton prénom">
+    <input id="charName" maxlength="18" placeholder="Ton pseudonyme" autocomplete="off"><p id="nameErr" role="alert"></p>
     <div class="row"><button class="btn" data-go="scrAcc">Retour</button><button class="btn pri" id="sexOk">Continuer</button></div>
   </div>
   <div class="card scr wide" id="scrBody">
@@ -1011,12 +1019,18 @@ body.penm #touchUI,body.penm #prompt,body.penm #help,body.penm #mission,body.pen
   <div class="scr" id="scrMenu">
     <div class="mtop"><svg class="logo sm" viewBox="-44 -90 3930 1910" role="img" aria-label="Cartoon City"><use href="#lg"/></svg><p id="menuWho"></p></div>
     <div class="dock">
-      <button class="btn mb play go" onclick="startGame(false)"><img id="mbMe" alt="" style="visibility:hidden"><span>Jouer solo<small id="mbSave">Commence ta vie en ville</small></span></button>
-      <button class="btn mb" id="btnOnline"><img src="ui/art/v_ligne.webp" alt=""><span>Jouer en ligne<small>Avec d’autres joueurs</small></span></button>
-      <button class="btn mb" data-go="scrSex"><img src="ui/art/v_perso.webp" alt=""><span>Mon personnage<small>Prénom, corps, tenue</small></span></button>
+      <button class="btn mb play go" onclick="startGame(false)"><img id="mbMe" alt="" style="visibility:hidden"><span>Jouer<small id="mbSave">Commence ta vie en ville</small></span></button>
+      <button class="btn mb" id="btnOnline"><img src="ui/art/v_ligne.webp" alt=""><span>Jouer en coop<small>Avec tes amis, jusqu’à 6</small></span></button>
+      <button class="btn mb" data-go="scrSex"><img src="ui/art/v_perso.webp" alt=""><span>Mon personnage<small>Pseudonyme, corps, tenue</small></span></button>
       <button class="btn mb" onclick="startGame(true)"><img src="ui/art/v_visite.webp" alt=""><span>Visiter<small>Caméra libre sur les 5 villes</small></span></button>
     </div>
     <div class="mfoot"><button class="btn" id="btnSet"><img src="ui/ic/settings.png" alt="">Paramètres</button><button class="btn" id="btnQuit"><img src="ui/ic/close.png" alt="">Quitter</button><button class="btn" id="btnDelChar"><img src="ui/ic/trash.png" alt=""><span>Supprimer mon personnage</span></button></div>
+  </div>
+  <div class="card scr wide" id="scrCoop">
+    <h1 class="ct">Jouer en coop</h1><p class="lead">Jusqu’à 6 amis dans la même ville. Chacun garde son argent, son entreprise et ses bâtiments.</p>
+    <div class="cow"><section><h2>Ouvrir ma ville</h2><p>Tu reçois un code de 5 signes à donner à tes amis.</p><button class="btn pri" id="coOpen">Ouvrir ma ville</button></section>
+      <section><h2>Rejoindre un ami</h2><form id="coForm"><input id="coCode" maxlength="7" placeholder="Code de la partie" autocomplete="off" autocapitalize="characters" aria-label="Code de la partie"><button class="btn pri">Rejoindre</button></form><div id="coList"></div></section></div>
+    <div class="row"><button class="btn" data-go="scrMenu">Retour</button></div>
   </div>
   <div class="card scr wide" id="scrSet">
     <h1 class="ct">Paramètres</h1>
@@ -1087,6 +1101,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261230b" defer></script>
+<script src="city.js?v=20261231b" defer></script>
 </body>
 </html>

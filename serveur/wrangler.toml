@@ -1,0 +1,16 @@
+name = "cartoon-city-coop"
+main = "src/index.js"
+compatibility_date = "2026-07-15"
+
+[vars]
+SUPABASE_URL = "https://oedocghuqyqksrtbopdk.supabase.co"
+SUPABASE_CLE = "sb_publishable_8c8Ds6ytzlzUib4EJXoAIg_BDeUUXlm"
+ORIGINES = "https://cartoon-city.vercel.app, https://cartoon-city-git-coop-dredjis-projects.vercel.app"
+
+[[durable_objects.bindings]]
+name = "SALON"
+class_name = "Salon"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Salon"]
