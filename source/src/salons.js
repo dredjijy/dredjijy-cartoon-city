@@ -57,7 +57,7 @@ export function makeSalons(X) {
     // by the entrance: self-service of small items on the left, till on the right
     { const S1 = [{ n: ['I_Lamp_03', 'I_Lamp_04'], r: [1, 2] }, { n: ['I_Lamp_05'], r: [2, 3] }, { n: ['I_PhotoFrame'], r: [2, 4] }, { n: ['I_Candle_02', 'I_Candle_01'], r: [3, 5] }], S2 = [{ n: ['I_Cup_01', 'I_Cup_03', 'I_Cup_05'], r: [3, 6] }, { n: ['I_Plate_03', 'I_Plate_05'], r: [2, 4] }, { n: ['I_Pot_01', 'I_Pot_02'], r: [2, 3] }, { n: ['I_Clock_01'], r: [1, 2] }], S3 = [{ n: ['I_Flower_01', 'I_Flower_02'], r: [2, 4] }, { n: ['I_Pot_01'], r: [2, 3] }];
       for (let k = 0; k < 5; k++) X.stow(X.atWall('S', 'R_StandShelf_1_A', 1.4 + k * 1.02), k % 2 ? S2 : S1, { rows: 2, sep: 0.04 }); for (const z of [23.4]) for (let k = 0; k < 4; k++) X.stow(X.iput('R_StandShelf_1_A', 2.0 + k * 1.02, z, PI / 2), k % 2 ? S3 : S2, { rows: 2, sep: 0.04 }); X.labelAt('Décoration', 3.6, 21.75); r.poi.push({ x: 2.6, z: 25.4, face: PI }, { x: 4.6, z: 25.4, face: 0 }, { x: 3.4, z: 24.5, face: PI }); }
-    X.counter(21.6, 24.2, 3); X.roomNPC(21.6, 23.55, 'Idle_A-loop', 0); X.labelAt('Caisse · livraison', 21.6, 21.75); X.PLANT('large', 26.4, 26.4); X.PLANT('large', 10.4, 26.6); X.PLANT('large', 17.2, 26.6); X.labelAt('Suis le parcours', 13.75, 18.65);
+    X.counter(21.6, 25.2, 3, -1); X.roomNPC(21.6, 26.05, 'Idle_A-loop', PI); X.labelAt('Caisse · livraison', 21.6, 27.2, PI); X.PLANT('large', 26.4, 26.4); X.PLANT('large', 10.4, 26.6); X.PLANT('large', 17.2, 26.6); X.labelAt('Suis le parcours', 13.75, 18.65);
     X.roomNPC(6.5, 20.0, 'LookingAround-loop', 0.6); r.hallBox = [10, 18, 21.5, 25.5]; r.showroom = 'meubles';
   }
 

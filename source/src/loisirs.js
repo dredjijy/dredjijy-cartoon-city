@@ -52,7 +52,7 @@ const mat = (c, o) => { const k = c + JSON.stringify(o || 0); return mat[k] || (
 const SITES = [
   { id: 'c_main', k: 'complexe', c: 'main', x: 110, z: 450, f: [0, -1] }, { id: 'c_nord', k: 'complexe', c: 'nord', x: 226, z: -1562, f: [-1, 0] }, { id: 'c_ouest', k: 'complexe', c: 'ouest', x: -1302, z: -34, f: [-1, 0] }, { id: 'c_est', k: 'complexe', c: 'est', x: 1302, z: 118, f: [1, 0] }, { id: 'c_port', k: 'complexe', c: 'port', x: 226, z: 1682, f: [-1, 0] },
   { id: 't_main', k: 'tennis', c: 'main', x: 181, z: 445, f: [0, -1] }, { id: 't_port', k: 'tennis', c: 'port', x: -165, z: 1721, f: [1, 0] }, { id: 'jeux', k: 'jeux', c: 'main', x: 219, z: 445, f: [0, -1] },
-  { id: 'golf', k: 'golf', c: 'campagne', x: 494, z: 56, f: [0, -1] }, { id: 'circuit', k: 'circuit', c: 'campagne', x: -504, z: 56, f: [0, -1] } ];
+  { id: 'golf', k: 'golf', c: 'campagne', x: 494, z: 58.2, f: [0, -1] }, { id: 'circuit', k: 'circuit', c: 'campagne', x: -504, z: 58.2, f: [0, -1] } ];
 const SZ = { complexe: [100, 46], tennis: [34, 36], jeux: [34, 36], golf: [60, 46], circuit: [60, 46] };
 const SVC = { gymnase: { label: '🏀 Gymnase', color: '#ef6c00', n: 0, m: 'Building_22_2' }, clubfoot: { label: '⚽ Club de football', color: '#2e7d32', n: 0, m: 'Building_1_1' }, tennis: { label: '🎾 Club de tennis', color: '#7cb342', n: 0, m: 'Building_25_11' }, jeux: { label: '♟️ Salle de jeux', color: '#8e24aa', n: 0, m: 'Building_19_2' }, golf: { label: '⛳ Club de golf', color: '#00897b', n: 0, m: 'Building_17_1' }, circuit: { label: '🏁 Circuit de course', color: '#c62828', n: 0, m: 'Building_Fabric_3' } };
 // ---- stations of the towns (26 Dec 2026): one place gathers the station, the car park, the dealership, the freight depot and the turning area of the lorries.
@@ -62,7 +62,7 @@ for (const [c, tx, tz, f, S, R] of GARES) { const add = (id, k, a0, a1, w0, w1, 
   add('gare', 'gare', GA.L, GA.R, 7.65, R - 7.2); add('fret', 'fret', 50.8, 61.2, 7.65, R - 13.8, { raw: 1 }); add('haie', 'haie', 16.4, 50.6, 7.4, 8.7, { raw: 1 }); add('retour', 'retour', 61.5, 77, 5, R - 4.2, { raw: 1 }); [[-117, -88.6], [-79.4, -32.6], [-23.4, 23.4], [32.6, 77]].forEach(([a, b], i) => add('bande' + i, 'bande', a, b, R + 4.3, S - 4.3, { raw: 1 })); }
 SITES.push({ id: 'quai_main', k: 'quai', c: 'main', f: [1, 0], x: -438.5 + 10.95, z: 280, W: 62, D: 6.5, a0: 0, w0: 10.95, raw: 1 });
 SITES.forEach((p, i) => { const [W, D] = SZ[p.k] || [p.W, p.D], al = p.f[1] !== 0; p.i = i; p.W = W; p.D = D; p.w = al ? W : D; p.d = al ? D : W; p.a = atan2(p.f[0], p.f[1]); });
-const inSite = (x, z, m = 1.5) => SITES.some(p => abs(x - p.x) < p.w / 2 + m && abs(z - p.z) < p.d / 2 + m);
+const inSite = (x, z, m = 3.8) => SITES.some(p => abs(x - p.x) < p.w / 2 + m && abs(z - p.z) < p.d / 2 + m);
 const siteName = (p) => ({ complexe: 'Complexe sportif ' + (CLUBS[p.c] || {}).n, tennis: 'Club de tennis', jeux: 'Salle de jeux', golf: 'Club de golf', circuit: 'Circuit de course', gare: 'Gare ' + ({ nord: 'du Nord', ouest: 'de l’Ouest', est: 'de l’Est', port: 'du Port' }[p.c] || '') })[p.k] || '';
 const SY = 0.5, RT = new Map(); // height of the sites (low wall around, like the plots of the towns); what is built in the world
 // ---- football ground, also used by the match (centre 0,0): 48 x 32 m, goals 5 x 2 m
