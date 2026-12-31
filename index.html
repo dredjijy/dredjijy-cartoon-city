@@ -744,6 +744,19 @@ body.touch #needs.v2{background:linear-gradient(180deg,rgba(22,30,52,.95),rgba(1
 .rds>.rdst{flex:1 1 0;min-height:0;margin:0 -14px;background:#2b4a8f}#menu.px .pxh .rdhi{width:58px;height:34px;object-fit:contain;filter:drop-shadow(0 1px 0 rgba(255,255,255,.18))}
 .rdt ol{display:flex;justify-content:space-between;list-style:none;margin:6px 0 0;padding:0;font-size:12.5px;font-weight:700;color:#93a1c9}.rdt li.on{color:var(--sun)}.rdt li.ok{color:#fff}
 .rdn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:24px}.rdn>.pi{width:72px;height:72px}#menu.px:has(.rdn){width:min(620px,calc(100vw - 28px))!important;height:min(400px,calc(100dvh - 28px))}.rdn b{font-size:22px;font-weight:800}#menu.px .rdn p{margin:0 0 8px;color:var(--mut);font-size:14.5px;max-width:44ch}
+/* clothes shop, hairdresser, wardrobe (31 Dec 2026) */
+.btq .bqg{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px}
+#menu.px button.bqc{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 6px 9px;border-radius:14px;background:var(--card);border:2px solid transparent;box-shadow:0 0 0 1px var(--line);text-align:center;color:var(--ink);min-height:0;transition:border-color .14s,background .14s}
+#menu.px button.bqc:hover:not(:disabled){background:#f4f7fd}#menu.px button.bqc.on{border-color:var(--sun);background:#fff8e2;box-shadow:0 0 0 1px var(--sun)}
+.bqi{display:block;width:100%;aspect-ratio:1;border-radius:9px;background:linear-gradient(#e9eff9,#d5dff0);overflow:hidden}.bqi img{width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .16s}.bqi img.on{opacity:1}
+.bqc b{font-size:13px;line-height:1.2;font-weight:800;margin-top:6px;text-wrap:balance}.bqc small{font-size:12.5px;font-weight:700;color:var(--mut);font-variant-numeric:tabular-nums}.bqc.own small{color:#1c7a45}
+.bqd{display:flex;flex-direction:column;gap:9px;padding:11px 12px;border-radius:14px;background:var(--card);box-shadow:0 0 0 1px var(--line)}
+.bqp{display:grid;grid-template-columns:84px 1fr;align-items:start}.bqp>div{display:flex;gap:6px;flex-wrap:wrap}.bqp>b{font-size:13px;line-height:27px;font-weight:800;color:var(--ink)}
+#menu.px .bqp button,#menu.px .bqh button{width:27px;height:27px;min-height:0;padding:0;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(20,30,60,.22);flex:none}#menu.px .bqp button.on,#menu.px .bqh button.on{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--ink)}
+#menu.px .bqp button.no,#menu.px .bqh button.no{background:linear-gradient(135deg,#fff 46%,#d6483d 46% 54%,#fff 54%)}
+.bqh{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:14px;padding:6px 4px}#menu.px .bqh button{width:auto;height:56px;border-radius:14px}#menu.px .bqh button.no{background:var(--card);grid-column:span 2;text-align:center;font-weight:800;font-size:13.5px;color:var(--ink)}
+.bqt{flex:1 1 150px;min-width:0;display:flex;flex-direction:column;justify-content:center;line-height:1.25}.bqt b{font-size:15px;font-weight:800;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bqt span{font-size:13.5px;font-weight:700;color:var(--mut);font-variant-numeric:tabular-nums}
+@media(max-height:480px){.btq .bqg{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:7px}.bqc b{font-size:12px}.bqd{padding:6px 10px;gap:0}.bqp{grid-template-columns:76px minmax(0,1fr)}.bqp>div{flex-wrap:nowrap;overflow-x:auto;padding:5px;scrollbar-width:none}.bqp>b{font-size:12px;line-height:35px}#menu.px .bqp button{width:25px;height:25px}.bqt b{font-size:13.5px}.bqt span{font-size:12.5px}#menu.px .bqh button{height:44px}}
 .pxb.split.tabd{grid-template-rows:auto minmax(0,1fr) auto}.pxb.split.tabd>.seg{grid-column:1/3;margin-bottom:12px}.pxb.split.tabd>.pxstage{grid-row:2/4}
 .rdcars{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}#menu.px .rdcars button{background:var(--card);border-radius:14px;padding:6px 10px 10px;border:2.5px solid transparent;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}#menu.px .rdcars button:hover:not(:disabled){background:#fff}#menu.px .rdcars button.on{border-color:#2f4fa8}.rdcars img{width:100%;height:78px;object-fit:contain}.rdcars b{display:block;font-size:14px;font-weight:800}.rdcars small{font-size:12.5px;color:var(--mut)}.rdcars .mine small{color:#167a43;font-weight:800}
 /* card of the ride on the game screen */
@@ -1194,6 +1207,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261231g" defer></script>
+<script src="city.js?v=20261231h" defer></script>
 </body>
 </html>
