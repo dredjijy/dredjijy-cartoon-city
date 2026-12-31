@@ -61,10 +61,10 @@ const RB = {}; // the bones of each model
 function rest(ch) { const m = X.skinned[ch.name], B = ch._sb || (ch._sb = bones(ch.o)), R = m ? RB[ch.name] || (RB[ch.name] = bones(m)) : null; if (R) for (const k of HELD) if (B[k] && R[k]) { B[k].quaternion.copy(R[k].quaternion); B[k].position.copy(R[k].position); } return B; }
 // worked out at the origin, looking along +Z, the hip joints at the height HIP. o: spread of the knees, tilt of the thighs, lean of the back, legs stretched, hands {x, y, z} measured from the hips
 function work(ch, o) {
-  const O = ch.o, P0 = O.position.clone(), Q0 = O.quaternion.clone(), pa = O.parent; if (ch.mixer) ch.mixer.update(0); const B = rest(ch); if (pa) pa.remove(O); O.position.set(0, 0, 0); O.quaternion.setFromEuler(new THREE.Euler(o.lean || 0, 0, 0)); O.updateMatrixWorld(true);
+  const O = ch.o, P0 = O.position.clone(), Q0 = O.quaternion.clone(), pa = O.parent, off = O.userData.mwOff; O.userData.mwOff = false; /* somebody out of the picture is not worked out any more (charCull): his pose was measured on bones that had not moved, and he stayed badly seated once he came into view */ if (ch.mixer) ch.mixer.update(0); const B = rest(ch); if (pa) pa.remove(O); O.position.set(0, 0, 0); O.quaternion.setFromEuler(new THREE.Euler(o.lean || 0, 0, 0)); O.updateMatrixWorld(true);
   for (const s of ['L', 'R']) { const g = s === 'L' ? 1 : -1, U = B['UpperLeg' + s], K = B['Leg' + s], F = B['Foot' + s], T = B['Toes' + s], N = T ? wp(T, new V3()).sub(wp(F, e)).normalize() : new V3(0, 0, 1); /* the foot as it stands on the ground */ const [tx, ty, tz] = o.thigh(g), [sx, sy, sz] = o.shin(g), [fx, fy, fz] = o.foot(g, N); along(U, K, tx, ty, tz); along(K, F, sx, sy, sz); along(F, T, fx, fy, fz);
     const A = B['Arm' + s], E = B['ForeArm' + s], H = B['Hand' + s]; if (A && E && H) { const [x, y, z] = o.hand(g), c = wp(B.UpperLegL, new V3()); reach(A, E, H, new V3(x, c.y + y, c.z + z), new V3(g * 0.8, o.elbow ?? -0.55, -0.45)); } }
-  const hip = wp(B.UpperLegL, new V3()), R = { q: HELD.filter((k) => B[k]).map((k) => [B[k], B[k].quaternion.clone(), B[k].position.clone()]), y: hip.y, z: hip.z, lean: o.lean || 0 }; if (pa) pa.add(O); O.position.copy(P0); O.quaternion.copy(Q0); return R;
+  const hip = wp(B.UpperLegL, new V3()), R = { q: HELD.filter((k) => B[k]).map((k) => [B[k], B[k].quaternion.clone(), B[k].position.clone()]), y: hip.y, z: hip.z, lean: o.lean || 0 }; if (pa) pa.add(O); O.position.copy(P0); O.quaternion.copy(Q0); O.userData.mwOff = off; return R;
 }
 const level = (g, N) => [N.x, N.y, N.z], upright = (g, N) => [g * 0.2, N.z, -N.y + 0.12]; // foot flat; heel on the ground, toes up
 // sitting on the seat S
@@ -81,9 +81,22 @@ function ground(ch, x, y, z, h, way = 0) {
     : { lean: -0.22, thigh: (g) => [g * 0.14, -0.02, 1], shin: (g) => [g * 0.08, -0.12, 1], foot: upright, hand: (g) => [g * 0.34, 0.11, -0.25], elbow: 0.1 });
   R.x = x; R.Z = z; R.Y = y + UNDER - R.y; R.h = h; R.g = y; hold(ch, R); return R;
 }
-function lie(ch, x, y, z, h, head, knee) { // on the back, the head raised as on a rolled towel (it is wide: it went into the sand); hands under the head or along the body, one knee up or not
-  const K = (g) => knee && g > 0, R = work(ch, { lean: -1.3, thigh: (g) => (K(g) ? [g * 0.1, 0.72, 0.68] : [g * 0.12, -0.18, 1]), shin: (g) => (K(g) ? [0, -0.86, 0.5] : [g * 0.06, -0.22, 1]), foot: (g, N) => (K(g) ? [0, -0.35, 1] : [g * 0.35, 1, 0.25]), hand: head ? (g) => [g * 0.1, 0.12, -0.72] : (g) => [g * 0.42, -0.1, 0.06], elbow: head ? 0.05 : -0.1 });
-  R.x = x; R.Z = z; R.Y = y + 0.19 - R.y; R.h = h; R.g = y; hold(ch, R); return R;
+// lowest points of the body once posed (skin, clothes and hair), measured on the vertices themselves: b back and seat, h head, l r the two legs from the knee down, a the arms; z0 z1: from the head to the feet
+const PART = (n) => (/^(Head|Neck)/.test(n) ? 'h' : /^(Arm|ForeArm|Hand|Shoulder)/.test(n) ? 'a' : /^(Leg|Foot|Toes)L/.test(n) ? 'l' : /^(Leg|Foot|Toes)R/.test(n) ? 'r' : 'b');
+function lows(ch, lean) {
+  const O = ch.o, P0 = O.position.clone(), Q0 = O.quaternion.clone(), pa = O.parent, R = { b: 9, h: 9, l: 9, r: 9, a: 9, z0: 9, z1: -9 }, v = new V3(), off = O.userData.mwOff; O.userData.mwOff = false; if (pa) pa.remove(O); O.position.set(0, 0, 0); O.quaternion.setFromEuler(new THREE.Euler(lean, 0, 0)); O.updateMatrixWorld(true);
+  O.traverse((m) => { if (!m.isSkinnedMesh || m.userData.hid) return; const G = m.geometry, A = G.attributes, I = G.index, N = I ? I.count : A.position.count, seen = new Set(), nm = m.skeleton.bones.map((b) => PART(b.name.replace(/[^A-Za-z]/g, ''))); m.skeleton.update();
+    for (let k = 0; k < N; k++) { const i = I ? I.getX(k) : k; if (seen.has(i)) continue; seen.add(i); let w = -1, g = 0; for (const c of ['getX', 'getY', 'getZ', 'getW']) if (A.skinWeight[c](i) > w) { w = A.skinWeight[c](i); g = A.skinIndex[c](i); } m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld); const q = nm[g]; if (v.y < R[q]) R[q] = v.y; if (v.z < R.z0) R.z0 = v.z; if (v.z > R.z1) R.z1 = v.z; } });
+  if (pa) pa.add(O); O.position.copy(P0); O.quaternion.copy(Q0); O.userData.mwOff = off; return R;
+}
+// lying on the back, centred on (x, z), the feet towards h: the seat, the heels, the arms and the back of the head all rest on the towel (31 Dec 2026: people hung above it, the head in the air).
+// Heads and hair are bigger than the backs: the lean, the slope of the legs and the height of the hands are looked for until everything touches, once per person
+const LAID = new Map();
+function lie(ch, x, y, z, h, head, knee) {
+  const key = ch.name + (head ? 'h' : '') + (knee ? 'k' : ''), K = (g) => knee && g > 0; let q = LAID.get(key), R; const found = !!q; q = q || { lean: -1.43, l: -0.12, r: -0.12, up: 0.72, hy: -0.12 };
+  const pose = () => work(ch, { lean: q.lean, thigh: (g) => (K(g) ? [g * 0.1, q.up, 0.68] : [g * 0.12, g > 0 ? q.l : q.r, 1]), shin: (g) => (K(g) ? [0, -0.92, 0.4] : [g * 0.06, g > 0 ? q.l : q.r, 1]), foot: (g, N) => (K(g) ? [0, -0.12, 1] : [g * 0.35, 1, 0.25]), hand: head ? (g) => [g * 0.13, 0.02, -0.7] : (g) => [g * 0.4, q.hy, 0.06], elbow: head ? 0.02 : -0.1 });
+  R = pose(); let m = lows(ch, q.lean); if (!found) { for (let i = 0; i < 7; i++) { const f = m.b; q.lean = max(-1.56, min(-1.2, q.lean - (m.h - f) / 0.85 * 0.8)); if (knee) q.up = max(0.2, min(1.6, q.up - (m.l - f) / 0.24 * 0.7)); else q.l = max(-0.5, min(0.3, q.l - (m.l - f) / 0.45 * 0.8)); q.r = max(-0.5, min(0.3, q.r - (m.r - f) / 0.45 * 0.8)); if (!head) q.hy = max(-0.3, min(0.1, q.hy - (m.a - f) * 0.8)); R = pose(); m = lows(ch, q.lean); } LAID.set(key, q); }
+  const mid = (m.z0 + m.z1) / 2; R.x = x - sin(h) * mid; R.Z = z - cos(h) * mid; R.Y = y - m.b; R.h = h; R.g = y; R.low = m; hold(ch, R); return R;
 }
 // every frame, after the animation: only the bones of the pose are put back, the head and the chest go on living
 function hold(ch, R, live = true) { const o = ch.o; if (R) ch._sit = R; else R = ch._sit; if (!R) return; o.position.set(R.x, R.Y, R.Z); if (R.lean) o.rotation.order = 'YXZ'; o.rotation.set(R.lean, R.h, 0); if (live || !R.on) { R.on = 1; for (const [b, r, s] of R.q) { b.quaternion.copy(r); b.position.copy(s); } } }
@@ -97,5 +110,5 @@ const inRoom = (ch, room, live) => { const o = ch.o, k = (ch._sit && ch._sit.key
 // no seat found there: sitting height of a chair, so that nobody stands through the furniture
 const loose = (x, y, z, h, up = 0.5) => ({ x, z, h, y: y + up, f: 0.22, b: null, kind: 'chaise', tab: null });
 function stand(ch, y) { const R = ch._sit; if (!R) return; ch._sit = null; rest(ch); ch.o.rotation.x = 0; ch.o.rotation.z = 0; ch.o.position.y = y ?? R.g ?? 0; }
-return { shape, spot, near, sit, inRoom, loose, ground, lie, hold, stand, work, IS };
+return { shape, spot, near, sit, inRoom, loose, ground, lie, lows, hold, stand, work, IS };
 }

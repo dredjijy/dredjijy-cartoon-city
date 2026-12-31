@@ -1,0 +1,27 @@
+// HAIL (31 Dec 2026, « une météo grêle qui met des dommages au véhicule de 10 % »). It falls during some of the showers, at the same time for everybody (horloge.js).
+// An alert comes 15 minutes of game before. After the first minutes, every vehicle of the player left outside loses 10 % of its condition, once per shower of hail; those in a garage lose nothing.
+export function makeHail(X) {
+  const { THREE } = X, { PI, floor, max, min, hypot, random, round } = Math, L = () => X.L, WARN = 15, GRACE = 8, DUR = 40, LOSS = 10;
+  let F = null; // a hail of the tests: { t0 } on the clock of the game
+  // what the sky does now: { on, id, in: minutes before it starts, left }
+  function state() { if (F) { const t = X.gameNow(); if (t >= F.t0 + DUR) F = null; else return { id: F.id, on: t >= F.t0, in: F.t0 - t, left: F.t0 + DUR - t, at: t - F.t0 }; } return X.CLK.on() ? X.CLK.hail(WARN, DUR) : null; }
+  const force = (wait = 0) => { F = { t0: X.gameNow() + wait, id: 'essai' + floor(random() * 1e6) }; return true; }, on = () => { const s = state(); return !!(s && s.on); };
+  const store = () => { const l = L(); return l.gre || (l.gre = {}); }, names = (A) => { const n = A.map((c) => c.name || 'Véhicule'); return n.length > 3 ? n.slice(0, 3).join(', ') + ' et ' + (n.length - 3) + ' de plus' : n.join(', '); };
+  const out = () => X.L.owned.filter((c) => c.obj && c.obj.parent && !X.GAR.safe(c) && !(X.inside && c === X.player.inCar)), kept = () => X.L.owned.filter((c) => X.GAR.safe(c) && c.obj.parent);
+  function warn(s) { const o = store(); if (o.w === s.id) return; o.w = s.id; const n = out().length; X.phoneNotify('Alerte grêle', 'La grêle arrive dans ' + max(1, round(s.in)) + ' min sur toutes les villes. ' + (n ? 'Mets ' + (n > 1 ? 'tes ' + n + ' véhicules' : 'ton véhicule') + ' dans un garage : dehors, ' + (n > 1 ? 'ils perdent ' : 'il perd ') + LOSS + ' % d’état' : 'Tes véhicules ne risquent rien')); X.banner('Alerte grêle dans ' + max(1, round(s.in)) + ' min', 2800); X.jrAdd('meteo', 'Alerte grêle', 'De gros grêlons sont attendus sur les cinq villes. Rentrez vos véhicules.', { k: 'grele' }); }
+  function hit(s) { const o = store(); if (o.d === s.id) return; o.d = s.id; const A = out(), K = kept(); for (const c of A) { X.carInit(c); c.hp = max(3, c.hp - LOSS); } if (A.length) { X.phoneNotify('Dégâts de la grêle', names(A) + ' : ' + (A.length > 1 ? 'chacun perd ' : '') + (A.length > 1 ? '' : '−') + LOSS + ' % d’état. Répare au garage' + (K.length ? '. À l’abri : ' + names(K) : '')); X.banner('La grêle abîme ' + (A.length > 1 ? 'tes ' + A.length + ' véhicules' : 'ton véhicule') + ' : −' + LOSS + ' %', 3000); X.saveGame(true); } else if (K.length) X.toast(K.length > 1 ? 'Tes véhicules sont à l’abri de la grêle' : 'Ton véhicule est à l’abri de la grêle', 'ok', 2800); }
+
+  // ---- hailstones: they fall fast, bounce once and roll on the ground around the camera
+  const N = X.MOBILE ? 260 : 620, S = { im: null, p: null, v: null, k: 0, white: null }; const M = new THREE.Matrix4();
+  function make() { const g = new THREE.IcosahedronGeometry(0.055, 0), im = (S.im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0xf4f9ff, roughness: 0.25, emissive: 0x9fb4c8, emissiveIntensity: 0.25 }), N)); im.frustumCulled = false; im.userData.dyn = 1; im.userData.keepIn = true; S.p = new Float32Array(N * 3); S.v = new Float32Array(N * 3); for (let i = 0; i < N; i++) { S.p[i * 3] = 1e6; S.v[i * 3 + 1] = 0; } X.scene.add(im); }
+  function fall(dt, k) { if (!S.im) make(); if (!S.im.parent) X.scene.add(S.im); S.im.visible = true; const c = X.camera.position, P = X.player.pos, R = 17, gy = X.player.inCar ? X.player.inCar.obj.position.y - 0.24 : X.groundY(P.x, P.z), p = S.p, v = S.v, n = floor(N * k); dt = min(dt, 0.05);
+    for (let i = 0; i < N; i++) { const a = i * 3; if (i >= n) { M.makeScale(0, 0, 0); S.im.setMatrixAt(i, M); continue; } let far = Math.abs(p[a] - P.x) > R || Math.abs(p[a + 2] - P.z) > R; if (v[a + 1] > 90) { v[a + 1] -= dt * 40; if (v[a + 1] <= 90 || far) far = true; else { M.makeTranslation(p[a], p[a + 1], p[a + 2]); S.im.setMatrixAt(i, M); continue; } } // 90 and more: lying on the ground for a moment
+      if (far) { p[a] = P.x + (random() * 2 - 1) * R; p[a + 2] = P.z + (random() * 2 - 1) * R; p[a + 1] = gy + 6 + random() * 16; v[a] = random() - 0.5; v[a + 1] = -17 - random() * 6; v[a + 2] = random() - 0.5; }
+      v[a + 1] -= 9.8 * dt; p[a] += v[a] * dt; p[a + 1] += v[a + 1] * dt; p[a + 2] += v[a + 2] * dt; if (p[a + 1] < gy + 0.05) { p[a + 1] = gy + 0.05; if (v[a + 1] < -8) { v[a + 1] = 2 + random() * 1.8; v[a] = (random() - 0.5) * 2.4; v[a + 2] = (random() - 0.5) * 2.4; } else v[a + 1] = 100 + random() * 50; }
+      M.makeTranslation(p[a], p[a + 1], p[a + 2]); S.im.setMatrixAt(i, M); }
+    S.im.instanceMatrix.needsUpdate = true; void c; }
+  let AC = 0; function tick(dt) { const s = state(); if (!s) { if (S.im && S.im.visible) S.im.visible = false; S.k = 0; return; } if (!s.on) { if (s.in <= WARN) warn(s); if (S.im) S.im.visible = false; return; }
+    if (s.at > GRACE) hit(s); S.k = min(1, S.k + dt * 0.5); if (!X.inside && !X.LEI.on()) fall(dt, S.k * min(1, s.left / 4)); else if (S.im) S.im.visible = false; void AC; }
+  const hud = () => { const s = state(); return !s ? '' : s.on ? 'Grêle, encore ' + max(1, round(s.left)) + ' min' : s.in <= WARN ? 'Grêle dans ' + max(1, round(s.in)) + ' min' : ''; };
+  return { state, on, tick, hud, force, stop: () => { F = null; }, LOSS };
+}
