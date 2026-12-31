@@ -1137,6 +1137,14 @@ body.menu #rech,body.menu #idh{display:none}
 @media (max-width:700px) and (min-height:521px){.sow{grid-template-columns:1fr;grid-template-rows:30px auto 1fr}.soe{grid-column:1}.sop{flex-direction:row;flex-wrap:wrap;align-items:center;padding:12px}.sof{width:84px;height:84px}.sos{flex:1 1 100%}.sos::before{display:none}.sog.m{grid-template-columns:1fr 1fr}.sov{width:84px;height:84px}.caw header{flex-wrap:wrap}.trh{grid-template-columns:1fr 1fr}.trh .pbar{grid-column:1/3}}
 @media (prefers-reduced-motion:reduce){.soj .pp.go{animation:none}#soin.no .sow,.soh.no .soj{animation:none}}
 
+/* lorries at work, waste, bus company (31 Dec 2026) */
+.crew.eng{grid-template-columns:104px 1fr;margin:0 0 12px;border:3px solid transparent;padding:12px 16px}.crew.eng.on{border-color:#e08a1e}.crew.eng .vpic{width:104px}.crew.eng .pi{width:46px;height:46px;justify-self:center}
+.wsg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.wsc{background:var(--card);border-radius:16px;padding:14px 12px 12px;display:grid;justify-items:center;gap:4px;text-align:center;box-shadow:0 2px 9px rgba(29,39,64,.1);border:3px solid transparent}.wsc i{width:58px;height:58px;border-radius:50%;background:#e4f3e4;display:grid;place-items:center}.wsc .pi{width:36px;height:36px}.wsc b{font-size:14.5px;line-height:1.2}.wsc small{color:var(--mut);font-size:12.5px;font-variant-numeric:tabular-nums}.wsc em{font-style:normal;font-weight:900;font-size:19px;color:#2e7d32;font-variant-numeric:tabular-nums}.wsc.rare{border-color:#e5b225}.wsc.rare i{background:#fff1c4}
+.gbh{display:grid;grid-template-columns:150px 1fr;gap:16px;align-items:center;background:#1565c0;color:#fff;border-radius:18px;padding:16px 20px;margin-bottom:12px}.gbh .vpic{width:150px}.gbh b{font-size:22px}.gbh p{margin:6px 0 0!important;color:#e3eefb!important;font-size:14.5px;line-height:1.4}
+.gbt{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.gbt article,.gbc{background:var(--card);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 2px 9px rgba(29,39,64,.1)}.gbt article>b,.gbv b{font-size:17px}.gbt small,.gbv small{color:var(--mut);font-size:12.5px;line-height:1.35}.gbt .cta{margin-top:auto}
+.gbf{list-style:none;margin:0;padding:0;display:grid;gap:0}.gbf li{display:grid;grid-template-columns:22px auto 1fr;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:13px}.gbf .pi{width:20px;height:20px}.gbf b{font-weight:800;font-variant-numeric:tabular-nums}.gbf li>span:last-child{color:var(--mut);text-align:right}.gbs{color:#e09a00;letter-spacing:1px;font-size:14px}.gbs i{font-style:normal;color:#cfd5df}
+.gbl{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin:12px 0}.gbc{border-top:7px solid #e53935}.gbc.c1{border-color:#1e88e5}.gbc.c2{border-color:#2e9e4f}.gbc header{display:flex;align-items:baseline;gap:8px}.gbc header b{font-size:17px;flex:1}.gbc header span{font-size:12.5px;color:var(--mut)}.gbc.on header span{color:#2e7d32;font-weight:800}.gbc .cta{margin-top:auto}.gbv{display:grid;grid-template-columns:96px 1fr;gap:10px;align-items:center}.gbv b,.gbv small{display:block}
+@media(max-height:520px){.gbh{grid-template-columns:104px 1fr;padding:10px 14px}.gbh .vpic{width:104px}.gbh b{font-size:18px}.gbh p{font-size:13px}.gbt article,.gbc{padding:10px;gap:5px}.gbf li{padding:3px 0}.wsg{grid-template-columns:repeat(auto-fill,minmax(124px,1fr))}.wsc i{width:42px;height:42px}.wsc .pi{width:26px;height:26px}}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1d2740"><link rel="apple-touch-icon" href="ui/app192.png"><meta name="mobile-web-app-capable" content="yes">
 </head>
@@ -1277,6 +1285,6 @@ document.getElementById('titleGo').onclick = function () { try { var d = documen
   document.querySelectorAll('#start .scr').forEach(function (s) { s.classList.toggle('on', s.id === 'scrAcc'); }); };
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
-<script src="city.js?v=20261231j2" defer></script>
+<script src="city.js?v=20270101a" defer></script>
 </body>
 </html>

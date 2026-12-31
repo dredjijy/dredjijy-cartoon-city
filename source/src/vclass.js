@@ -17,6 +17,11 @@ export const VTYPE = {
   amph: ['Amphibie', 60000, 100000, 220, 330, 24, 36, 2, 1000, 170, 0], clark: ['Chariot élévateur', 20000, 35000, 40, 80, 5, 7, 1, 0, 30, 1],
   golf: ['Voiturette', 3000, 8000, 5, 8, 6, 8, 2, 100, 12, 1], neige: ['Motoneige', 8000, 15000, 80, 170, 12, 17, 2, 30, 60, 0], moto: ['Moto', 7000, 26000, 70, 215, 5, 8, 2, 20, 24, 0],
   quad: ['Quad', 6000, 12000, 35, 70, 7, 10, 2, 30, 28, 0], motoel: ['Moto électrique', 20000, 40000, 110, 215, 9, 13, 2, 10, 30, 1], scoot: ['Scooter', 2000, 4500, 8, 20, 2.5, 3.5, 2, 25, 12, 0], velo: ['Vélo', 300, 1500, 0, 0, 0, 0, 1, 0, 0, 0] };
+// weight of an average vehicle of each class, in tonnes: which breakdown lorry can take it (31 Dec 2026)
+export const VTON = { cit: 1.1, berl: 1.5, suv: 2.1, van: 1.9, limo: 2.6, luxe: 2.2, coupe: 1.4, gt: 1.6, muscle: 1.7, coll: 1.3, hotrod: 1.2, buggy: 0.7, monster: 4.8, sup: 1.5, hyper: 1.6, course: 0.9, pick: 2.2, bus: 12, bus2: 14, scol: 10, semi: 16, port: 9, ord: 14, food: 4.5, cc: 3.4, fourg: 3.2, rem: 1.2, pomp: 15, dep: 8, tug: 4, blinde: 9, amb: 3.2, police: 1.7, tomb: 60, toupie: 13, benne: 12, tract: 5, amph: 8, clark: 3, golf: 0.4, neige: 0.25, moto: 0.2, quad: 0.3, motoel: 0.2, scoot: 0.1, velo: 0.02 };
+export const vTons = (n, type) => { let h = 7; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) % 997; const t = (VTON[type] || 1.5) * (0.9 + 0.2 * h / 997); return t < 1 ? Math.round(t * 100) / 100 : Math.round(t * 10) / 10; };
+// what each breakdown lorry can take, in tonnes: the small ones take cars, the flat beds vans, the big wreckers lorries and buses
+export const TOWT = { Emergency_016: 2.4, Emergency_013: 3.5, Emergency_007: 3.5, Emergency_004: 5, Emergency_003: 7.5, Emergency_008: 12, Emergency_002: 20 };
 // top speed and acceleration: the race cars stay in front of everything else
 export const VSPEED = { cit: [104, 122, 0.95], berl: [122, 146, 1.02], suv: [118, 142, 0.95], van: [96, 110, 0.75], limo: [126, 142, 0.85], luxe: [168, 188, 1.25], coupe: [150, 172, 1.22], gt: [178, 198, 1.42], muscle: [158, 182, 1.35], coll: [112, 134, 0.92], hotrod: [142, 162, 1.4], buggy: [98, 114, 1.15], monster: [92, 104, 1.05],
   sup: [204, 220, 1.68], hyper: [224, 242, 1.9], course: [250, 272, 2.15], pick: [114, 138, 0.92], bus: [80, 88, 0.45], bus2: [74, 82, 0.42], scol: [76, 84, 0.45], semi: [84, 94, 0.42], port: [84, 94, 0.48], ord: [68, 76, 0.42], food: [84, 92, 0.6], cc: [92, 104, 0.6], fourg: [96, 108, 0.7], pomp: [96, 108, 0.6], dep: [88, 98, 0.55], tug: [34, 40, 0.6], tract: [36, 46, 0.6], blinde: [84, 94, 0.55],
@@ -40,7 +45,7 @@ export const oldPrice = (t, r) => OLD[t] ? Math.round((OLD[t][0] + (OLD[t][1] - 
 
 // size of the lorries (26 Dec 2026, « comparé aux voitures et au joueur, les camions sont petits »): in the pack a small lorry is shorter than a car (3.75 m against 4 to 4.7 m) and hardly wider.
 // Growth of the length and height of each model, judged beside a car (4.3 m) and the player (1.6 m); the width follows up to 2.6 m, so that it keeps to its lane (4 m).
-const GROW = { Truck_003: 1.06, Truck_004: 1.2, Truck_005: 1.2, Truck_006: 1.15, Truck_008: 1.2, Truck_010: 1.2, Truck_019: 1.42, Truck_020: 1.42, // articulated lorries: 11.6 to 16 m
+const GROW = { Truck_001: 1.15, Truck_002: 1.15, Truck_003: 1.06, Truck_004: 1.2, Truck_005: 1.2, Truck_006: 1.15, Truck_008: 1.2, Truck_010: 1.2, Truck_019: 1.42, Truck_020: 1.42, // articulated lorries: 11.6 to 16 m
   Truck_021: 1.5, Truck_023: 1.5, Truck_026: 1.4, Truck_028: 1.55, Truck_029: 1.55, Truck_030: 1.59, Truck_022: 1.3, Truck_025: 1.3, // rigid lorries: 6 to 8.2 m; box vans: 5.8 m
   Construction_005: 1.4, Construction_008: 1.55, Construction_002: 1.25, Construction_004: 1.4, Truck_009: 1.35, Construction_007: 1.5, // tippers, mixers, refuse lorries
   Truck_014: 1.2, Truck_027: 1.4, Truck_016: 1.25, Emergency_001: 1.3, Emergency_006: 1.45, // food trucks, camper, fire engines
