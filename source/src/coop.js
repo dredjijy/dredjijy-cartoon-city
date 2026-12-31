@@ -28,7 +28,7 @@ export function makeCoop(X) {
     if (k === 'non') return refused(id);
     if (k === '+') { const q = m[1], old = S.P.get(q.id); if (old) gone(old, 1); come(q); X.RUE.came(); X.VOI.S.last = q.id; X.VOI.came(); S.sent = null; S.gsig = ''; if (!m[2] && !old) { X.toast(q.n + ' est entré dans la partie', 'ok', 2600); line(null, q.n + ' est entré'); } ui(); return; }
     if (k === 'c') { const n = id === S.id ? 'Toi' : p ? p.n : '?'; line(n, m[2]); if (id !== S.id && X.phoneApp() !== 'chat') { S.unread++; ui(); } return; }
-    if (!p) return; if (k === 'n') return X.RUE.read(p, m); if (k === 'i') return X.CLI.heard(p, m); if (k === 'e') return X.EQ.heard(p, [m[2], ...(Array.isArray(m[3]) ? m[3] : [])]); if (k === 'h') return X.RUE.hidden(p, m[2]); if (k === 'f' || k === 't') return X.VOI.read(p, k, m[2], m[3]);
+    if (!p) return; if (k === 'n') return X.RUE.read(p, m); if (k === 'i') return X.CLI.heard(p, m); if (k === 'e' && (m[2] === 'idc' || m[2] === 'pol')) return X.CTL.heard(p, m[3], m[2]); if (k === 'e') return X.EQ.heard(p, [m[2], ...(Array.isArray(m[3]) ? m[3] : [])]); if (k === 'h') return X.RUE.hidden(p, m[2]); if (k === 'f' || k === 't') return X.VOI.read(p, k, m[2], m[3]);
     if (k === '-') { S.riders.delete(id); if (S.ride && S.ride.p === p) getOut(1); line(null, p.n + ' est parti'); X.toast(p.n + ' a quitté la partie', 'warn', 2400); gone(p); X.RUE.left(id); X.EQ.left(id); ui(); }
     else if (k === 'p') foot(p, m); else if (k === 'v') drive(p, m); else if (k === 'g') garage(p, m[2]); else if (k === 'l') { p.ride = m[2] || 0; if (p.ride) { p.mode = 'ride'; S.riders.delete(id); } if (m[2] === S.id) S.riders.set(id, 1); else S.riders.delete(id); }
     else if (k === '@') direct(p, m[2], m[3]); }
@@ -87,7 +87,7 @@ export function makeCoop(X) {
   // ================================================================ getting in a friend's vehicle
   function target() { if (!on() || X.inside || X.player.inCar || X.player.onBus) return null; let b = null, bd = 4.6; for (const p of S.P.values()) if (p.mode === 'car' && p.car && !X.isRide(p.car.obj)) { const d = hypot(p.sx - X.player.pos.x, p.sz - X.player.pos.z); if (d < bd) { bd = d; b = p; } } return b; }
   const seats = (c) => { const v = c.vmp && X.VCAT.find((q) => q.n === c.vmp); return v && v.seats || (/Truck|Semi|Lorry/i.test(nameOf(c)) ? 2 : /Bus/i.test(nameOf(c)) ? 20 : 4); };
-  function direct(p, k, v) { const c = X.player.inCar; if (k === 'prise') return X.RUE.prise(v); if (X.VOI.direct(p, k, v) || X.ALY.direct(p, k, v)) return; if (k === 'eq') return X.EQ.heard(p, v);
+  function direct(p, k, v) { const c = X.player.inCar; if (k === 'prise') return X.RUE.prise(v); if (X.VOI.direct(p, k, v) || X.ALY.direct(p, k, v)) return; if (k === 'eq') return X.EQ.heard(p, v); if (k === 'police') return X.CTL.direct(p, v);
     if (k === 'monter') { const free = c ? seats(c) - 1 - S.riders.size : 0; if (!c) return send(['@', p.id, 'non', 'Le conducteur est descendu']); if (free < 1) return send(['@', p.id, 'non', 'Il n’y a plus de place']); S.riders.set(p.id, 1); send(['@', p.id, 'oui']); X.toast(p.n + ' monte avec toi', 'ok', 1800); return; }
     if (k === 'oui') { if (p.mode !== 'car' || !p.car || X.player.inCar || X.inside) { send(['l', 0]); return; } S.ride = { p }; X.player.onBus = { obj: p.car.obj, taxi: true, friend: 1 }; X.player.ch.o.visible = false; send(['l', p.id]); S.sent = null; X.banner('En route avec ' + p.n, 1600); return; }
     if (k === 'non') X.toast(v || 'Impossible de monter', 'warn', 2200); }
