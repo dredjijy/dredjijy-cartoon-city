@@ -14,7 +14,7 @@ const GAME = { ec: { n: 'Échecs', d: 'Tu joues les blancs', k: 'jec' }, da: { n
 const who = () => G.nm || WHO;
 let G = null, tm = 0; // game in progress: { g, lv, S, sel, last, msg, end }
 const open = () => { const m = document.getElementById('menu'); return m && m._px === 'tablej' && m.style.display !== 'none'; };
-function leave() { clearTimeout(tm); if (G && G.N) { const n = G.N; G = null; n.bye(); } X.closeMenu(); if (X.L.sitting) { X.L.sitting = null; X.standPose(X.player.ch); } }
+function leave() { clearTimeout(tm); if (G && G.N) { const n = G.N; G = null; n.bye(); } X.closeMenu(); if (X.L.sitting) { X.L.sitting = null; } }
 function sitPlay(seat) { X.L.sitting = seat; X.player.pos.set(seat.x, 0, seat.z); X.player.heading = seat.rot; draw(); next(); }
 function frame(sub) { const b = X.pxOpen('tablej', { ic: 'medal', title: G ? GAME[G.g].n : 'Table de jeu', sub }); const x = document.querySelector('#menu .pxx'); if (x) { let sure = 0; x.onclick = () => { if (G && G.S && !G.end && !sure) { sure = 1; x.classList.add('sure'); x.textContent = 'Quitter ?'; setTimeout(() => { sure = 0; x.classList.remove('sure'); x.textContent = '✕'; }, 2600); return; } if (G && !G.N && G.S) G = null; leave(); }; } return b; }
 function draw() { if (!G) return pickGame(); if (!G.S) return pickLevel(); G.g === 'ha' ? cards() : board(); }
