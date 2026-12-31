@@ -11835,7 +11835,7 @@ function updatePhone(dt) {
 }
 function initPhone() {
   const p = $('phone'); if (!p) return;
-  $('phBackBtn').onclick = phoneBack; $('phHomeBtn').onclick = phoneHome; $('phClose').onclick = () => togglePhone(false); { const big = (v) => { p.classList.toggle('big', v); const b = $('phBig'), t = v ? 'Réduire le téléphone' : 'Agrandir le téléphone'; b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-pressed', v); }; try { big(localStorage.getItem('cc_phbig') === '1'); } catch (e) {} $('phBig').onclick = () => { const v = !p.classList.contains('big'); big(v); try { localStorage.setItem('cc_phbig', v ? '1' : '0'); } catch (e) {} if (PH.open) phoneRender(); }; } // larger, and the choice is kept $('phOpen').onclick = () => togglePhone(true);
+  $('phBackBtn').onclick = phoneBack; $('phHomeBtn').onclick = phoneHome; $('phClose').onclick = () => togglePhone(false); { const big = (v) => { p.classList.toggle('big', v); const b = $('phBig'), t = v ? 'Réduire le téléphone' : 'Agrandir le téléphone'; b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-pressed', v); }; try { big(localStorage.getItem('cc_phbig') === '1'); } catch (e) {} $('phBig').onclick = () => { const v = !p.classList.contains('big'); big(v); try { localStorage.setItem('cc_phbig', v ? '1' : '0'); } catch (e) {} if (PH.open) phoneRender(); }; } /* larger, and the choice is kept */ $('phOpen').onclick = () => togglePhone(true);
   // the phone replaces the always-on map
   if (hud.mm) hud.mm.classList.add('hidden');
   addEventListener('keydown', (e) => { if (!game.on) return; if (e.code === 'KeyT' && !UI.open && document.activeElement.tagName !== 'INPUT') togglePhone(); else if (e.code === 'Escape' && PH.open) togglePhone(false); });
