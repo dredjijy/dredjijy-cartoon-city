@@ -1,9 +1,10 @@
 // CLOTHES, HAIR (31 Dec 2026): what somebody wears is no longer tied to his face. All the characters of the packs share exactly the same skeleton: the body of one (his clothes) and the hair of another
 // can be put on the head of a third. Everything is kept in the colours of the character, so that the save, the portrait, the identity card and the friends follow without any other change:
-//   colors.o  outfit: a model of the packs ('Character_6_1_1') or a painted one ('p:short:fleurs:12a5b8:ffffff')     colors.h  haircut ('' = shaved)     colors.b  beard ('' = none)     colors.a  hat
+//   colors.o  outfit: a model of the packs ('Character_6_1_1') or a painted one ('p:short:fleurs:12a5b8:ffffff')     colors.h  haircut ('' = shaved)     colors.b  beard ('' = none)     colors.a  hat, helmet or headset     colors.g  glasses ('' = none)
 // Painted outfits: the body of a pack model, its clothes painted front and back on a small picture (swimsuits, T-shirts with a drawing).
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { makeTetes } from './tetes.js';
 export function makeTenues(X) {
 const { PI, sin, cos, min, max, abs, floor, sign, round } = Math, V3 = THREE.Vector3, M4 = THREE.Matrix4;
 const matN = (m) => [].concat(m.material)[0].name || '', isHair = (m) => /Hair|Hat/.test(matN(m)), SKINS = new Set(['3,4', '2,4', '0,4', '1,4', '4,4']), OWN = { Character_5_4_1: '25,2' }, isSkin = (name, s) => SKINS.has(s) || OWN[name] === s; // one face of the pack takes its skin from another place of the picture: his body was painted pale under a dark face (31 Dec 2026)
@@ -112,16 +113,14 @@ const parse = (o) => { const [, k, p, a, b, x] = o.split(':'), H = (h, d) => (/^
 // ---------------------------------------------------------------- hair
 const own = (n) => n.replace(/^(\w+_\d+(?:_3(?=_1$))?).*$/, '$1'), CUTS = { crete: 'Character_2_1_1', coiffe: 'Character_5_1_1', afro: 'Character_5_3_1', pics: 'Character_6_1_1', pointe: 'Character_8_1_1', court: 'Character_9_1_1', meche: 'Character_10_1_1', longs: 'Character_3_1_1', boucles: 'Character_4_1_1', carre: 'Character_11_1_1' };
 const BEARDS = { fine: 'Character_1_2_1', grosse: 'Character_10_1_1', guidon: 'Character_8_1_1', taillee: 'Character_9_1_1', pleine: 'Character_2_1_1', longue: 'Character_5_1_1', epaisse: 'Character_5_3_1', bouc: 'Character_6_1_1' }, SKULL = 'Character_1_2_1', JAW = /^Character_(2|5|9|B)_/; // these faces have no chin under their beard
-// hats: the felt hat of a character, the sun hats of the packs [model, scale, height, depth]; 'u' the hair cut short that goes under a hat
-const HATS = { feutre: null, soleil1: ['G_Cap_1', 2.75, 0.15, -0.015], soleil2: ['G_Cap_2', 2.75, 0.15, -0.015], soleil3: ['G_Cap_3', 2.75, 0.15, -0.015] };
 const HGEO = new Map();
-// pieces of the head of H fitted on the head of F
-function fitted(H, F, bit) {
-  const key = H + F + bit; let G = HGEO.get(key); if (G) return G; const h = info(H), f = info(F), j = bit === 'skull' || bit === 'jaw' || bit === 'fill' ? h.m.findIndex((e) => !e.hair && !e.metal) : bit === 'hat' ? h.m.findIndex((e) => e.hat) : h.m.findIndex((e) => e.hair && !e.hat); if (j < 0) return null; const e = h.m[j], m = skinnedOf(X.skinned[H])[j], A = m.geometry.attributes, sx = min(1.18, max(0.86, f.fw / h.fw)), sy = bit === 'beard' || bit === 'jaw' ? f.chin / h.chin : 1 + (sx - 1) * 0.6;
-  let ix = bit === 'fill' ? e.head : bit === 'skull' || bit === 'jaw' ? e.head.filter((_, i) => { const t = i - (i % 3), up = bit === 'skull'; return [0, 1, 2].every((q) => { const y = e.P[e.head[t + q] * 3 + 1] - h.ey; return isSkin(H, e.strip[e.head[t + q]]) && (up ? y > 0.045 : y < 0.02); }); }) : bit === 'low' ? e.bits.cut.filter((_, i, A) => { const t = i - (i % 3); return [0, 1, 2].some((q) => e.P[A[t + q] * 3 + 1] < h.ey + 0.11); }) : bit === 'hat' ? [...Array(m.geometry.index ? m.geometry.index.count : A.position.count).keys()].map((i) => (m.geometry.index ? m.geometry.index.getX(i) : i)) : e.bits[bit]; if (!ix.length) return null;
-  const flat = (x, y, z) => (bit === 'jaw' && abs(x) < 0.1 && y > -0.14 ? min(z, h.ez - 0.012) : z), pos = new THREE.BufferAttribute(new Float32Array(A.position.count * 3), 3), Mi = e.M.clone().invert(), v = new V3(), in_ = bit === 'skull' || bit === 'jaw', k = bit === 'skull' ? 0.985 : 1, inn = bit === 'fill' ? 0.88 : bit === 'jaw' ? 0.975 : 1; for (let i = 0; i < A.position.count; i++) { v.set(e.P[i * 3] * sx * k * inn, f.ey + (e.P[i * 3 + 1] - h.ey) * sy * k, bit === 'skull' ? (e.P[i * 3 + 2] * sx - 0.002) * k : bit === 'fill' ? e.P[i * 3 + 2] * 0.8 - 0.02 : bit === 'jaw' ? f.ez + (flat(e.P[i * 3], e.P[i * 3 + 1] - h.ey, e.P[i * 3 + 2]) - h.ez) * sx - 0.026 : f.ez + (bit === 'beard' ? 0.004 : 0) + (e.P[i * 3 + 2] - h.ez) * sx).applyMatrix4(Mi); pos.setXYZ(i, v.x, v.y, v.z); }
+// the beard of H fitted on the chin of F
+function fitted(H, F) {
+  const key = H + F; let G = HGEO.get(key); if (G) return G; const h = info(H), f = info(F), j = HEAD.hairAt(h); if (j < 0) return null; const e = h.m[j], ix = e.bits.beard; if (!ix.length) return null; const A = skinnedOf(X.skinned[H])[j].geometry.attributes, sx = min(1.18, max(0.86, f.fw / h.fw)), sy = f.chin / h.chin;
+  const pos = new THREE.BufferAttribute(new Float32Array(A.position.count * 3), 3), Mi = e.M.clone().invert(), v = new V3(); for (let i = 0; i < A.position.count; i++) { v.set(e.P[i * 3] * sx, f.ey + (e.P[i * 3 + 1] - h.ey) * sy, f.ez + 0.004 + (e.P[i * 3 + 2] - h.ez) * sx).applyMatrix4(Mi); pos.setXYZ(i, v.x, v.y, v.z); }
   G = new THREE.BufferGeometry(); for (const a in A) G.setAttribute(a, A[a]); G.setAttribute('position', pos); G.setIndex(ix); HGEO.set(key, G); return G;
 }
+const HEAD = makeTetes(X, { info, isSkin, skinnedOf, SKULL });
 
 // ---------------------------------------------------------------- dressing: o is a copy of the model 'name', already coloured
 const flatMat = (src, col) => { const m = src.clone(); m.map = null; m.color.set(col); m.name = src.name; return m; };
@@ -133,16 +132,19 @@ function dress(o, name, colors, big = true) {
     if (B && X.skinned[B]) { L.forEach((m, i) => { const e = F.m[i]; if (e && !e.hair) { if (e.head.length) m.geometry = cutGeo(m.geometry, e.head); else { m.visible = false; m.userData.hid = 1; } } });
       if (P) { const w = P.k === 'tee' && /^Character_(3|4|11)_/.test(name) ? 'dame' : KIND[P.k].shape, mat = [].concat(main.material)[0].clone(); mat.map = texture(P.k, P.p, P.a, P.b, skin, P.x ? { ...colors, nus: 1 } : colors, big); mat.color.set('#ffffff'); mat.name = 'Tenue'; for (const G of bodyGeo(B, w)) add(G, mat); }
       else { const t = SkeletonUtils.clone(X.skinned[B]); X.recolor(t, B, { skin, top: colors.top, pants: colors.pants, shoes: colors.shoes }); const b = info(B); skinnedOf(t).forEach((m, i) => { if (!b.m[i].hair && b.m[i].body.length) add(cutGeo(m.geometry, b.m[i].body), m.material); }); } } }
-  const h = colors.h, br = colors.b, hat = HATS[colors.a] !== undefined ? colors.a : '', col = colors.hair || hairTone(name), src = () => { const m = L.find((_, i) => F.m[i] && F.m[i].hair && !F.m[i].hat); return m ? [].concat(m.material)[0] : [].concat(main.material)[0]; };
-  if (h !== undefined || br !== undefined || hat) { let mt = null; const mat = () => mt || (mt = flatMat(src(), col)), same = h !== undefined && CUTS[h] && own(CUTS[h]) === own(name);
-    L.forEach((m, i) => { const e = F.m[i]; if (!e || !e.hair) return; if (e.hat) { m.visible = h === undefined && !hat; if (!m.visible) m.userData.hid = 1; return; } const ix = [...e.bits.brow, ...(br === undefined ? e.bits.beard : []), ...((h === undefined || same) && !hat ? e.bits.cut : [])]; if (ix.length) m.geometry = cutGeo(m.geometry, ix); else { m.visible = false; m.userData.hid = 1; } });
-    if (h !== undefined && !same || hat) { L.forEach((m, i) => { const e = F.m[i]; if (e && !e.hair && !e.metal && e.head.length) m.geometry = cutGeo(m.geometry, (O && O !== name ? e.head : [...e.head, ...e.body]).filter((_, t, A) => { const q = t - (t % 3); return !(isSkin(name, e.strip[A[q]]) && [0, 1, 2].every((u) => e.bone[A[q + u]] === 'Head' && e.P[A[q + u] * 3 + 1] > F.ey + 0.085)); })); }); const G = fitted(SKULL, name, 'skull'); if (G) add(G, flatMat([].concat(main.material)[0], skin)); }
-    if (h && CUTS[h] && !same && !hat) { const G = fitted(CUTS[h], name, 'cut'); if (G) add(G, mat()); }
-    if (hat) { const cut = h === '' ? '' : CUTS[h] || name; if (cut) { const G = fitted(cut, name, 'low'); if (G) add(G, mat()); } // what comes out under the brim
-      const D = HATS[hat]; if (!D) { const j = 'Character_7_1_1', G = X.skinned[j] && fitted(j, name, 'hat'); if (G) add(G, [].concat(skinnedOf(X.skinned[j])[info(j).m.findIndex((e) => e.hat)].material)[0]); }
-      else if (X.proto[D[0]]) { const bn = main.skeleton.bones.find((b) => b.name === 'Head'), g = X.makeObject(D[0]), k = D[1] * F.fw / 0.27; new M4().copy(F.hb).multiply(new M4().compose(new V3(0, F.ey + D[2] * (F.fw / 0.27), D[3]), new THREE.Quaternion(), new V3(k, k, k))).decompose(g.position, g.quaternion, g.scale); g.traverse((q) => { q.frustumCulled = false; }); bn.add(g); g.userData.worn = 1; } else X.libEnsureAll([D[0]]).catch(() => {}); }
-    if (br !== undefined && JAW.test(name)) { const mj = flatMat([].concat(main.material)[0], skin); for (const p of ['jaw', 'fill']) { const G = fitted(SKULL, name, p); if (G) add(G, mj); } }
-    if (br && BEARDS[br]) { const G = fitted(BEARDS[br], name, 'beard'); if (G) add(G, mat()); } }
+  const h = colors.h, br = colors.b, hat = HEAD.HATS[colors.a] ? colors.a : '', g = colors.g === '' || HEAD.SPECS[colors.g] ? colors.g : undefined, col = colors.hair || hairTone(name), src = () => { const m = L.find((_, i) => F.m[i] && F.m[i].hair && !F.m[i].hat); return m ? [].concat(m.material)[0] : [].concat(main.material)[0]; };
+  if (h === undefined && br === undefined && g === undefined && !hat) return;
+  let mt = null; const mat = () => mt || (mt = flatMat(src(), col)), same = h === undefined || (!!CUTS[h] && own(CUTS[h]) === own(name)), D = hat && HEAD.HATS[hat], full = !!(D && D.full), cutBy = D && !D.ears ? hat : '', from = same ? name : CUTS[h] || '', long = !same && HEAD.covers(from), bald = h !== undefined && !same, p = HEAD.parts(name), e0 = F.m[F.m.findIndex((e) => !e.hair && !e.metal)];
+  // his own hair, beard, eyebrows and hat
+  L.forEach((m, i) => { const e = F.m[i]; if (!e || !e.hair) return; const hide = () => { m.visible = false; m.userData.hid = 1; }; if (e.hat) { if (h !== undefined || hat) hide(); return; } if (full) return hide(); const ix = [...e.bits.brow, ...(br === undefined ? e.bits.beard : []), ...(same && !cutBy ? e.bits.cut : [])]; if (ix.length) m.geometry = cutGeo(m.geometry, ix); else hide(); });
+  // his head: closed where his hair hid that there was nothing, cut off above the edge of a hat
+  const arms = g === undefined && p.specs.length && !same && from, closed = bald || cutBy || br !== undefined || (hat && F.m.some((e) => e.hat)), ix = [...p.shell, ...p.rest, ...p.eyes, ...(long ? [] : p.ears), ...(g !== undefined || arms ? [] : p.specs)], skinMat = flatMat([].concat(main.material)[0], skin), dressed = O && O !== name, hm = [].concat(main.material)[0], uv0 = main.geometry.attributes.uv, ink = (G) => (uv0 === [].concat(skinnedOf(X.skinned[name]))[L.indexOf(main)].geometry.attributes.uv ? G : HEAD.inked(G, uv0));
+  if (closed) { const H = HEAD.headOf(name, { l: ix, key: (long ? 'l' : '') + (g !== undefined || arms ? 'g' : '') }, cutBy); if (dressed) { main.visible = false; main.userData.hid = 1; } else main.geometry = cutGeo(main.geometry, e0.body); if (H) add(ink(H), hm); } else main.geometry = cutGeo(main.geometry, [...ix, ...(dressed ? [] : e0.body)]);
+  if (arms) { const G = HEAD.ownSpecs(name, from, cutBy); if (G) add(ink(G), hm); }
+  if (closed) { const G = HEAD.crown(name, cutBy, same); if (G) add(G, skinMat); } if (bald && !long && !p.ears.length && !full) add(HEAD.ears(name), skinMat);
+  if (!full) { if (from && (cutBy || !same)) { const G = HEAD.hair(from, name, cutBy); if (G) add(G, mat()); } if (br && BEARDS[br]) { const G = fitted(BEARDS[br], name); if (G) add(G, mat()); }
+    if (g !== undefined) { if (!p.eyes.length) add(HEAD.eyes(name), [].concat(skinnedOf(X.skinned[SKULL])[0].material)[0]); if (g) HEAD.putSpecs(o, name, g, main.skeleton, add, from); } }
+  if (D) { if (D.f) { const j = info(D.f).m.findIndex((e) => e.hat); add(HEAD.felt(name), [].concat(skinnedOf(X.skinned[D.f])[j].material)[0]); } else HEAD.putHat(o, name, hat, main.skeleton, from || ''); }
 }
-return { dress, HATS, tone, hairTone, info, CUTS, BEARDS, FAB, FIG, KIND, parse, texture, SKINS };
+return { dress, HEAD, HATS: HEAD.HATS, SPECS: HEAD.SPECS, tone, hairTone, info, CUTS, BEARDS, FAB, FIG, KIND, parse, texture, SKINS };
 }

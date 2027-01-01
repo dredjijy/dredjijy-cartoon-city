@@ -4633,7 +4633,9 @@ function partCells(name) {
   const cells = [], idx = {}; const cellOf = (s, part) => { const k = s + '|' + part; if (idx[k] === undefined) { idx[k] = cells.length; cells.push({ s, part }); } return idx[k]; };
   const tot = s => Object.values(cnt[s]).reduce((a, b) => a + b, 0), shoeOnly = new Set(Object.keys(cnt).filter(s => (cnt[s].shoes || 0) >= 0.6 * tot(s))); // shoes: every colour used (almost) only by the feet
   if (shoeOnly.size) main.shoes = [...shoeOnly].sort((a, b) => cnt[b].shoes - cnt[a].shoes)[0];
-  const vcell = per.map(p => p.cls.map((c, i) => { const s = p.strip[i]; return cellOf(s, (c === 'skin' && skinSet && skinSet.has(s) || c !== 'hair' && TEN.SKINS.has(s)) ? 'skin' : (main[c] === s || (c === 'shoes' && shoeOnly.has(s))) ? c : '_'); }));
+  const vcell = per.map(p => p.cls.map((c, i) => { const s = p.strip[i]; return cellOf(s, (c === 'skin' && skinSet && skinSet.has(s) || c !== 'hair' && TEN.SKINS.has(s)) ? 'skin' : (main[c] === s || c === 'hair' || (c === 'shoes' && shoeOnly.has(s))) ? c : '_'); }));
+  // two shades of skin (or of hair) on one triangle: they were neighbours in the picture of the packs, they are not any more in the small one, and the triangle showed everything between them (black stripes on a nape). They become one shade
+  { const to = cells.map((_, i) => i), f = (i) => { while (to[i] !== i) i = to[i]; return i; }, nb = cells.map(() => 0); for (const V of vcell) for (const c of V) nb[c]++; meshes.forEach((m, mi) => { const I = m.geometry.index, V = vcell[mi], n = I ? I.count : V.length; for (let t = 0; t < n; t += 3) { const q = [0, 1, 2].map((k) => V[I ? I.getX(t + k) : t + k]); if (q[0] === q[1] && q[1] === q[2] || !(cells[q[0]].part !== '_' && q.every((c) => cells[c].part === cells[q[0]].part))) continue; for (const c of q) { const a = f(c), b = f(q[0]); if (a !== b) { if (nb[a] > nb[b]) to[b] = a; else to[a] = b; } } } }); for (const V of vcell) for (let i = 0; i < V.length; i++) V[i] = f(V[i]); }
   if (window.PCDBG && PCDBG === name) console.log('PCDBG skinSet=' + JSON.stringify([...(skinSet || [])]) + ' ' + JSON.stringify(main) + ' ' + JSON.stringify(Object.fromEntries(Object.entries(cnt).filter(([s, c]) => c.shoes || c.pants))));
   return PARTVX[name] = { cells, vcell, cls: per.map(p => p.cls) };
 }
@@ -4646,7 +4648,7 @@ function tintedCells(name, colors) {
     g.putImageData(im, i * cw, 0); });
   const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.flipY = false; tx.magFilter = THREE.NearestFilter; tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; return tx;
 }
-function applyColors(o, name, colors, small) { if (!colors) return; recolor(o, name, colors); if (colors.o || colors.h !== undefined || colors.b !== undefined || colors.a) try { TEN.dress(o, name, colors, !small); } catch (e) { console.warn('tenue', e); } } // the outfit, the haircut and the beard go with the colours (tenues.js)
+function applyColors(o, name, colors, small) { if (!colors) return; recolor(o, name, colors); if (colors.o || colors.h !== undefined || colors.b !== undefined || colors.a || colors.g !== undefined) try { TEN.dress(o, name, colors, !small); } catch (e) { console.warn('tenue', e); } } // the outfit, the haircut and the beard go with the colours (tenues.js)
 function recolor(o, name, colors) {
   if (!colors || !['skin', 'hair', 'top', 'pants', 'shoes'].some(k => colors[k])) return;
   const tx = tintedCells(name, colors); if (!tx) return; const P = partCells(name), n = P.cells.length; let mi = 0;
@@ -4674,7 +4676,7 @@ function charThumb(name, colors, size = 128, opt = {}) {
   const G8 = charThumb.lut || (charThumb.lut = Uint8Array.from({ length: 256 }, (_, i) => { const v = i / 255; return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)); })); for (let i = 0; i < px.length; i += 4) { px[i] = G8[px[i]]; px[i + 1] = G8[px[i + 1]]; px[i + 2] = G8[px[i + 2]]; } // the picture came out in linear light: skins looked orange and clothes dark
   const mk2 = (n) => { const c2 = document.createElement('canvas'); c2.width = c2.height = n; return c2; }, big = mk2(R2), g2 = big.getContext('2d'), im = g2.createImageData(R2, R2);
   for (let y = 0; y < R2; y++) im.data.set(px.subarray((R2 - 1 - y) * R2 * 4, (R2 - y) * R2 * 4), y * R2 * 4); g2.putImageData(im, 0, 0); const cv = mk2(size), g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, size, size);
-  return CHAR_THUMB[key] = cv.toDataURL();
+  const url = cv.toDataURL(); if (!colors || TEN.HEAD.has(colors)) CHAR_THUMB[key] = url; return url; // a picture is not kept while his hat is still on its way
 }
 let setReturn = 'scrMenu';
 const NAV = { t: 0, last: null, lastT: 0 };
@@ -4694,11 +4696,12 @@ function menuWho() { const w = document.getElementById('menuWho'); if (!w) retur
   let s = null; try { s = JSON.parse(localStorage.getItem('cartooncity_save') || 'null'); } catch (e) {} const l = document.getElementById('mbSave'); if (l) { l.replaceChildren(); if (s && s.gt && s.gt.day) l.append('Jour ' + s.gt.day, document.createElement('br'), Math.floor((s.money || 0) + (s.bank || 0)).toLocaleString('fr-FR') + ' $'); else l.textContent = 'Commence ta vie en ville'; }
   menuMe(); }
 function menuMe() { const im = document.getElementById('mbMe'); if (!im) return; if (!CHAR || !CHAR.model) { im.style.visibility = 'hidden'; return; } if (!WORLD_READY || !skinned[CHAR.model] || !getTex('city_atlas').image) { let k = null; try { k = JSON.parse(localStorage.getItem('cc_me') || 'null'); } catch (e) {} if (k && k[0] === meKey()) { im.src = k[1]; im.style.visibility = ''; } else im.style.visibility = 'hidden'; clearTimeout(menuMe.t); menuMe.t = setTimeout(() => { if (document.getElementById('scrMenu').classList.contains('on')) menuMe(); }, 900); return; }
+  if (CHAR.colors && !TEN.HEAD.has(CHAR.colors) && !menuMe.w) { menuMe.w = 1; TEN.HEAD.fetchAll([CHAR.colors.a, CHAR.colors.g]).then(() => menuMe()).catch(() => {}); }
   try { im.src = charThumb(CHAR.model, CHAR.colors, 512); im.style.visibility = ''; } catch (e) { im.style.visibility = 'hidden'; return; }
   try { const i2 = new Image(); i2.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 384; c.getContext('2d').drawImage(i2, 0, 0, 384, 384); try { localStorage.setItem('cc_me', JSON.stringify([meKey(), c.toDataURL('image/webp', 0.8)])); } catch (e) {} }; i2.src = im.src; } catch (e) {} } // kept for the next visit: shown at once, before the town is built
 const meKey = () => CHAR.model + JSON.stringify(CHAR.colors || {});
 const whenWorld = (scr, fn) => { const p = document.querySelector('#' + scr + ' .wait'); if (WORLD_READY) { if (p) p.textContent = LATE_CHARS === 'done' ? '' : 'D’autres styles arrivent en arrière-plan…'; return fn(); } if (p) p.textContent = 'Les personnages arrivent…'; setTimeout(() => { if (document.getElementById(scr).classList.contains('on')) whenWorld(scr, fn); }, 1000); };
-const undress = () => { for (const k of ['o', 'a', 'h', 'b']) if (DRAFT.colors) delete DRAFT.colors[k]; }; // clothes and haircuts bought in town are left when another character is chosen
+const undress = () => { for (const k of ['o', 'a', 'h', 'b', 'g']) if (DRAFT.colors) delete DRAFT.colors[k]; }; // clothes and haircuts bought in town are left when another character is chosen
 function fillBody() {
   const grid = document.getElementById('bodyGrid'); grid.innerHTML = '';
   whenWorld('scrBody', () => {
