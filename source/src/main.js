@@ -2047,9 +2047,13 @@ function protoGltf(name, scene) { if (name.startsWith('FP_')) return protoFP(nam
   scene.traverse(o => { if (!o.isMesh) return; const mats = Array.isArray(o.material) ? o.material : [o.material]; if (mats.length === 1 || !o.geometry.groups.length) parts.push({ geo: o.geometry, mat: sharedMat(mats[0]), mtx: o.matrixWorld.clone() });
     else for (const grp of o.geometry.groups) { const geo = o.geometry.clone(); geo.clearGroups(); if (geo.index) geo.setIndex(new THREE.BufferAttribute(geo.index.array.slice(grp.start, grp.start + grp.count), 1)); parts.push({ geo, mat: sharedMat(mats[grp.materialIndex] || mats[0]), mtx: o.matrixWorld.clone() }); } });
   if (!parts.length) return; proto[name] = { parts: mergeParts(parts), bb: new THREE.Box3().setFromObject(scene) }; }
+// the models of the library that the game itself shows: the library had lost their colours, they come from two small files made again from the packs
+const LIBC = { ballons: ['L_Basketball_Ball_1', 'L_Beach_Ball_1'], centrale: ['L_ElectricBox_1_B', 'L_ElectricBox_2_A_1', 'L_ElectricBox_3_A_1', 'L_Generator_1_B', 'L_Pipe_1_B_1_1', 'L_Pipe_1_B_2_1', 'L_Pipe_1_B_3', 'L_Turbine_1_A', 'L_Turbine_1_B', 'L_Turbine_1_C', 'L_WaterTank_2_B'] }, libcP = {};
+const libColor = (f) => libcP[f] || (libcP[f] = new GLTFLoader().loadAsync(BASE + 'ui/acc/' + f + '.glb').catch(e => { delete libcP[f]; throw e; }));
 async function libEnsure(name) { if (proto[name]) return true; const E = (await libIndex()).get(name); if (!E) return false; if (LIB.loading.has(name)) return LIB.loading.get(name);
   const p = (async () => { try {
-    if (E.k === 'lib') { const r = await fetch(BASE + 'lib/' + E.file + '?' + ASSET_V, { headers: { Range: 'bytes=' + E.off + '-' + (E.off + E.len - 1) } }); let buf = await r.arrayBuffer(); if (buf.byteLength > E.len) buf = buf.slice(E.off, E.off + E.len); /* server without ranges: whole file */
+    const fc = Object.keys(LIBC).find(f => LIBC[f].includes(name)); if (fc) { const g = await libColor(fc).catch(() => null), o = g && g.scene.getObjectByName(name); if (o) protoGltf(name, new THREE.Group().add(o)); }
+    if (proto[name]) { /* done */ } else if (E.k === 'lib') { const r = await fetch(BASE + 'lib/' + E.file + '?' + ASSET_V, { headers: { Range: 'bytes=' + E.off + '-' + (E.off + E.len - 1) } }); let buf = await r.arrayBuffer(); if (buf.byteLength > E.len) buf = buf.slice(E.off, E.off + E.len); /* server without ranges: whole file */
       const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, ''); protoGltf(name, g.scene); }
     else if (E.k === 'file') { const url = BASE + E.path; if (/\.fbx$/i.test(url)) protoFrom(name, await new FBXLoader().loadAsync(url), 1); else { const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url); protoGltf(name, g.scene); } }
     else if (E.k === 'set') await loadFbxSet(E.set); else if (E.k === 'veh') await loadVeh(E.n); else if (E.k === 'x2') await loadX2(); else if (E.k === 'ipack') await loadInteriorPack(true);
@@ -7700,6 +7704,7 @@ async function buildInterior(door) {
   if (door.type === 'epicerie') extra = await loadFbxSet('food');
   if (door.type === 'jouets') extra = await loadFbxSet('toys');
   if (/^farm/.test(door.type)) await libEnsureAll(door.type === 'farmshop' ? [...FARM_ROOM_LIB, ...FARM_SHOP_LIB] : FARM_ROOM_LIB).catch(() => {});
+  if (door.service === 'gymnase') await libEnsureAll(['L_Basketball_Ball_1'], 6000).catch(() => {}); // the ball on the counter
   if (!interiors.length) { const g = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a9a7a, roughness: 1 })); g.position.set(6250, -0.2, 900); g.visible = false; scene.add(g); }
   const k = interiors.length;
   curRoom = { door, group: new THREE.Group(), cols: [], npcs: [], ox: 6000 + (k % 12) * 40, oz: 600 + Math.floor(k / 12) * 40 }; { const at = LEI.roomAt(door) || PKG.roomAt(door); if (at) { curRoom.ox = at[0]; curRoom.oz = at[1]; } } curRoom.group.userData.keepIn = true; curRoom.group.userData.room = true;
