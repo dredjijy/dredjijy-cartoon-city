@@ -1,0 +1,6 @@
+CARTOON CITY : musiques et sons libres de droits
+
+Musiques (ui/son/r), domaine public, CC0 1.0 : Kevin MacLeod, Bryan Teoh (FreePD) ; Komiku ; Loyalty Freak Music ; HoliznaCC0 ; Breuss Arrizabalaga Quintet.
+Génériques des infos (ui/son/v/j_*.mp3), CC0 : Rafael Krux, Kevin MacLeod (FreePD).
+Sons (ui/son/*.mp3), CC0 1.0 : Kenney (kenney.nl), rubberduck (OpenGameArt), et sur Freesound : felixblume, epicwizard, Keng-Wai-Chane-Chick-Te, sonidosreales245, florianreichelt, InuEtc, klangfabrik, toiletrolltube et les auteurs CC0 cités dans ESC-50 ; klaxon Nissan Leaf : Bart Massey.
+Voix des informations (ui/son/v) : synthèse vocale Piper, voix tirée du corpus SIWIS (Honnet, Lazaridis, Garner, Yamagishi), licence Creative Commons Attribution 4.0 : https://creativecommons.org/licenses/by/4.0/
